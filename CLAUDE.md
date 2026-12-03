@@ -1,18 +1,42 @@
 # amoeba_playground
 
-Project context for Claude Code. Shared with the team via git; personal preferences go in `CLAUDE.local.md` (gitignored).
+Browser-based micro-tools for artists. Six tools, built in this order:
+Impact Frames → Manga/Riso → Acsta → Tachie → 90s Cel → Watercolor.
+Full scope, per-tool features and rationale: `docs/mvp-scope.md`. Read the section for a tool before starting work on it.
 
-## Stack
+## Non-negotiables
+- **Client-side only.** User art never leaves the machine: no server, no accounts, no network calls carrying image data.
+- **No AI features.** Never add generative or AI image-editing features.
+- **Input.** PNG, JPEG and WebP via drag-and-drop, paste (Ctrl+V), file picker and Android share target. Always preserve alpha.
+- **GPU previews, Haskell final files.** Anything the user downloads as a production/print file is computed by deterministic Haskell code, never read back from a shader.
+- **Photosensitivity.** Impact Frames allow at most 3 flashes per second by default (WCAG 2.3.1). Only an explicit "intense" mode may exceed it. Property tests enforce this for every preset.
 
-- TypeScript
-- Haskell compiled to WebAssembly (GHC WebAssembly toolchain, installed locally)
+## Repository layout
+<!-- Proposed; update when the repo is scaffolded. -->
+- `web/`: TypeScript app (UI, input, WebGL2 pipeline, loop recorder, WebCodecs MP4, libwebp wasm).
+- `hs/`: Haskell (timelines, preset schema, color quantization, APNG/GIF, geometry, print exports). Compiled to WebAssembly; also builds natively.
+- `docs/`: `mvp-scope.md` (scope), `decisions.md` (decision log).
 
-<!-- TODO: describe how TypeScript and Haskell split the work (what lives where, how they talk to each other). -->
+## Commands
+<!-- TBD. Whoever adds a build, test or run command adds it here in the same PR. -->
 
-## Build commands
+## TypeScript ↔ Haskell boundary
+- The Haskell side is pure: no DOM, WebGL or other browser APIs. It takes bytes (RGBA) plus JSON parameters and returns bytes, geometry or JSON.
+- Boundary types live in one place (path TBD). Changing them means updating both sides in the same PR and saying so in the PR description.
+- Print/export code ships as a separate wasm module, loaded only when the user asks for a production file.
+- If the wasm build blocks progress, a TypeScript implementation behind the same interface is an acceptable stopgap. Mark it `// TODO(hs-port)`.
 
-<!-- TODO: add once the project has a build, e.g. install, build, test, run. -->
+## Working rules
+1. **Scope.** Change only the files the task needs. No drive-by refactors, repo-wide renames or reformatting.
+2. **Dependencies.** Ask before adding any npm, Cabal or wasm package, or any external service.
+3. **Determinism.** Seed every random value from the preset. The same preset must give the same frames and the same print files, because presets are shared by URL.
+4. **Separation.** Shaders only draw. Timeline and geometry math lives in Haskell.
+5. **Done means verified.** Before calling a task done, run the build, typecheck and tests (native Haskell + wasm build) for what you touched, and remove debug logs and dead code.
 
-## Conventions
-
-<!-- TODO: code style, folder layout, branch/PR conventions. -->
+## Two people, two Claude accounts
+- We each run Claude Code with our own account. Claude's memory is per machine and not shared, so anything the other person needs must live in the repo.
+- Log decisions in `docs/decisions.md`: date, decision, one-line reason. Check it before proposing an alternative to something already decided.
+- Never commit to `main`. One branch per task (`<initials>/<topic>`), PR into `main`, the other person reviews.
+- At the start of a task, pull `main` and check open PRs and branches, so work isn't duplicated.
+- Commits: English, imperative, prefixed by area (`hs:`, `web:`, `docs:`, `ci:`).
+- This file is shared: change it only through a PR and keep it short. Personal preferences (reply language, verbosity) go in `CLAUDE.local.md`, which is gitignored.
