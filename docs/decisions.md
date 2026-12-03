@@ -20,3 +20,4 @@ Newest at the bottom. Check here before proposing an alternative to something al
 | 2026-12-03 | H develops natively on Windows 10; wasm is built on W's Linux machine and in CI. | The GHC wasm installer needs WSL2 on Windows. |
 | 2026-12-03 | Japanese text is drafted by Claude and switched on only after a fluent reader checks it. | W is arranging a checker; unchecked text should not reach users. |
 | 2026-12-03 | The demo (stills, one preset, MP4 and PNG frames) ships on 2026-12-11 with or without the wasm build. | The date matters more than which backend runs the timeline. |
+| 2026-12-03 | wasm proof passed: Haskell with aeson, compiled by GHC 9.14 wasm, called from a Vite page (Firefox, dev and production). The core module will be wired in for the demo once H's evaluate lands. | Built and run on W's machine in under an hour; steps in docs/setup-wasm.md. |
