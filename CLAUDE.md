@@ -7,7 +7,7 @@ Full scope, per-tool features and rationale: `docs/mvp-scope.md`. Read the secti
 ## Non-negotiables
 - **Client-side only.** User art never leaves the machine: no server, no accounts, no network calls carrying image data.
 - **No AI features.** Never add generative or AI image-editing features.
-- **Input.** PNG, JPEG and WebP via drag-and-drop, paste (Ctrl+V), file picker and Android share target. Always preserve alpha.
+- **Input.** PNG, JPEG and WebP via drag-and-drop, paste (Ctrl+V), file picker and Android share target. Always preserve alpha. Impact Frames also accepts short clips: MP4, MOV, WebM and GIF.
 - **GPU previews, Haskell final files.** Anything the user downloads as a production/print file is computed by deterministic Haskell code, never read back from a shader.
 - **Photosensitivity.** Impact Frames allow at most 3 flashes per second by default (WCAG 2.3.1). Only an explicit "intense" mode may exceed it. Property tests enforce this for every preset.
 
@@ -22,7 +22,7 @@ Full scope, per-tool features and rationale: `docs/mvp-scope.md`. Read the secti
 
 ## TypeScript ↔ Haskell boundary
 - The Haskell side is pure: no DOM, WebGL or other browser APIs. It takes bytes (RGBA) plus JSON parameters and returns bytes, geometry or JSON.
-- Boundary types live in one place (path TBD). Changing them means updating both sides in the same PR and saying so in the PR description.
+- Boundary types live in `contract/`. Changing them means updating both sides in the same PR and saying so in the PR description.
 - Print/export code ships as a separate wasm module, loaded only when the user asks for a production file.
 - If the wasm build blocks progress, a TypeScript implementation behind the same interface is an acceptable stopgap. Mark it `// TODO(hs-port)`.
 
