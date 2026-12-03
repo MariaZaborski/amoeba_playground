@@ -1,0 +1,143 @@
+# Contract v1
+
+The boundary between the Haskell core (`hs/`) and the web app (`web/`). Both implementations follow it. Where it is silent, Haskell decides and this text is updated in the same PR.
+
+## Call
+
+```
+evaluate(presets, request) -> result
+```
+
+`presets` is a JSON array of presets. `request` and `result` are JSON objects.
+
+## Request
+
+```json
+{
+  "version": 1,
+  "frameTimes": [0, 41667, 83333],
+  "duration": 2000000,
+  "loops": true,
+  "seed": 20261203,
+  "intense": false,
+  "impacts": [
+    { "at": 0, "preset": "punch", "sliders": { "intensity": 0.8, "length": 0.5 }, "center": [0.5, 0.5] }
+  ]
+}
+```
+
+Validation, checked in this order; the first failure is reported:
+
+| Field | Rule | Error code | Path |
+|---|---|---|---|
+| whole text | parses as JSON with the right types | `badJson` | `""` |
+| `version` | equals 1 | `badVersion` | `version` |
+| `frameTimes` | 1 to 1200 integers, first is 0, strictly increasing | `badValue` | `frameTimes` or `frameTimes[i]` |
+| `duration` | integer, greater than the last frame time, at most 20000000 | `badValue` | `duration` |
+| `seed` | integer, 0 to 4294967295 | `badValue` | `seed` |
+| `impacts` | at most 64 | `badValue` | `impacts` |
+| `impacts[k].at` | integer, 0 to the last frame time | `badValue` | `impacts[k].at` |
+| `impacts[k].preset` | id of a given preset | `unknownPreset` | `impacts[k].preset` |
+| `impacts[k].sliders.intensity`, `.length` | number, 0 to 1 | `badValue` | `impacts[k].sliders.intensity` |
+| `impacts[k].center` | two numbers, each 0 to 1 | `badValue` | `impacts[k].center` |
+
+Unknown extra fields are ignored.
+
+## Preset
+
+```json
+{
+  "id": "punch",
+  "spanUs": { "min": 400000, "max": 1600000 },
+  "flashes": [ { "frame": 0, "style": "invert" }, { "frame": 2, "style": "highContrast" } ],
+  "lines": { "kind": "focus", "amount": { "keys": [[0, 1], [0.7, 1], [1, 0]], "ease": "linear" }, "spinTurns": 0.05 },
+  "shake": { "amount": { "keys": [[0, 1], [0.5, 0]], "ease": "outCubic" }, "amplitude": 0.03 },
+  "zoom":  { "amount": { "keys": [[0, 1], [1, 0]], "ease": "outCubic" }, "max": 0.15 }
+}
+```
+
+A **curve** has one or more keys `[u, v]` with `u` strictly increasing in 0..1 and `v` in 0..1. Its value at `u`:
+
+- before the first key: the first `v`; at or after the last key: the last `v`;
+- between keys `(u0, v0)` and `(u1, v1)`: `p = (u - u0) / (u1 - u0)`, value `v0 + (v1 - v0) * ease(p)`.
+
+Eases: `linear` is `p`; `outQuad` is `1 - (1-p)*(1-p)`; `outCubic` is `1 - (1-p)*(1-p)*(1-p)`. Only `+ - * /` are used, so both runtimes produce the same doubles.
+
+## Evaluation
+
+Let `n` be the number of frames, `t[i]` the frame times, `D` the duration.
+
+For impact `k` with preset `p`, intensity `I`, length `L`:
+
+- Span `S = p.spanUs.min + (p.spanUs.max - p.spanUs.min) * L`.
+- For frame `i`: `dt = (t[i] - at) mod D` (never negative) when `loops`, else `t[i] - at`. The impact is **active** on frame `i` when `0 <= dt < S`. Then `u = dt / S`.
+- When active:
+  - lines candidate: kind `p.lines.kind`, center the impact's `center`, amount `curve(p.lines.amount, u) * I`, phase `p.lines.spinTurns * u`, seed `hash32(seed, k, i div 2, 0)`;
+  - shake contribution: `x = p.shake.amplitude * curve(p.shake.amount, u) * I * signed(hash32(seed, k, i, 1))`, and `y` the same with channel 2;
+  - zoom factor: `1 + p.zoom.max * curve(p.zoom.amount, u) * I`.
+- Flashes, only when `I > 0`: the anchor frame `A` is the smallest `i` with `t[i] >= at`. For each flash entry in order, `j = A + frame`; when `loops`, `j = j mod n`; otherwise skip it if `j >= n`. Frame `j` takes that style and owner `k`, unless a flash already claimed it.
+
+Combining impacts, processed in list order:
+
+- **lines:** the candidate with the greatest amount; on a tie, the lowest `k`. With no candidate, or amount 0: `{ "kind": "none", "center": [0.5, 0.5], "amount": 0, "phase": 0, "seed": 0 }`.
+- **shake:** the sum of contributions; `[0, 0]` with none.
+- **zoom:** the product of factors; `1` with none.
+- **flash:** first claim wins; `none` otherwise.
+
+## Flash limit
+
+Skipped entirely when `intense` is true.
+
+- A **run** is a maximal stretch of consecutive frames with the same style other than `none`, taken around the loop (the last frame is followed by frame 0). Its **onset** is the time of its first frame. A run that covers every frame has no onset and is always kept.
+- `violates(onsets)`: for every onset `o` take `o`, `o + D`, `o + 2D` and `o + 3D`, sort all of them, and report true if any four consecutive values `o[j] .. o[j+3]` satisfy `o[j+3] - o[j] < 1000000`.
+- Visit runs in order of onset time. Keep a run if `violates(kept onsets + this onset)` is false. Otherwise set every frame of the run to `none` and add the owners of those frames to `limited`.
+
+## Result
+
+```json
+{ "ok": true, "version": 1,
+  "frames": [ { "flash": "none",
+                "lines": { "kind": "focus", "center": [0.5, 0.5], "amount": 0.8, "phase": 0, "seed": 2274029318 },
+                "shake": [0.0014, -0.0022], "zoom": 1.12 } ],
+  "limited": [ { "impact": 2, "reason": "flashLimit" } ] }
+```
+
+or
+
+```json
+{ "ok": false, "error": { "code": "badVersion", "path": "version", "message": "expected version 1" } }
+```
+
+`frames` has exactly one entry per frame time. `limited` is sorted by impact with no repeats. `message` is for people; tests compare `code` and `path` only.
+
+## hash32
+
+All arithmetic is on unsigned 32-bit integers and wraps.
+
+```
+mix(h, x):   h = (h XOR x) * 0x9E3779B1;   return h XOR (h >> 15)
+hash32(seed, a, b, c):
+  h = 0x811C9DC5
+  h = mix(h, seed); h = mix(h, a); h = mix(h, b); h = mix(h, c)
+  h = h XOR (h >> 16);  h = h * 0x85EBCA6B
+  h = h XOR (h >> 13);  h = h * 0xC2B2AE35
+  h = h XOR (h >> 16)
+  return h
+unit(h)   = h / 4294967296          (0 <= unit < 1)
+signed(h) = unit(h) * 2 - 1         (-1 <= signed < 1)
+```
+
+Test vectors (`contract/hash-vectors.json`):
+
+| seed | a | b | c | hash32 |
+|---|---|---|---|---|
+| 0 | 0 | 0 | 0 | 3599524521 |
+| 1 | 2 | 3 | 4 | 707525087 |
+| 20261203 | 0 | 0 | 0 | 2274029318 |
+| 20261203 | 0 | 5 | 1 | 1944284211 |
+| 20261203 | 0 | 5 | 2 | 3444227619 |
+| 4294967295 | 63 | 1199 | 2 | 1896982189 |
+
+## Golden files
+
+`contract/examples/NAME.request.json` is written by hand. `contract/examples/NAME.result.json` is written by the Haskell `golden` command and never by hand. Both test suites load every pair. Integers and strings must match exactly; other numbers within `1e-9`.

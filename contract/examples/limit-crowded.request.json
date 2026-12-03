@@ -1,0 +1,83 @@
+{
+  "version": 1,
+  "frameTimes": [
+    0,
+    41667,
+    83333,
+    125000,
+    166667,
+    208333,
+    250000,
+    291667,
+    333333,
+    375000,
+    416667,
+    458333,
+    500000,
+    541667,
+    583333,
+    625000,
+    666667,
+    708333,
+    750000,
+    791667,
+    833333,
+    875000,
+    916667,
+    958333
+  ],
+  "duration": 1000000,
+  "loops": true,
+  "seed": 7,
+  "intense": false,
+  "impacts": [
+    {
+      "at": 0,
+      "preset": "punch",
+      "sliders": {
+        "intensity": 1,
+        "length": 0
+      },
+      "center": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "at": 208333,
+      "preset": "punch",
+      "sliders": {
+        "intensity": 1,
+        "length": 0
+      },
+      "center": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "at": 416667,
+      "preset": "punch",
+      "sliders": {
+        "intensity": 1,
+        "length": 0
+      },
+      "center": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "at": 625000,
+      "preset": "punch",
+      "sliders": {
+        "intensity": 1,
+        "length": 0
+      },
+      "center": [
+        0.5,
+        0.5
+      ]
+    }
+  ]
+}

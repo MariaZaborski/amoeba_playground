@@ -153,7 +153,7 @@ Combining impacts, processed in list order:
 Skipped entirely when `intense` is true.
 
 - A **run** is a maximal stretch of consecutive frames with the same style other than `none`, taken around the loop (the last frame is followed by frame 0). Its **onset** is the time of its first frame. A run that covers every frame has no onset and is always kept.
-- `violates(onsets)`: take every onset time plus `0`, `D`, `2D` and `3D`, sort them, and report true if any four consecutive values `o[j] .. o[j+3]` satisfy `o[j+3] - o[j] < 1000000`.
+- `violates(onsets)`: for every onset `o` take `o`, `o + D`, `o + 2D` and `o + 3D`, sort all of them, and report true if any four consecutive values `o[j] .. o[j+3]` satisfy `o[j+3] - o[j] < 1000000`.
 - Visit runs in order of onset time. Keep a run if `violates(kept onsets + this onset)` is false. Otherwise set every frame of the run to `none` and add the owners of those frames to `limited`.
 
 ### Result
