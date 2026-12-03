@@ -45,7 +45,7 @@ float focusLines(vec2 uv) {
   float width = (0.2 + 0.7 * rand(wedge, 2u)) * mix(0.35, 1.0, u_linesAmount);
   float taper = smoothstep(inner, inner + 0.35, r);                 // thin tip near the center
   float half_ = 0.5 * width * taper;
-  float aa = fwidth(local) + 1e-4;
+  float aa = WEDGES / (TAU * max(r, 1e-3) * u_size.y) + 1e-4;     // one pixel, in wedge units (no derivative seams)
   float coverage = 1.0 - smoothstep(half_ - aa, half_ + aa, abs(local));
   return coverage * smoothstep(inner, inner + 0.04, r);              // nothing inside the inner radius
 }

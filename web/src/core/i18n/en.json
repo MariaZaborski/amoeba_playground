@@ -3,5 +3,19 @@
   "home.tagline": "Small tools for artists. Your art stays on your device. No AI.",
   "home.impactLink": "Impact Frames",
   "impact.title": "Impact Frames",
-  "impact.comingSoon": "Impact Frames is on its way."
+  "impact.drop": "Drop an image, paste one, or choose a file",
+  "impact.chooseFile": "Choose a file",
+  "impact.formats": "PNG, JPEG or WebP",
+  "impact.privacy": "Your image stays on this device. No AI.",
+  "impact.unsupported": "That file type isn't supported yet. Use PNG, JPEG or WebP.",
+  "impact.decodeFailed": "That image couldn't be opened. Try saving it again as PNG or JPEG.",
+  "impact.noWebgl": "This browser can't draw the preview (WebGL2 is off or missing). Try an up-to-date Chrome, Edge, Firefox or Safari.",
+  "impact.timelineError": "The effect couldn't be calculated for this image. Reload the page and try again.",
+  "impact.intensity": "Intensity",
+  "impact.length": "Length",
+  "impact.dragCenter": "Drag on the picture to move the center of the lines.",
+  "impact.play": "Play",
+  "impact.pause": "Pause",
+  "impact.chooseAnother": "Choose another image",
+  "impact.previewLabel": "Preview of the impact loop. Drag to move the center of the lines."
 }
