@@ -1,0 +1,70 @@
+{
+  "id": "punch",
+  "spanUs": {
+    "min": 400000,
+    "max": 1600000
+  },
+  "flashes": [
+    {
+      "frame": 0,
+      "style": "invert"
+    },
+    {
+      "frame": 2,
+      "style": "highContrast"
+    }
+  ],
+  "lines": {
+    "kind": "focus",
+    "amount": {
+      "keys": [
+        [
+          0,
+          1
+        ],
+        [
+          0.7,
+          1
+        ],
+        [
+          1,
+          0
+        ]
+      ],
+      "ease": "linear"
+    },
+    "spinTurns": 0.05
+  },
+  "shake": {
+    "amount": {
+      "keys": [
+        [
+          0,
+          1
+        ],
+        [
+          0.5,
+          0
+        ]
+      ],
+      "ease": "outCubic"
+    },
+    "amplitude": 0.03
+  },
+  "zoom": {
+    "amount": {
+      "keys": [
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          0
+        ]
+      ],
+      "ease": "outCubic"
+    },
+    "max": 0.15
+  }
+}
