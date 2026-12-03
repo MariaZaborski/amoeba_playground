@@ -19,6 +19,11 @@ Full scope, per-tool features and rationale: `docs/mvp-scope.md`. Read the secti
 
 ## Commands
 <!-- TBD. Whoever adds a build, test or run command adds it here in the same PR. -->
+- `pnpm -C web install`: install web dependencies.
+- `pnpm -C web dev`: run the app locally.
+- `pnpm -C web check`: typecheck.
+- `pnpm -C web test`: unit tests.
+- `pnpm -C web build`: production build into `web/dist`.
 
 ## TypeScript ↔ Haskell boundary
 - The Haskell side is pure: no DOM, WebGL or other browser APIs. It takes bytes (RGBA) plus JSON parameters and returns bytes, geometry or JSON.
