@@ -1,0 +1,22 @@
+# Decision log
+
+Newest at the bottom. Check here before proposing an alternative to something already decided.
+
+| Date | Decision | Reason |
+|---|---|---|
+| 2026-12-03 | This plan covers the suite roadmap plus a detailed first milestone. | Later tools depend on things still unproven; detailed plans for them would go stale. |
+| 2026-12-03 | H owns `hs/`, W owns `web/`. | H wants to learn Haskell; W has none. |
+| 2026-12-03 | Approach B: contract first, native Haskell, TypeScript stand-in, wasm swapped in when ready. | Neither half blocks the other; launch does not depend on wasm. |
+| 2026-12-03 | Shader EDSL is out of milestone 1. | Optional in the MVP and the most advanced Haskell in it. |
+| 2026-12-03 | Interface in English by default, with Japanese from the first release. | The audience most likely to start a trend reads Japanese. |
+| 2026-12-03 | Impact Frames accepts short clips (MP4, MOV, WebM, GIF) in the first release, not only stills. | Impact frames are used in animation; automating the screencap-and-edit loop is the point. |
+| 2026-12-03 | Impacts are markers with presets and sliders, not a free timeline. | Gives the control needed while keeping the MVP's "no free timeline". |
+| 2026-12-03 | Clips are capped at 10 s and 1080p at import, by trimming and scaling, never by rejecting. | Phone memory and quick exports; a rejection is a bad first impression. |
+| 2026-12-03 | Export keeps the clip's original sound untouched. No audio effects. | A meme that loses its sound is weaker. Audio effects only if users ask. |
+| 2026-12-03 | No watermark or mark in exported files. | Artists distrust tools that stamp their work. Discovery relies on shared links. |
+| 2026-12-03 | Every export of an animation can also be downloaded as separate PNG frames in a ZIP: stills from the demo, clips from 1b. | Animators bring frames back into their own software; requested by W on 2026-12-03. |
+| 2026-12-03 | The site is hosted on Cloudflare Pages. | Free with a private repo; a custom domain can be added later. |
+| 2026-12-03 | A working demo is online by 2026-12-11: stills, one preset, MP4. | H wants something to show by the end of next week. |
+| 2026-12-03 | H develops natively on Windows 10; wasm is built on W's Linux machine and in CI. | The GHC wasm installer needs WSL2 on Windows. |
+| 2026-12-03 | Japanese text is drafted by Claude and switched on only after a fluent reader checks it. | W is arranging a checker; unchecked text should not reach users. |
+| 2026-12-03 | The demo (stills, one preset, MP4 and PNG frames) ships on 2026-12-11 with or without the wasm build. | The date matters more than which backend runs the timeline. |
