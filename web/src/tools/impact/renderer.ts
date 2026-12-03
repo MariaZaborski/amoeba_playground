@@ -85,6 +85,7 @@ export function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas): Ren
       gl.deleteTexture(texture);
       gl.deleteProgram(program);
       gl.deleteVertexArray(vao);
+      gl.getExtension('WEBGL_lose_context')?.loseContext(); // free the context now; browsers cap how many exist
     },
   };
 }
