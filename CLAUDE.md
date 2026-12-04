@@ -40,3 +40,10 @@ Full scope, per-tool features and rationale: `docs/mvp-scope.md`. Read the secti
 - At the start of a task, pull `main` and check open PRs and branches, so work isn't duplicated.
 - Commits: English, imperative, prefixed by area (`hs:`, `web:`, `docs:`, `ci:`).
 - This file is shared: change it only through a PR and keep it short. Personal preferences (reply language, verbosity) go in `CLAUDE.local.md`, which is gitignored.
+
+## UI & Copy Rules
+- DO NOT use Inter, Roboto, or default Tailwind color palettes.
+- DO NOT use purple/blue gradients, glassmorphism, heavy drop shadows (`shadow-xl`), or icons inside colored rounded boxes.
+- DO NOT use a centered hero section followed by a 3-column equal-height card grid.
+- DO NOT number features as 01, 02, 03 or use uppercase tracked monospace eyebrow tags.
+- Copywriting must be direct and concrete. Never use words like: "unlock", "elevate", "seamless", "robust", "supercharge", or "delve".
