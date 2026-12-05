@@ -6,7 +6,7 @@
   import { exportFrames, framesZipName } from '../../core/export/frames';
   import { exportMp4, type ExportResult } from '../../core/export/mp4';
   import { acceptStill, decodeStill, fileFromEvent } from '../../core/still';
-  import { createTimelineClient } from '../../core/timeline';
+  import { createTimelineClient, timelineBackend } from '../../core/timeline';
   import punch from '../../../../contract/presets/punch.json';
   import { DEFAULT_PROJECT, centerFromPointer, requestFor, type DemoProject } from './project';
   import { createImageOpener } from './open-image';
@@ -20,6 +20,7 @@
   let renderer: Renderer | null = null;
   let currentImage: ImageBitmap | null = null; // kept so exports can render it on their own canvas
   let client: TimelineClient | null = null;
+  let backend = $state<'wasm' | 'standin' | null>(null);
 
   let hasImage = $state(false);
   let message = $state<string | null>(null);
@@ -44,7 +45,7 @@
       renderer = null; // the GPU was reset (common on phones after switching apps); stop drawing blank frames
       message = t('impact.gpuLost');
     });
-    createTimelineClient([punch as Preset]).then((c) => (client = c));
+    createTimelineClient([punch as Preset]).then(useClient);
 
     let raf = requestAnimationFrame(function tick(now) {
       if (frames && renderer && !progress) {
@@ -60,10 +61,16 @@
     };
   });
 
+  function useClient(c: TimelineClient) {
+    client = c;
+    backend = timelineBackend();
+    return c;
+  }
+
   async function evaluate() {
-    if (!client) client = await createTimelineClient([punch as Preset]);
+    const c = client ?? useClient(await createTimelineClient([punch as Preset]));
     const id = ++requestId;
-    const result = await client.evaluate(requestFor(project));
+    const result = await c.evaluate(requestFor(project));
     if (id !== requestId) return; // a newer request was sent meanwhile
     if (result.ok) {
       frames = result.frames;
@@ -248,6 +255,10 @@
     </aside>
   </div>
 
+  {#if backend}
+    <p class="backend">{t(backend === 'wasm' ? 'impact.backendWasm' : 'impact.backendStandin')}</p>
+  {/if}
+
   <input
     bind:this={fileInput}
     type="file"
@@ -337,6 +348,8 @@
   .hint, .privacy { margin: 0; color: var(--muted); font-size: 0.9rem; }
 
   .privacy { border-top: 3px solid var(--ink); padding-top: 0.75rem; color: var(--ink); font-weight: 700; }
+
+  .backend { margin: 1.5rem 0 0; color: var(--muted); font-size: 0.8rem; }
 
   .message { margin: 0; padding: 0.75rem; border: 3px solid var(--ink); font-weight: 700; }
 
