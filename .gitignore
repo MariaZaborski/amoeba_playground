@@ -1,3 +1,7 @@
 # Claude Code: personal files (not shared)
 .claude/settings.local.json
 CLAUDE.local.md
+node_modules/
+web/dist/
+web/src/wasm-out/
+hs/dist-newstyle/
