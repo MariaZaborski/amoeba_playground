@@ -1,0 +1,60 @@
+// Test-only helpers shared by the timeline tests.
+import type { FlashStyle, Preset, TimelineRequest } from '../contract';
+import { hash32, unit } from '../hash';
+import punchJson from '../../../../contract/presets/punch.json';
+
+export const punch = punchJson as Preset;
+
+const examples = import.meta.glob('../../../../contract/examples/*.json', { eager: true, import: 'default' });
+
+export function exampleNames(): string[] {
+  return Object.keys(examples)
+    .filter((p) => p.endsWith('.request.json'))
+    .map((p) => p.split('/').pop()!.replace('.request.json', ''))
+    .sort();
+}
+
+export function load(name: string): TimelineRequest {
+  const v = examples[`../../../../contract/examples/${name}.request.json`];
+  if (v === undefined) throw new Error(`no example ${name}`);
+  return structuredClone(v) as TimelineRequest;
+}
+
+export function loadResult(name: string): unknown {
+  const v = examples[`../../../../contract/examples/${name}.result.json`];
+  return v === undefined ? undefined : structuredClone(v);
+}
+
+/** The slow, obvious judge of the flash rule (same definition as the Haskell checker). */
+export function maxFlashesPerSecond(frameTimes: number[], duration: number, styles: FlashStyle[]): number {
+  const n = styles.length;
+  const onsets: number[] = [];
+  for (let i = 0; i < n; i++) {
+    if (styles[i] !== 'none' && styles[i] !== styles[(i - 1 + n) % n]) onsets.push(frameTimes[i]);
+  }
+  if (onsets.length === 0) return 0;
+  const periods = Math.ceil(1_000_000 / duration) + 1;
+  const all: number[] = [];
+  for (let p = 0; p <= periods; p++) for (const o of onsets) all.push(o + p * duration);
+  let best = 0;
+  for (const o of onsets) best = Math.max(best, all.filter((x) => x >= o && x < o + 1_000_000).length);
+  return best;
+}
+
+/** A deterministic pseudo-random request: 1..120 frames, gaps 8000..100000 us, 0..12 punch impacts. */
+export function generatedRequest(i: number): TimelineRequest {
+  let c = 0;
+  const r = () => unit(hash32(i, 77, c++, 0));
+  const int = (lo: number, hi: number) => lo + Math.floor(r() * (hi - lo + 1));
+  const n = int(1, 120);
+  const frameTimes = [0];
+  for (let k = 1; k < n; k++) frameTimes.push(frameTimes[k - 1] + int(8000, 100000));
+  const duration = frameTimes[n - 1] + int(8000, 100000);
+  const impacts = Array.from({ length: int(0, 12) }, () => ({
+    at: frameTimes[int(0, n - 1)],
+    preset: 'punch',
+    sliders: { intensity: r(), length: r() },
+    center: [r(), r()] as [number, number],
+  }));
+  return { version: 1, frameTimes, duration, loops: r() < 0.5, seed: int(0, 4294967295), intense: false, impacts };
+}
