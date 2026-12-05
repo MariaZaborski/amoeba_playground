@@ -1,0 +1,23 @@
+cabal-version:      3.0
+name:               amoeba
+version:            0.1.0.0
+synopsis:           Haskell core of the Amoeba micro-tools: timelines and exports.
+build-type:         Simple
+
+common shared
+  default-language: GHC2021
+  ghc-options:      -Wall
+
+library
+  import:           shared
+  hs-source-dirs:   src
+  exposed-modules:  Amoeba.Hash
+  build-depends:    base, aeson, bytestring, text, containers
+
+test-suite spec
+  import:           shared
+  type:             exitcode-stdio-1.0
+  hs-source-dirs:   test
+  main-is:          Spec.hs
+  other-modules:    HashSpec
+  build-depends:    amoeba, base, hspec, QuickCheck, aeson, bytestring, text, directory, filepath
