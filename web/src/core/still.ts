@@ -24,14 +24,32 @@ export function fileFromEvent(e: DragEvent | ClipboardEvent | Event): File | nul
   return input?.files?.[0] ?? null;
 }
 
-/** Decodes a still at its working size, keeping alpha. */
-export async function decodeStill(file: File): Promise<ImageBitmap> {
-  const full = await createImageBitmap(file);
-  const size = fitWithin(full.width, full.height);
-  if (size.width === full.width && size.height === full.height) return full;
-  try {
-    return await createImageBitmap(full, { resizeWidth: size.width, resizeHeight: size.height, resizeQuality: 'high' });
-  } finally {
-    full.close();
-  }
+/**
+ * Reads an image's displayed size (EXIF orientation applied) from an <img>, which browsers load without
+ * decoding the pixels until they are painted.
+ */
+export function probeSize(file: Blob): Promise<{ width: number; height: number }> {
+  return new Promise((ok, fail) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      ok({ width: img.naturalWidth, height: img.naturalHeight });
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      fail(new Error('not a readable image'));
+    };
+    img.src = url;
+  });
+}
+
+/** Decodes a still once, straight to its working size, keeping alpha, so a huge photo never exists at full size. */
+export async function decodeStill(
+  file: File,
+  probe: (file: File) => Promise<{ width: number; height: number }> = probeSize,
+): Promise<ImageBitmap> {
+  const natural = await probe(file);
+  const size = fitWithin(natural.width, natural.height);
+  return createImageBitmap(file, { resizeWidth: size.width, resizeHeight: size.height, resizeQuality: 'high' });
 }

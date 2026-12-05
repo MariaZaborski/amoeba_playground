@@ -9,6 +9,7 @@
   import { createTimelineClient } from '../../core/timeline';
   import punch from '../../../../contract/presets/punch.json';
   import { DEFAULT_PROJECT, centerFromPointer, requestFor, type DemoProject } from './project';
+  import { createImageOpener } from './open-image';
   import { createRenderer, type Renderer } from './renderer';
 
   const frameTimes = loopFrameTimes();
@@ -17,6 +18,7 @@
   let canvas: HTMLCanvasElement;
   let fileInput: HTMLInputElement;
   let renderer: Renderer | null = null;
+  let currentImage: ImageBitmap | null = null; // kept so exports can render it on their own canvas
   let client: TimelineClient | null = null;
 
   let hasImage = $state(false);
@@ -30,6 +32,7 @@
   let requestId = 0;
   let shownIndex = 0;
   let playStart = 0;
+  const openImage = createImageOpener(decodeStill, () => !progress);
 
   onMount(() => {
     try {
@@ -37,6 +40,10 @@
     } catch {
       message = t('impact.noWebgl');
     }
+    canvas.addEventListener('webglcontextlost', () => {
+      renderer = null; // the GPU was reset (common on phones after switching apps); stop drawing blank frames
+      message = t('impact.gpuLost');
+    });
     createTimelineClient([punch as Preset]).then((c) => (client = c));
 
     let raf = requestAnimationFrame(function tick(now) {
@@ -49,6 +56,7 @@
     return () => {
       cancelAnimationFrame(raf);
       renderer?.dispose();
+      currentImage?.close();
     };
   });
 
@@ -72,15 +80,23 @@
       return;
     }
     if (!renderer) return;
-    let image: ImageBitmap;
+    let image: ImageBitmap | null;
     try {
-      image = await decodeStill(file);
+      image = await openImage(file);
     } catch {
       message = t('impact.decodeFailed');
       return;
     }
-    renderer.setImage(image);
-    image.close();
+    if (!image) return; // overtaken by a newer picture, or an export started meanwhile
+    try {
+      renderer.setImage(image);
+    } catch {
+      image.close();
+      message = t('impact.decodeFailed');
+      return;
+    }
+    currentImage?.close();
+    currentImage = image;
     message = null;
     hasImage = true;
     playStart = performance.now();
@@ -112,12 +128,27 @@
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
   }
 
-  async function runExport(run: (signal: AbortSignal) => Promise<ExportResult>, fileName: string) {
-    if (!frames || !renderer || progress) return;
+  type ExportRun = (canvas: OffscreenCanvas, draw: (f: FrameParams) => void, signal: AbortSignal) => Promise<ExportResult>;
+
+  /** Exports render on their own hidden canvas, so the preview never plays frames at encoding speed. */
+  async function runExport(run: ExportRun, fileName: string) {
+    if (!frames || !renderer || !currentImage || progress) return;
     exportAbort = new AbortController();
     progress = { done: 0, total: frames.length };
     message = null;
-    const result = await run(exportAbort.signal);
+    let result: ExportResult;
+    const surface = new OffscreenCanvas(currentImage.width, currentImage.height);
+    let exportRenderer: Renderer | null = null;
+    try {
+      exportRenderer = createRenderer(surface);
+      exportRenderer.setImage(currentImage);
+      const r = exportRenderer;
+      result = await run(surface, (f) => r.draw(f), exportAbort.signal);
+    } catch (e) {
+      result = { ok: false, reason: 'failed', detail: String(e) };
+    } finally {
+      exportRenderer?.dispose();
+    }
     progress = null;
     exportAbort = null;
     if (result.ok) download(result.blob, fileName);
@@ -125,28 +156,19 @@
     else if (result.reason === 'failed') message = t('impact.exportFailed');
   }
 
+  const onProgress = (done: number, total: number) => (progress = { done, total });
+
   function exportVideo() {
-    const r = renderer!;
     runExport(
-      (signal) =>
-        exportMp4({
-          canvas,
-          frames: frames!,
-          frameTimes,
-          durationUs: LOOP_DURATION_US,
-          draw: (f) => r.draw(f),
-          onProgress: (done, total) => (progress = { done, total }),
-          signal,
-        }),
+      (surface, draw, signal) =>
+        exportMp4({ canvas: surface, frames: frames!, frameTimes, durationUs: LOOP_DURATION_US, draw, onProgress, signal }),
       'impact-frames.mp4',
     );
   }
 
   function exportPngFrames() {
-    const r = renderer!;
     runExport(
-      (signal) =>
-        exportFrames({ canvas, frames: frames!, draw: (f) => r.draw(f), onProgress: (done, total) => (progress = { done, total }), signal }),
+      (surface, draw, signal) => exportFrames({ canvas: surface, frames: frames!, draw, onProgress, signal }),
       framesZipName(LOOP_FPS),
     );
   }
