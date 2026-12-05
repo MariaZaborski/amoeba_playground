@@ -2,7 +2,8 @@
   import { onMount } from 'svelte';
   import type { FrameParams, Preset, TimelineClient } from '../../core/contract';
   import { t } from '../../core/i18n';
-  import { LOOP_DURATION_US, frameIndexAt, loopFrameTimes } from '../../core/loop';
+  import { LOOP_DURATION_US, LOOP_FPS, frameIndexAt, loopFrameTimes } from '../../core/loop';
+  import { exportFrames, framesZipName } from '../../core/export/frames';
   import { exportMp4, type ExportResult } from '../../core/export/mp4';
   import { acceptStill, decodeStill, fileFromEvent } from '../../core/still';
   import { createTimelineClient } from '../../core/timeline';
@@ -141,6 +142,15 @@
     );
   }
 
+  function exportPngFrames() {
+    const r = renderer!;
+    runExport(
+      (signal) =>
+        exportFrames({ canvas, frames: frames!, draw: (f) => r.draw(f), onProgress: (done, total) => (progress = { done, total }), signal }),
+      framesZipName(LOOP_FPS),
+    );
+  }
+
   function togglePlay() {
     playing = !playing;
     if (playing) playStart = performance.now() - frameTimes[shownIndex] / 1000;
@@ -207,6 +217,7 @@
             <button type="button" onclick={() => exportAbort?.abort()}>{t('impact.cancel')}</button>
           {:else}
             <button type="button" class="primary" onclick={exportVideo} disabled={!frames}>{t('impact.exportMp4')}</button>
+            <button type="button" onclick={exportPngFrames} disabled={!frames}>{t('impact.exportFrames')}</button>
           {/if}
         </div>
       {/if}
