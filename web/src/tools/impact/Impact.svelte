@@ -3,6 +3,7 @@
   import type { FrameParams, Preset, TimelineClient } from '../../core/contract';
   import { t } from '../../core/i18n';
   import { LOOP_DURATION_US, frameIndexAt, loopFrameTimes } from '../../core/loop';
+  import { exportMp4, type ExportResult } from '../../core/export/mp4';
   import { acceptStill, decodeStill, fileFromEvent } from '../../core/still';
   import { createTimelineClient } from '../../core/timeline';
   import punch from '../../../../contract/presets/punch.json';
@@ -22,6 +23,8 @@
   let project = $state<DemoProject>({ ...DEFAULT_PROJECT, center: [...DEFAULT_PROJECT.center] });
   let frames = $state.raw<FrameParams[] | null>(null);
   let playing = $state(!reduceMotion);
+  let progress = $state<{ done: number; total: number } | null>(null);
+  let exportAbort: AbortController | null = null;
   let dragging = false;
   let requestId = 0;
   let shownIndex = 0;
@@ -36,7 +39,7 @@
     createTimelineClient([punch as Preset]).then((c) => (client = c));
 
     let raf = requestAnimationFrame(function tick(now) {
-      if (frames && renderer) {
+      if (frames && renderer && !progress) {
         if (playing) shownIndex = frameIndexAt(frameTimes, ((now - playStart) * 1000) % LOOP_DURATION_US);
         renderer.draw(frames[shownIndex]);
       }
@@ -62,7 +65,7 @@
   }
 
   async function openFile(file: File | null) {
-    if (!file) return;
+    if (!file || progress) return; // never swap the picture during an export
     if (!acceptStill(file.type)) {
       message = t('impact.unsupported');
       return;
@@ -101,6 +104,43 @@
     evaluate();
   }
 
+  function download(blob: Blob, name: string) {
+    const url = URL.createObjectURL(blob);
+    const a = Object.assign(document.createElement('a'), { href: url, download: name });
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  }
+
+  async function runExport(run: (signal: AbortSignal) => Promise<ExportResult>, fileName: string) {
+    if (!frames || !renderer || progress) return;
+    exportAbort = new AbortController();
+    progress = { done: 0, total: frames.length };
+    message = null;
+    const result = await run(exportAbort.signal);
+    progress = null;
+    exportAbort = null;
+    if (result.ok) download(result.blob, fileName);
+    else if (result.reason === 'unsupported') message = t('impact.exportUnsupported');
+    else if (result.reason === 'failed') message = t('impact.exportFailed');
+  }
+
+  function exportVideo() {
+    const r = renderer!;
+    runExport(
+      (signal) =>
+        exportMp4({
+          canvas,
+          frames: frames!,
+          frameTimes,
+          durationUs: LOOP_DURATION_US,
+          draw: (f) => r.draw(f),
+          onProgress: (done, total) => (progress = { done, total }),
+          signal,
+        }),
+      'impact-frames.mp4',
+    );
+  }
+
   function togglePlay() {
     playing = !playing;
     if (playing) playStart = performance.now() - frameTimes[shownIndex] / 1000;
@@ -119,6 +159,7 @@
         hidden={!hasImage}
         aria-label={t('impact.previewLabel')}
         onpointerdown={(e) => {
+          if (progress) return;
           dragging = true;
           try {
             canvas.setPointerCapture(e.pointerId);
@@ -147,16 +188,26 @@
       {#if hasImage}
         <label>
           <span>{t('impact.intensity')}</span>
-          <input type="range" min="0" max="1" step="0.01" bind:value={project.intensity} oninput={evaluate} />
+          <input type="range" min="0" max="1" step="0.01" bind:value={project.intensity} oninput={evaluate} disabled={!!progress} />
         </label>
         <label>
           <span>{t('impact.length')}</span>
-          <input type="range" min="0" max="1" step="0.01" bind:value={project.length} oninput={evaluate} />
+          <input type="range" min="0" max="1" step="0.01" bind:value={project.length} oninput={evaluate} disabled={!!progress} />
         </label>
         <p class="hint">{t('impact.dragCenter')}</p>
         <div class="row">
           <button type="button" onclick={togglePlay}>{playing ? t('impact.pause') : t('impact.play')}</button>
-          <button type="button" class="link" onclick={() => fileInput.click()}>{t('impact.chooseAnother')}</button>
+          <button type="button" class="link" onclick={() => fileInput.click()} disabled={!!progress}>{t('impact.chooseAnother')}</button>
+        </div>
+        <div class="export">
+          {#if progress}
+            <p class="progress" aria-live="polite">
+              {t('impact.exporting').replace('{done}', String(progress.done)).replace('{total}', String(progress.total))}
+            </p>
+            <button type="button" onclick={() => exportAbort?.abort()}>{t('impact.cancel')}</button>
+          {:else}
+            <button type="button" class="primary" onclick={exportVideo} disabled={!frames}>{t('impact.exportMp4')}</button>
+          {/if}
         </div>
       {/if}
 
@@ -255,6 +306,10 @@
   .privacy { border-top: 3px solid var(--ink); padding-top: 0.75rem; color: var(--ink); font-weight: 700; }
 
   .message { margin: 0; padding: 0.75rem; border: 3px solid var(--ink); font-weight: 700; }
+
+  .export { display: grid; gap: 0.6rem; justify-items: start; }
+
+  .progress { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
 
   .row { display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap; }
 

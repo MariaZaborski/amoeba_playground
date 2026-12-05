@@ -17,5 +17,10 @@
   "impact.play": "Play",
   "impact.pause": "Pause",
   "impact.chooseAnother": "Choose another image",
-  "impact.previewLabel": "Preview of the impact loop. Drag to move the center of the lines."
+  "impact.previewLabel": "Preview of the impact loop. Drag to move the center of the lines.",
+  "impact.exportMp4": "Download MP4",
+  "impact.exporting": "Exporting frame {done} of {total}",
+  "impact.cancel": "Cancel",
+  "impact.exportUnsupported": "This browser can't make MP4 files. Download the frames instead, or try Chrome, Edge or Safari 26.",
+  "impact.exportFailed": "The export stopped with an error. Try again, or reload the page."
 }
