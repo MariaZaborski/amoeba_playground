@@ -1,9 +1,12 @@
 :root {
   color-scheme: light;
-  --ink: #1b1a17;
-  --paper: #f6f3ec;
-  --accent: #d6331f;
+  --ink: #000;
+  --paper: #fff;
+  --tone: #bdbdbd;
+  --accent: #1446ff;
+  --muted: #555;
   font-family: "Avenir Next", "Segoe UI", "Hiragino Sans", "Noto Sans JP", "Noto Sans", sans-serif;
+  line-height: 1.45;
   color: var(--ink);
   background: var(--paper);
 }
@@ -13,3 +16,5 @@
 body { margin: 0; min-height: 100dvh; }
 
 a { color: var(--accent); }
+
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
