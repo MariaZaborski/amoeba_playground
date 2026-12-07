@@ -53,6 +53,13 @@ The MVP turns an illustration or a short clip into an impact animation, from pre
 - **Speed lines:** horizontal or diagonal, moving.
 - **Impact frames:** single inverted or high-contrast frames, sakuga style.
 - **Camera shake and zoom:** synchronized with the impact frames.
+- **(updated) Impact point.** Each impact has a point where the hit lands, picked on the frame itself, and every effect starts from it: lines, glow, flare, zoom and shake. The point can move during the impact: the user sets it on a few frames and it is interpolated between them. Contract v1 already has one fixed point per impact (`center`); moving it is a contract change for 1a or 1b.
+- **(updated) Burst look**, for a result close to classic sakuga impact frames:
+  - a white glow at the impact point with a jagged edge;
+  - burst lines: thick, tapered black spikes from the point, longer along one axis (usually horizontal), not only thin even focus lines;
+  - a flare cross: thin white horizontal and vertical streaks through the point;
+  - frame looks: bleached black and white, a two-tone tint (for example white and blue-violet) with a halo around the point, and the frame inverted;
+  - flash frames in full white and full black, besides inverted and high contrast. They count as flashes for the limit below.
 
 ### Editing
 
@@ -77,6 +84,7 @@ Audio effects and audio editing, a free timeline, and PSD import.
 ### Risks
 
 - **Photosensitivity:** flashing inverted frames can affect photosensitive people; the 3-flashes-per-second limit is the default, and intense mode is an explicit choice.
+- **(updated) The burst look and the flash limit:** the reference cuts alternate light and dark frames faster than 3 per second. The default mode will thin them out; only intense mode can reproduce them in full.
 - **Haskell on the path of the first tool:** if the WebAssembly build is late, the timeline can start in TypeScript and be swapped later, because the boundary is the same.
 
 ## 2. Manga / Risograph simulator
