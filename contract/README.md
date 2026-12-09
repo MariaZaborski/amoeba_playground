@@ -63,6 +63,8 @@ A **curve** has one or more keys `[u, v]` with `u` strictly increasing in 0..1 a
 
 Eases: `linear` is `p`; `outQuad` is `1 - (1-p)*(1-p)`; `outCubic` is `1 - (1-p)*(1-p)*(1-p)`. Only `+ - * /` are used, so both runtimes produce the same doubles.
 
+Presets are checked when read. A wrong JSON shape (including a flash style other than `invert` or `highContrast`, or a lines kind other than `focus`) is a `badJson` at `""`. These are a `badValue`, with paths such as `presets[0].lines.amount`: `spanUs` not `0 <= min <= max`; a flash `frame` below 0; a curve with no keys, a `u` that does not strictly increase, or a `u` or `v` outside 0..1.
+
 ## Evaluation
 
 Let `n` be the number of frames, `t[i]` the frame times, `D` the duration.
