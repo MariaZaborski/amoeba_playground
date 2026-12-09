@@ -1,5 +1,6 @@
 module Main (main) where
 
+import qualified ApiSpec
 import qualified ContractSpec
 import qualified CurveSpec
 import qualified EvalSpec
@@ -15,3 +16,4 @@ main = hspec $ do
   CurveSpec.spec
   EvalSpec.spec
   FlashSpec.spec
+  ApiSpec.spec
