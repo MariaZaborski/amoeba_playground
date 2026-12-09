@@ -1,6 +1,8 @@
 module Main (main) where
 
 import qualified ContractSpec
+import qualified CurveSpec
+import qualified EvalSpec
 import qualified HashSpec
 import Test.Hspec (hspec)
 
@@ -9,3 +11,5 @@ main :: IO ()
 main = hspec $ do
   HashSpec.spec
   ContractSpec.spec
+  CurveSpec.spec
+  EvalSpec.spec
