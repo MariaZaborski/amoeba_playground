@@ -14,6 +14,8 @@ library
   exposed-modules:  Amoeba.Contract
                     Amoeba.Contract.Validate
                     Amoeba.Hash
+                    Amoeba.Timeline.Curve
+                    Amoeba.Timeline.Eval
   build-depends:    base, aeson, bytestring, text, containers
 
 test-suite spec
@@ -22,5 +24,8 @@ test-suite spec
   hs-source-dirs:   test
   main-is:          Spec.hs
   other-modules:    ContractSpec
+                    CurveSpec
+                    EvalSpec
+                    Gen
                     HashSpec
   build-depends:    amoeba, base, hspec, QuickCheck, aeson, bytestring, text, directory, filepath
