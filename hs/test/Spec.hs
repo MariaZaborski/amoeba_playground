@@ -3,6 +3,7 @@ module Main (main) where
 import qualified ContractSpec
 import qualified CurveSpec
 import qualified EvalSpec
+import qualified FlashSpec
 import qualified HashSpec
 import Test.Hspec (hspec)
 
@@ -13,3 +14,4 @@ main = hspec $ do
   ContractSpec.spec
   CurveSpec.spec
   EvalSpec.spec
+  FlashSpec.spec
