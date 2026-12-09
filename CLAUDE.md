@@ -24,6 +24,9 @@ Full scope, per-tool features and rationale: `docs/mvp-scope.md`. Read the secti
 - `pnpm -C web check`: typecheck.
 - `pnpm -C web test`: unit tests.
 - `pnpm -C web build`: production build into `web/dist`.
+- `cd hs && cabal test`: Haskell tests (native).
+- `cd hs && cabal run golden -- check ../contract`: check the golden results in `contract/examples`.
+- `cd hs && cabal run golden -- write ../contract`: rewrite them; run after any change to a preset or the timeline, and commit them with it.
 
 ## TypeScript ↔ Haskell boundary
 - The Haskell side is pure: no DOM, WebGL or other browser APIs. It takes bytes (RGBA) plus JSON parameters and returns bytes, geometry or JSON.
