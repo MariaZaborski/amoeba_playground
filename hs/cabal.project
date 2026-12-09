@@ -1,1 +1,5 @@
 packages: .
+
+-- Resolve dependencies as Hackage stood on this date, so every machine and CI
+-- build the same versions. Move it forward on purpose, in its own commit.
+index-state: 2026-12-05T00:00:00Z

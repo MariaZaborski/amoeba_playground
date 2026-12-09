@@ -27,5 +27,8 @@ spec = describe "hash32" $ do
     forM_ vectors $ \(Vector s a b c expected) -> hash32 s a b c `shouldBe` expected
   it "unit is in [0, 1) and signed is in [-1, 1)" $ property $ \h ->
     let u = unit h; s = signed h in u >= 0 && u < 1 && s >= -1 && s < 1
+  it "unit and signed stay below 1 at maxBound" $ do
+    unit maxBound `shouldSatisfy` (< 1)
+    signed maxBound `shouldSatisfy` (< 1)
   it "unit of the 20261203/0/5/1 vector is 0.45268894429318607" $
     unit 1944284211 `shouldBe` 0.45268894429318607
