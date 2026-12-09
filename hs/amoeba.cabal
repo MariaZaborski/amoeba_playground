@@ -11,7 +11,9 @@ common shared
 library
   import:           shared
   hs-source-dirs:   src
-  exposed-modules:  Amoeba.Hash
+  exposed-modules:  Amoeba.Contract
+                    Amoeba.Contract.Validate
+                    Amoeba.Hash
   build-depends:    base, aeson, bytestring, text, containers
 
 test-suite spec
@@ -19,5 +21,6 @@ test-suite spec
   type:             exitcode-stdio-1.0
   hs-source-dirs:   test
   main-is:          Spec.hs
-  other-modules:    HashSpec
+  other-modules:    ContractSpec
+                    HashSpec
   build-depends:    amoeba, base, hspec, QuickCheck, aeson, bytestring, text, directory, filepath
