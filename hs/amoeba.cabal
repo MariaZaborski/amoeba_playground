@@ -16,6 +16,7 @@ library
                     Amoeba.Hash
                     Amoeba.Timeline.Curve
                     Amoeba.Timeline.Eval
+                    Amoeba.Timeline.Flash
   build-depends:    base, aeson, bytestring, text, containers
 
 test-suite spec
@@ -26,6 +27,7 @@ test-suite spec
   other-modules:    ContractSpec
                     CurveSpec
                     EvalSpec
+                    FlashSpec
                     Gen
                     HashSpec
   build-depends:    amoeba, base, hspec, QuickCheck, aeson, bytestring, text, directory, filepath
