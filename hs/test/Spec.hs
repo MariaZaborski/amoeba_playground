@@ -1,6 +1,10 @@
 module Main (main) where
 
+import qualified ApiSpec
 import qualified ContractSpec
+import qualified CurveSpec
+import qualified EvalSpec
+import qualified FlashSpec
 import qualified HashSpec
 import Test.Hspec (hspec)
 
@@ -9,3 +13,7 @@ main :: IO ()
 main = hspec $ do
   HashSpec.spec
   ContractSpec.spec
+  CurveSpec.spec
+  EvalSpec.spec
+  FlashSpec.spec
+  ApiSpec.spec

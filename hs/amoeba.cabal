@@ -11,9 +11,14 @@ common shared
 library
   import:           shared
   hs-source-dirs:   src
-  exposed-modules:  Amoeba.Contract
+  exposed-modules:  Amoeba.Api
+                    Amoeba.Contract
                     Amoeba.Contract.Validate
                     Amoeba.Hash
+                    Amoeba.Timeline
+                    Amoeba.Timeline.Curve
+                    Amoeba.Timeline.Eval
+                    Amoeba.Timeline.Flash
   build-depends:    base, aeson, bytestring, text, containers
 
 test-suite spec
@@ -21,6 +26,20 @@ test-suite spec
   type:             exitcode-stdio-1.0
   hs-source-dirs:   test
   main-is:          Spec.hs
-  other-modules:    ContractSpec
+  other-modules:    ApiSpec
+                    ContractSpec
+                    CurveSpec
+                    EvalSpec
+                    FlashSpec
+                    Gen
                     HashSpec
   build-depends:    amoeba, base, hspec, QuickCheck, aeson, bytestring, text, directory, filepath
+
+-- Writes and checks the golden results in contract/examples:
+--   cabal run golden -- write ../contract
+--   cabal run golden -- check ../contract
+executable golden
+  import:           shared
+  hs-source-dirs:   app/golden
+  main-is:          Main.hs
+  build-depends:    amoeba, base, aeson, bytestring, directory, filepath
