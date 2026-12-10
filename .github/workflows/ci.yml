@@ -51,6 +51,14 @@ jobs:
       - run: pnpm -C web check
       - run: pnpm -C web test
       - run: pnpm -C web build
+      - name: Smoke test the built page in Chromium
+        run: |
+          pnpm -C web exec playwright install --with-deps chromium
+          pnpm -C web preview --port 4173 &
+          server=$!
+          until curl -sf http://localhost:4173/impact/ >/dev/null; do sleep 1; done
+          pnpm -C web smoke http://localhost:4173/impact/
+          kill $server
       - uses: actions/upload-artifact@v4
         with:
           name: site
@@ -63,6 +71,12 @@ jobs:
       - uses: haskell-actions/setup@v2
         with:
           ghc-version: '9.14'
+      - name: Cache the cabal store (aeson, hspec and the rest)
+        uses: actions/cache@v4
+        with:
+          path: ~/.cabal/store
+          key: cabal-store-${{ runner.os }}-ghc9.14-${{ hashFiles('hs/amoeba.cabal', 'hs/cabal.project') }}
+          restore-keys: cabal-store-${{ runner.os }}-ghc9.14-
       - run: cd hs && cabal update && cabal test
       - run: cd hs && cabal run golden -- check ../contract
 
