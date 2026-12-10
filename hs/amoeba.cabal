@@ -43,3 +43,15 @@ executable golden
   hs-source-dirs:   app/golden
   main-is:          Main.hs
   build-depends:    amoeba, base, aeson, bytestring, directory, filepath
+
+-- The browser module. Built only for wasm32 by build-wasm.sh; the linker flags are
+-- the ones recorded in docs/setup-wasm.md.
+executable amoeba-core
+  import:           shared
+  hs-source-dirs:   wasm
+  main-is:          Core.hs
+  if arch(wasm32)
+    build-depends:  amoeba, base, bytestring, text, ghc-experimental
+    ghc-options:    -no-hs-main -optl-mexec-model=reactor "-optl-Wl,--export=evaluate"
+  else
+    buildable:      False

@@ -16,7 +16,11 @@ wasm32-wasi-ghc --version   # The Glorious Glasgow Haskell Compilation System, v
 - It brings its own `cabal` (3.14.2.0) as `wasm32-wasi-cabal`. Use that one; the installer's README warns that cabal 3.16 has a fatal regression for this target.
 - `aeson`, `text` and `bytestring` build for wasm from Hackage with no changes.
 
-## The Haskell side
+## Now: the real module
+
+The proof below is kept as the record of how the toolchain was worked out; `spike/wasm-proof/` is gone. The real module is `exe:amoeba-core` in `hs/amoeba.cabal` (`hs/wasm/Core.hs`, buildable only on wasm32). Build it with `hs/build-wasm.sh`, which writes `web/src/wasm-out/amoeba-core.{wasm,jsffi.js}` (about 3 MB, 726 KB gzipped). CI does the same in job `hs-wasm`, with `~/.ghc-wasm` cached, and the `web` job downloads the result before `test` and `build`. `pnpm -C web test` then also runs every golden example through the wasm module.
+
+## The Haskell side (from the proof)
 
 The cabal stanza that builds the browser module:
 

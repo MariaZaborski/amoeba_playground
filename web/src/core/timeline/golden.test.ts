@@ -1,5 +1,7 @@
-import { expect, test } from 'vitest';
+import { beforeAll, expect, test } from 'vitest';
+import type { TimelineClient } from '../contract';
 import { evaluateStandin } from './standin';
+import { loadWasmTimeline } from './wasm';
 import { exampleNames, load, loadResult, punch } from './test-support';
 
 /** Strings and integers must match exactly; other numbers within 1e-9 (so -0 equals 0). */
@@ -32,8 +34,23 @@ function expectSame(actual: unknown, expected: unknown, path = ''): void {
   expect(actual, path).toEqual(expected);
 }
 
+// The wasm build is optional (hs/build-wasm.sh writes it); when it is there, it must agree with the golden files too.
+// `?inline` gives the module as a data: URL, which Node's fetch can read.
+const wasmUrl = Object.values(import.meta.glob('../../wasm-out/amoeba-core.wasm', { query: '?inline', import: 'default' }))[0];
+const jsffi = Object.values(import.meta.glob('../../wasm-out/amoeba-core.jsffi.js', { import: 'default' }))[0];
+const wasmBuilt = wasmUrl !== undefined && jsffi !== undefined;
+let wasm: TimelineClient | null = null;
+
+beforeAll(async () => {
+  if (wasmBuilt) wasm = await loadWasmTimeline([punch], { wasmUrl, jsffi });
+});
+
 for (const name of exampleNames()) {
   const golden = loadResult(name);
-  if (golden === undefined) test.todo(`${name}: stand-in matches the Haskell golden result (waiting for ${name}.result.json)`);
-  else test(`${name}: stand-in matches the Haskell golden result`, () => expectSame(evaluateStandin([punch], load(name)), golden));
+  test(`${name}: has a golden result`, () => expect(golden, `${name}.result.json is missing; run: cd hs && cabal run golden -- write ../contract`).toBeDefined());
+  test(`${name}: stand-in matches the Haskell golden result`, () => expectSame(evaluateStandin([punch], load(name)), golden));
+  test.skipIf(!wasmBuilt)(`${name}: wasm matches the Haskell golden result`, async () => {
+    expect(wasm, 'the wasm module did not load').not.toBeNull();
+    expectSame(await wasm!.evaluate(load(name)), golden);
+  });
 }
