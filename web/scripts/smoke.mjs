@@ -6,12 +6,10 @@
 // 48 PNGs of which exactly frames 1 and 3 are flashes; nothing is sent over the network once the page has
 // loaded (the MP4 encoder chunk, a script from the same site, is the one allowed exception); no CSP errors.
 //
-// Needs Playwright installed on the machine. It is deliberately not a dependency of this project, so
-// this is not part of `pnpm test` or CI. Exit code 0 when every check passes, 1 when one fails, 2 when
-// Playwright is missing.
+// Needs Chromium for Playwright (`pnpm -C web exec playwright install chromium`). CI runs it on the built
+// site. Exit code 0 when every check passes, 1 when one fails, 2 when Playwright cannot be loaded.
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { createRequire } from 'node:module';
 import { join } from 'node:path';
 
 const url = process.argv[2] ?? process.env.SMOKE_URL ?? 'https://amoeba-playground-deploy.pages.dev/impact/';
@@ -22,14 +20,7 @@ let chromium;
 try {
   ({ chromium } = await import('playwright'));
 } catch {
-  try {
-    ({ chromium } = createRequire(import.meta.url)('playwright')); // also finds a global install through NODE_PATH
-  } catch {
-    chromium = undefined;
-  }
-}
-if (!chromium) {
-  console.error('Playwright is not installed. Install it (for example: npm i -g playwright && npx playwright install chromium) and run again.');
+  console.error('Playwright could not be loaded. Run: pnpm -C web install && pnpm -C web exec playwright install chromium');
   process.exit(2);
 }
 
