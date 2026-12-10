@@ -24,5 +24,7 @@
   "impact.exportUnsupported": "This browser can't make MP4 files. Download the frames instead, or try Chrome, Edge or Safari 26.",
   "impact.exportFailed": "The export stopped with an error. Try again, or reload the page.",
   "impact.exportFrames": "Download frames (PNG)",
-  "impact.gpuLost": "The preview stopped because the browser reset the graphics. Reload the page to continue."
+  "impact.gpuLost": "The preview stopped because the browser reset the graphics. Reload the page to continue.",
+  "impact.backendWasm": "Timeline: Haskell (WebAssembly)",
+  "impact.backendStandin": "Timeline: TypeScript stand-in"
 }
