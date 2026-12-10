@@ -6,10 +6,39 @@ on:
     branches: [main]
 
 jobs:
-  web:
+  hs-wasm:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Cache the wasm toolchain
+        id: toolchain
+        uses: actions/cache@v4
+        with:
+          path: ~/.ghc-wasm
+          key: ghc-wasm-4c5d059d1c5a00240a818704406ff79c003cdab2
+      - name: Install the wasm toolchain (pinned, docs/setup-wasm.md)
+        if: steps.toolchain.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get install -y zstd
+          d="$(mktemp -d)"
+          cd "$d"
+          curl -f -L --retry 5 https://gitlab.haskell.org/haskell-wasm/ghc-wasm-meta/-/archive/4c5d059d1c5a00240a818704406ff79c003cdab2/ghc-wasm-meta-4c5d059d1c5a00240a818704406ff79c003cdab2.tar.gz | tar xz --strip-components=1
+          ./setup.sh
+      - run: hs/build-wasm.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wasm-out
+          path: web/src/wasm-out
+
+  web:
+    needs: [hs-wasm]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: wasm-out
+          path: web/src/wasm-out
       - uses: pnpm/action-setup@v4
         with:
           package_json_file: web/package.json

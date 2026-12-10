@@ -22,6 +22,7 @@
   },
   "packageManager": "pnpm@12.24.0",
   "dependencies": {
+    "@bjorn3/browser_wasi_shim": "0.4.2",
     "mediabunny": "^1.66.5"
   }
 }
