@@ -1,0 +1,488 @@
+<!doctype html>
+<!-- THROWAWAY SPIKE: home page as an illustrated room. Not part of the build (not in vite.config.ts inputs).
+     Open with `pnpm -C web dev` at /spike/room.html. Delete or promote only through the brainstorming gate. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Amoeba Playground (room spike)</title>
+<style>
+  :root {
+    --ink: #1b1424;
+    --hand: "Segoe Print", "Bradley Hand", "Chalkboard SE", "Comic Sans MS", "Comic Neue", cursive;
+    --display: "Arial Rounded MT Bold", "Chalkboard SE", "Comic Sans MS", "Trebuchet MS", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--ink); }
+  body { display: grid; place-items: center; }
+  .stage { width: min(100vw, calc(100dvh * 1200 / 720)); aspect-ratio: 1200 / 720; overflow: hidden; }
+  svg { display: block; width: 100%; height: 100%; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+  .hand { font-family: var(--hand); }
+  .disp { font-family: var(--display); font-weight: 900; }
+  /* Flat, hard-edged shadow: the 90s look, no blur. */
+  .obj { filter: drop-shadow(5px 5px 0 rgba(27, 20, 36, .3)); }
+
+  [data-gag] { cursor: pointer; outline: none; }
+  .ring { fill: none; stroke: #f3b61f; stroke-width: 4; stroke-dasharray: 9 6; opacity: 0; pointer-events: none; }
+  [data-gag]:hover .ring { opacity: .55; }
+  [data-gag]:focus-visible .ring { opacity: 1; }
+
+  #burst { transform-box: view-box; transform-origin: 620px 391.5px; animation: spin 40s linear infinite; }
+  #burstBg { transition: fill .15s; }
+  a:hover #burstBg, a:focus-visible #burstBg { fill: #ffe14d; }
+  #monitor { transform-box: fill-box; transform-origin: 50% 100%; }
+  a:hover #monitor, a:focus-visible #monitor { animation: wobble .4s ease-out; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes wobble { 0% { transform: rotate(0); } 25% { transform: rotate(-1.6deg); } 60% { transform: rotate(1.2deg); } 100% { transform: rotate(0); } }
+
+  .wing { transform-box: fill-box; transform-origin: 50% 100%; animation: flap .1s linear infinite alternate; }
+  @keyframes flap { from { transform: scaleY(1); } to { transform: scaleY(.25); } }
+  .scared { animation: tremble .08s linear infinite alternate; }
+  @keyframes tremble { from { transform: translate(-1.5px, 0); } to { transform: translate(1.5px, 1px); } }
+
+  .cloud { animation: drift 50s linear infinite; }
+  .cloud.b { animation-duration: 70s; animation-delay: -30s; }
+  @keyframes drift { from { transform: translateX(-160px); } to { transform: translateX(300px); } }
+  .bird { animation: cross 16s linear infinite; animation-delay: -4s; }
+  @keyframes cross { from { transform: translate(-40px, 0); } 50% { transform: translate(120px, -22px); } to { transform: translate(300px, 6px); } }
+
+  #plantSway { transform-box: view-box; transform-origin: 230px 540px; animation: sway 6s ease-in-out infinite alternate; }
+  @keyframes sway { from { transform: rotate(-1.4deg); } to { transform: rotate(1.4deg); } }
+  .steam { animation: steam 3s ease-out infinite; opacity: 0; }
+  .steam.b { animation-delay: 1.5s; }
+  @keyframes steam { 0% { opacity: 0; transform: translateY(6px); } 30% { opacity: .85; } 100% { opacity: 0; transform: translateY(-14px); } }
+
+  #hourHand { transform: rotate(149.5deg); }
+  #minHand { transform: rotate(354deg); }
+  .book { transform-box: fill-box; transform-origin: 0% 100%; }
+  .leaf { transform-box: view-box; }
+  #bubble { opacity: 0; transition: opacity .15s; pointer-events: none; }
+  #handSlide { transform: translateX(480px); }
+
+  @media (prefers-reduced-motion: reduce) {
+    #burst, .wing, .cloud, .bird, #plantSway, .steam, .scared, a:hover #monitor, a:focus-visible #monitor { animation: none !important; }
+    .steam { opacity: .6; }
+    #bubble { transition: none; }
+  }
+</style>
+</head>
+<body>
+<h1 class="sr">Amoeba Playground</h1>
+<p class="sr">Small tools for artists. Your art stays on your device. No AI. The picture below is an office. The computer opens Impact Frames, the only tool available now. The other objects play a short joke when you activate them.</p>
+<div class="sr" role="status" id="live"></div>
+
+<div class="stage">
+<svg viewBox="0 0 1200 720" role="group" aria-label="Illustrated office">
+  <defs>
+    <pattern id="stripes" width="48" height="10" patternUnits="userSpaceOnUse">
+      <rect width="48" height="10" fill="#f2b5a0"/><rect width="24" height="10" fill="#eea993"/>
+    </pattern>
+    <clipPath id="screenClip"><rect x="536" y="350" width="168" height="83" rx="10"/></clipPath>
+    <clipPath id="paneClip"><rect x="102" y="142" width="206" height="186"/></clipPath>
+  </defs>
+
+  <!-- room -->
+  <rect width="1200" height="520" fill="url(#stripes)"/>
+  <rect y="410" width="1200" height="112" fill="#3a9d8f"/>
+  <path d="M150 416V506M300 416V506M450 416V506M600 416V506M750 416V506M900 416V506M1050 416V506" stroke="#2a7a6f" stroke-width="3"/>
+  <rect y="404" width="1200" height="14" fill="#f4ead2" stroke="#1b1424" stroke-width="3"/>
+  <rect y="506" width="1200" height="16" fill="#f4ead2" stroke="#1b1424" stroke-width="3"/>
+  <rect y="522" width="1200" height="198" fill="#c68642"/>
+  <path d="M0 562H1200M0 606H1200M0 654H1200M0 702H1200" stroke="#a86a2e" stroke-width="3"/>
+  <path d="M170 522V562M520 522V562M900 522V562M330 562V606M700 562V606M1060 562V606M120 606V654M470 606V654M820 606V654M300 654V702M640 654V702M1000 654V702" stroke="#a86a2e" stroke-width="3"/>
+
+  <!-- title sign -->
+  <g class="obj" transform="rotate(-1.2 225 70)">
+    <path d="M110 0V30M340 0V30" stroke="#1b1424" stroke-width="3"/>
+    <rect x="50" y="28" width="350" height="92" rx="16" fill="#f3b61f" stroke="#1b1424" stroke-width="5"/>
+    <rect x="60" y="38" width="330" height="72" rx="10" fill="none" stroke="#1b1424" stroke-width="2" stroke-dasharray="6 5"/>
+    <g aria-hidden="true">
+      <text class="disp" x="228" y="80" text-anchor="middle" font-size="38" fill="#e4452f" textLength="300" lengthAdjust="spacingAndGlyphs">Amoeba Playground</text>
+      <text class="disp" x="225" y="77" text-anchor="middle" font-size="38" fill="#1b1424" textLength="300" lengthAdjust="spacingAndGlyphs">Amoeba Playground</text>
+      <text class="hand" x="225" y="102" text-anchor="middle" font-size="15" fill="#1b1424" textLength="200" lengthAdjust="spacingAndGlyphs">Small tools for artists.</text>
+    </g>
+  </g>
+
+  <!-- window (ambient only) -->
+  <g class="obj">
+    <rect x="90" y="130" width="230" height="210" fill="#f4ead2" stroke="#1b1424" stroke-width="5"/>
+    <g clip-path="url(#paneClip)">
+      <rect x="102" y="142" width="206" height="186" fill="#6fc3ee"/>
+      <g class="cloud"><path d="M130 200q-4-22 18-24q8-18 30-8q20-6 24 14q16 4 8 18H128q-10-2 2-0z" fill="#fff" stroke="#1b1424" stroke-width="2.5"/></g>
+      <g class="cloud b"><path d="M150 285q-4-18 14-20q6-14 24-6q16-4 20 12q12 4 6 14H148z" fill="#fff" stroke="#1b1424" stroke-width="2.5"/></g>
+      <g class="bird"><path d="M120 176q6-8 12 0q6-8 12 0" fill="none" stroke="#1b1424" stroke-width="2.5" stroke-linecap="round"/></g>
+    </g>
+    <rect x="199" y="142" width="12" height="186" fill="#f4ead2" stroke="#1b1424" stroke-width="3"/>
+    <rect x="102" y="229" width="206" height="12" fill="#f4ead2" stroke="#1b1424" stroke-width="3"/>
+    <rect x="80" y="336" width="250" height="16" fill="#f4ead2" stroke="#1b1424" stroke-width="4"/>
+  </g>
+
+  <!-- poster (ambient only) -->
+  <g class="obj" transform="rotate(1.5 1055 115)" aria-hidden="true">
+    <rect x="965" y="40" width="180" height="150" fill="#fff6cc" stroke="#1b1424" stroke-width="4"/>
+    <rect x="965" y="40" width="180" height="38" fill="#3a9d8f" stroke="#1b1424" stroke-width="4"/>
+    <text class="disp" x="1055" y="66" text-anchor="middle" font-size="22" fill="#f4ead2" textLength="150" lengthAdjust="spacingAndGlyphs">Did you know?</text>
+    <text class="hand" x="1055" y="104" text-anchor="middle" font-size="15" fill="#1b1424" textLength="140" lengthAdjust="spacingAndGlyphs">Amoebas have no</text>
+    <text class="hand" x="1055" y="126" text-anchor="middle" font-size="15" fill="#1b1424" textLength="140" lengthAdjust="spacingAndGlyphs">bones, no brain,</text>
+    <text class="hand" x="1055" y="148" text-anchor="middle" font-size="15" fill="#1b1424" textLength="140" lengthAdjust="spacingAndGlyphs">and no deadlines.</text>
+    <text class="hand" x="1055" y="176" text-anchor="middle" font-size="12" fill="#555" textLength="80" lengthAdjust="spacingAndGlyphs">(Lucky them.)</text>
+    <rect x="955" y="34" width="30" height="12" fill="#ffffffaa" stroke="#1b1424" stroke-width="1.5" transform="rotate(-30 970 40)"/>
+    <rect x="1125" y="34" width="30" height="12" fill="#ffffffaa" stroke="#1b1424" stroke-width="1.5" transform="rotate(30 1140 40)"/>
+  </g>
+
+  <!-- painting: Sir Amoeba III. Click: a hand shoots the fly. -->
+  <g class="obj">
+    <g id="painting" data-gag role="button" tabindex="0" aria-label="Portrait of Sir Amoeba the Third. Activate it to see what happens.">
+      <rect x="440" y="92" width="240" height="206" rx="4" fill="#d9a21b" stroke="#1b1424" stroke-width="5"/>
+      <rect x="456" y="108" width="208" height="174" fill="#2d5a4a" stroke="#1b1424" stroke-width="3"/>
+      <path d="M560 156C600 146 636 172 632 210C630 248 596 268 556 264C516 260 488 238 490 204C492 172 520 160 560 156Z" fill="#b7e07a" stroke="#1b1424" stroke-width="4"/>
+      <circle cx="575" cy="242" r="13" fill="#7fb24a" stroke="#1b1424" stroke-width="2.5"/>
+      <rect x="540" y="116" width="44" height="34" fill="#1b1424"/>
+      <rect x="540" y="136" width="44" height="7" fill="#f3b61f"/>
+      <rect x="528" y="148" width="68" height="9" rx="3" fill="#1b1424"/>
+      <circle cx="535" cy="204" r="15" fill="#fff" stroke="#1b1424" stroke-width="3"/>
+      <circle cx="590" cy="204" r="15" fill="#fff" stroke="#1b1424" stroke-width="3"/>
+      <circle id="pupL" cx="535" cy="204" r="6" fill="#1b1424"/>
+      <circle id="pupR" cx="590" cy="204" r="6" fill="#1b1424"/>
+      <circle cx="590" cy="204" r="21" fill="none" stroke="#1b1424" stroke-width="7"/>
+      <circle cx="590" cy="204" r="21" fill="none" stroke="#f3b61f" stroke-width="3.5"/>
+      <path d="M609 214C628 232 638 250 642 272" fill="none" stroke="#f3b61f" stroke-width="2.5"/>
+      <path d="M516 182L552 190M572 190L610 178" stroke="#1b1424" stroke-width="5" stroke-linecap="round"/>
+      <path d="M548 232C556 222 572 226 574 232C576 226 592 222 600 232C590 244 578 238 574 236C570 238 558 244 548 232Z" fill="#1b1424"/>
+      <rect x="500" y="302" width="120" height="22" fill="#f4ead2" stroke="#1b1424" stroke-width="3"/>
+      <text class="hand" x="560" y="318" text-anchor="middle" font-size="14" fill="#1b1424" textLength="100" lengthAdjust="spacingAndGlyphs">Sir Amoeba III</text>
+    </g>
+  </g>
+
+  <!-- clock. Click: it panics. -->
+  <g class="obj">
+    <g id="clock" data-gag role="button" tabindex="0" aria-label="Alarm clock. Activate it.">
+      <g transform="translate(850 170)">
+        <g id="clockBody">
+          <circle cx="-36" cy="-44" r="15" fill="#f3b61f" stroke="#1b1424" stroke-width="4"/>
+          <circle cx="36" cy="-44" r="15" fill="#f3b61f" stroke="#1b1424" stroke-width="4"/>
+          <path d="M-34 52L-44 66M34 52L44 66" stroke="#1b1424" stroke-width="6" stroke-linecap="round"/>
+          <circle r="56" fill="#f4ead2" stroke="#1b1424" stroke-width="5"/>
+          <circle r="46" fill="#fff" stroke="#1b1424" stroke-width="2"/>
+          <path d="M0-44V-36M44 0H36M0 44V36M-44 0H-36" stroke="#1b1424" stroke-width="3"/>
+          <g id="hourHand"><path d="M0 4V-26" stroke="#1b1424" stroke-width="6" stroke-linecap="round"/></g>
+          <g id="minHand"><path d="M0 6V-38" stroke="#e4452f" stroke-width="4" stroke-linecap="round"/></g>
+          <circle r="5" fill="#1b1424"/>
+        </g>
+      </g>
+    </g>
+  </g>
+
+  <!-- shelf with the tools that don't exist yet. Click a book: it says so. -->
+  <g class="obj">
+    <path d="M945 362L945 392L975 362M1160 362L1160 392L1130 362" fill="#a26a34" stroke="#1b1424" stroke-width="3"/>
+    <g id="books">
+      <g class="book" data-gag data-name="Manga/Riso" data-cx="962" data-top="234" role="button" tabindex="0" aria-label="Manga and Riso, not written yet">
+        <rect x="940" y="234" width="44" height="112" fill="#e4452f" stroke="#1b1424" stroke-width="3"/>
+        <path d="M940 246H984M940 334H984" stroke="#1b1424" stroke-width="2"/>
+        <text class="hand" transform="translate(962 290) rotate(-90)" text-anchor="middle" dominant-baseline="central" font-size="13" fill="#fff" textLength="68" lengthAdjust="spacingAndGlyphs">Manga/Riso</text>
+      </g>
+      <g class="book" data-gag data-name="Acsta" data-cx="1009" data-top="248" role="button" tabindex="0" aria-label="Acsta, not written yet">
+        <rect x="988" y="248" width="38" height="98" fill="#3a9d8f" stroke="#1b1424" stroke-width="3"/>
+        <path d="M988 260H1026M988 334H1026" stroke="#1b1424" stroke-width="2"/>
+        <text class="hand" transform="translate(1007 297) rotate(-90)" text-anchor="middle" dominant-baseline="central" font-size="13" fill="#fff" textLength="48" lengthAdjust="spacingAndGlyphs">Acsta</text>
+      </g>
+      <g class="book" data-gag data-name="Tachie" data-cx="1054" data-top="228" role="button" tabindex="0" aria-label="Tachie, not written yet">
+        <rect x="1030" y="228" width="46" height="118" fill="#f3b61f" stroke="#1b1424" stroke-width="3"/>
+        <path d="M1030 240H1076M1030 334H1076" stroke="#1b1424" stroke-width="2"/>
+        <text class="hand" transform="translate(1053 287) rotate(-90)" text-anchor="middle" dominant-baseline="central" font-size="13" fill="#1b1424" textLength="52" lengthAdjust="spacingAndGlyphs">Tachie</text>
+      </g>
+      <g class="book" data-gag data-name="90s Cel" data-cx="1102" data-top="242" role="button" tabindex="0" aria-label="90s Cel, not written yet">
+        <rect x="1080" y="242" width="42" height="104" fill="#6fc3ee" stroke="#1b1424" stroke-width="3"/>
+        <path d="M1080 254H1122M1080 334H1122" stroke="#1b1424" stroke-width="2"/>
+        <text class="hand" transform="translate(1101 294) rotate(-90)" text-anchor="middle" dominant-baseline="central" font-size="13" fill="#1b1424" textLength="52" lengthAdjust="spacingAndGlyphs">90s Cel</text>
+      </g>
+      <g class="book" data-gag data-name="Watercolor" data-cx="1148" data-top="236" role="button" tabindex="0" aria-label="Watercolor, not written yet">
+        <rect x="1126" y="236" width="48" height="110" fill="#ef8a3b" stroke="#1b1424" stroke-width="3"/>
+        <path d="M1126 248H1174M1126 334H1174" stroke="#1b1424" stroke-width="2"/>
+        <text class="hand" transform="translate(1150 291) rotate(-90)" text-anchor="middle" dominant-baseline="central" font-size="13" fill="#1b1424" textLength="64" lengthAdjust="spacingAndGlyphs">Watercolor</text>
+      </g>
+    </g>
+    <rect x="925" y="346" width="260" height="16" fill="#a26a34" stroke="#1b1424" stroke-width="3"/>
+    <text class="hand" x="1055" y="358" text-anchor="middle" font-size="11" fill="#f4ead2" textLength="150" lengthAdjust="spacingAndGlyphs" aria-hidden="true">More tools on the way</text>
+  </g>
+
+  <!-- plant. Click: it gives up. -->
+  <g class="obj">
+    <g id="plant" data-gag role="button" tabindex="0" aria-label="Potted plant. Activate it.">
+      <g id="plantSway">
+        <g transform="translate(230 542)">
+          <g class="leaf" data-a="-62" style="transform:rotate(-62deg)"><path d="M0 0C-22-30-18-70 0-92C18-70 22-30 0 0Z" fill="#4caf50" stroke="#1b1424" stroke-width="3.5"/></g>
+          <g class="leaf" data-a="-30" style="transform:rotate(-30deg)"><path d="M0 0C-22-34-18-84 0-112C18-84 22-34 0 0Z" fill="#43a047" stroke="#1b1424" stroke-width="3.5"/></g>
+          <g class="leaf" data-a="0" style="transform:rotate(0deg)"><path d="M0 0C-22-36-18-92 0-124C18-92 22-36 0 0Z" fill="#4caf50" stroke="#1b1424" stroke-width="3.5"/></g>
+          <g class="leaf" data-a="30" style="transform:rotate(30deg)"><path d="M0 0C-22-34-18-84 0-110C18-84 22-34 0 0Z" fill="#43a047" stroke="#1b1424" stroke-width="3.5"/></g>
+          <g class="leaf" data-a="62" style="transform:rotate(62deg)"><path d="M0 0C-22-30-18-70 0-90C18-70 22-30 0 0Z" fill="#4caf50" stroke="#1b1424" stroke-width="3.5"/></g>
+        </g>
+      </g>
+      <path d="M202 556L210 614H250L258 556Z" fill="#d9693f" stroke="#1b1424" stroke-width="4"/>
+      <rect x="194" y="540" width="72" height="18" rx="3" fill="#e57a50" stroke="#1b1424" stroke-width="4"/>
+    </g>
+  </g>
+
+  <!-- desk -->
+  <g class="obj">
+    <rect x="340" y="596" width="540" height="16" fill="#1b1424" opacity=".25"/>
+    <rect x="352" y="492" width="130" height="104" fill="#b9793a" stroke="#1b1424" stroke-width="4"/>
+    <rect x="718" y="492" width="130" height="104" fill="#b9793a" stroke="#1b1424" stroke-width="4"/>
+    <rect x="482" y="492" width="236" height="96" fill="#3b2a22" stroke="#1b1424" stroke-width="4"/>
+    <rect x="362" y="500" width="110" height="40" fill="#c98a4a" stroke="#1b1424" stroke-width="3"/>
+    <rect x="362" y="548" width="110" height="40" fill="#c98a4a" stroke="#1b1424" stroke-width="3"/>
+    <rect x="728" y="500" width="110" height="40" fill="#c98a4a" stroke="#1b1424" stroke-width="3"/>
+    <rect x="728" y="548" width="110" height="40" fill="#c98a4a" stroke="#1b1424" stroke-width="3"/>
+    <circle cx="417" cy="520" r="6" fill="#f3b61f" stroke="#1b1424" stroke-width="2.5"/>
+    <circle cx="417" cy="568" r="6" fill="#f3b61f" stroke="#1b1424" stroke-width="2.5"/>
+    <circle cx="783" cy="520" r="6" fill="#f3b61f" stroke="#1b1424" stroke-width="2.5"/>
+    <circle cx="783" cy="568" r="6" fill="#f3b61f" stroke="#1b1424" stroke-width="2.5"/>
+    <rect x="330" y="470" width="540" height="24" rx="4" fill="#a26a34" stroke="#1b1424" stroke-width="4"/>
+  </g>
+
+  <!-- mug -->
+  <g aria-hidden="true">
+    <path class="steam" d="M411 438q-8-10 0-20q8-10 0-20" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round"/>
+    <path class="steam b" d="M425 438q-8-10 0-20q8-10 0-20" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round"/>
+    <path d="M436 448q18 0 18 12q0 12-18 12" fill="none" stroke="#1b1424" stroke-width="4"/>
+    <rect x="398" y="442" width="40" height="32" rx="6" fill="#f4ead2" stroke="#1b1424" stroke-width="4"/>
+    <rect x="404" y="448" width="28" height="8" rx="3" fill="#6b3d2e"/>
+  </g>
+
+  <!-- computer: the only real link. -->
+  <a id="monitorLink" href="/impact/" data-gag aria-label="Impact Frames. Open the tool.">
+    <g class="obj">
+      <g id="monitor">
+        <path d="M588 456L580 472H660L652 456Z" fill="#cfc8b4" stroke="#1b1424" stroke-width="4"/>
+        <rect x="520" y="335" width="200" height="122" rx="16" fill="#d9d2bf" stroke="#1b1424" stroke-width="4"/>
+        <rect x="532" y="347" width="176" height="89" rx="12" fill="#2a2433" stroke="#1b1424" stroke-width="3"/>
+        <g clip-path="url(#screenClip)">
+          <rect id="burstBg" x="536" y="350" width="168" height="83" fill="#fff"/>
+          <g id="burst"><path id="burstPath" d="" fill="#1b1424"/></g>
+        </g>
+        <path d="M546 358L580 358L546 392Z" fill="#fff" opacity=".22"/>
+        <circle cx="690" cy="446" r="4" fill="#7bdc5a" stroke="#1b1424" stroke-width="1.5"/>
+        <path d="M540 446H580M540 450H572" stroke="#1b1424" stroke-width="2" stroke-linecap="round" opacity=".6"/>
+      </g>
+      <rect x="545" y="474" width="150" height="14" rx="4" fill="#d9d2bf" stroke="#1b1424" stroke-width="3"/>
+      <path d="M555 481H685" stroke="#1b1424" stroke-width="5" stroke-dasharray="6 4" opacity=".55"/>
+      <g transform="translate(750 338) rotate(5)">
+        <rect x="-12" y="-6" width="40" height="12" fill="#ffffffaa" stroke="#1b1424" stroke-width="1.5" transform="rotate(-6)"/>
+        <rect width="108" height="84" fill="#ffe14d" stroke="#1b1424" stroke-width="3"/>
+        <text class="hand" x="54" y="26" text-anchor="middle" font-size="14" fill="#1b1424" textLength="64" lengthAdjust="spacingAndGlyphs">Start here:</text>
+        <text class="hand" x="54" y="52" text-anchor="middle" font-size="19" font-weight="700" fill="#e4452f" textLength="68" lengthAdjust="spacingAndGlyphs">Impact</text>
+        <text class="hand" x="54" y="74" text-anchor="middle" font-size="19" font-weight="700" fill="#e4452f" textLength="68" lengthAdjust="spacingAndGlyphs">Frames</text>
+      </g>
+      <path d="M744 376H728M728 376L735 370M728 376L735 382" fill="none" stroke="#e4452f" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+  </a>
+
+  <!-- doormat: the privacy line -->
+  <g aria-hidden="true">
+    <rect x="390" y="648" width="420" height="52" rx="10" fill="#5b3a29" stroke="#1b1424" stroke-width="4"/>
+    <rect x="400" y="656" width="400" height="36" rx="6" fill="none" stroke="#f3b61f" stroke-width="2.5" stroke-dasharray="8 6"/>
+    <text class="disp" x="600" y="681" text-anchor="middle" font-size="19" fill="#f4ead2" textLength="360" lengthAdjust="spacingAndGlyphs">Your art stays on your device. No AI.</text>
+  </g>
+
+  <!-- the hand that shoots (hidden off-screen until the painting is clicked) -->
+  <g transform="translate(1110 400)" pointer-events="none">
+    <g id="handSlide"><g id="aim"><g id="kick">
+      <rect x="0" y="-30" width="240" height="60" fill="#e4452f" stroke="#1b1424" stroke-width="4"/>
+      <rect x="-6" y="-35" width="34" height="70" rx="6" fill="#f4ead2" stroke="#1b1424" stroke-width="4"/>
+      <rect x="-128" y="-14" width="100" height="22" rx="11" fill="#f6c89f" stroke="#1b1424" stroke-width="4"/>
+      <rect x="-56" y="-66" width="22" height="50" rx="11" fill="#f6c89f" stroke="#1b1424" stroke-width="4" transform="rotate(-8 -45 -24)"/>
+      <ellipse cx="-34" cy="4" rx="34" ry="31" fill="#f6c89f" stroke="#1b1424" stroke-width="4"/>
+      <path d="M-44 16q6 7 13 0M-58 6q6 7 13 0" fill="none" stroke="#1b1424" stroke-width="3" stroke-linecap="round"/>
+    </g></g></g>
+  </g>
+
+  <!-- the fly -->
+  <g id="fly" transform="translate(800 260)" pointer-events="none" aria-hidden="true">
+    <g id="flyBody">
+      <ellipse class="wing" cx="-4" cy="-7" rx="9" ry="5" fill="#fff" fill-opacity=".75" stroke="#1b1424" stroke-width="1.4"/>
+      <ellipse class="wing" cx="5" cy="-7" rx="9" ry="5" fill="#fff" fill-opacity=".75" stroke="#1b1424" stroke-width="1.4"/>
+      <ellipse rx="8" ry="5.5" fill="#1b1424"/>
+      <circle cx="-6" cy="-1" r="3.2" fill="#e4452f"/>
+      <g id="flyX" style="display:none"><path d="M-9-4L-3 2M-3-4L-9 2" stroke="#fff" stroke-width="1.6"/></g>
+    </g>
+  </g>
+  <g id="pew" pointer-events="none" aria-hidden="true" opacity="0" transform="translate(-100 -100)">
+    <g id="pewInner"><polygon id="pewStar" fill="#ffe14d" stroke="#1b1424" stroke-width="3" stroke-linejoin="round"/>
+    <text class="disp" y="7" text-anchor="middle" font-size="20" fill="#e4452f" stroke="#1b1424" stroke-width=".8">PEW</text></g>
+  </g>
+
+  <!-- speech bubble -->
+  <g id="bubble" aria-hidden="true">
+    <polygon id="bTail" fill="#fff" stroke="#1b1424" stroke-width="3" stroke-linejoin="round"/>
+    <rect id="bRect" rx="12" fill="#fff" stroke="#1b1424" stroke-width="3"/>
+    <rect id="bSeam" height="5" fill="#fff"/>
+    <text id="bubbleText" class="hand" font-size="18" fill="#1b1424" text-anchor="middle" dominant-baseline="central"></text>
+  </g>
+</svg>
+</div>
+
+<script>
+const NS = 'http://www.w3.org/2000/svg';
+const $ = (s) => document.querySelector(s);
+const rm = matchMedia('(prefers-reduced-motion: reduce)');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const play = (el, frames, o) =>
+  el.animate(frames, { fill: 'forwards', ...o, duration: rm.matches ? 1 : o.duration }).finished.catch(() => {});
+const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
+
+// Impact burst on the monitor, generated so the rays are deterministic.
+{
+  const cx = 620, cy = 391.5, N = 30;
+  const p = (r, t) => `${(cx + r * Math.cos(t)).toFixed(1)} ${(cy + r * Math.sin(t)).toFixed(1)}`;
+  let d = '';
+  for (let i = 0; i < N; i++) {
+    const a = (i / N) * Math.PI * 2, w = 0.05 + 0.05 * Math.abs(Math.sin(i * 2.7));
+    d += `M${p(14, a)}L${p(260, a - w)}L${p(260, a + w)}Z`;
+  }
+  $('#burstPath').setAttribute('d', d);
+  let s = '';
+  for (let i = 0; i < 16; i++) {
+    const r = i % 2 ? 22 : 40, a = (i / 16) * Math.PI * 2;
+    s += `${(r * Math.cos(a)).toFixed(1)},${(r * Math.sin(a)).toFixed(1)} `;
+  }
+  $('#pewStar').setAttribute('points', s.trim());
+}
+
+// Focus/hover ring around every interactive object.
+document.querySelectorAll('[data-gag]').forEach((el) => {
+  const b = el.getBBox(), r = document.createElementNS(NS, 'rect');
+  r.setAttribute('class', 'ring');
+  r.setAttribute('x', b.x - 8); r.setAttribute('y', b.y - 8);
+  r.setAttribute('width', b.width + 16); r.setAttribute('height', b.height + 16);
+  r.setAttribute('rx', 10);
+  el.append(r);
+});
+document.querySelectorAll('[role=button]').forEach((el) =>
+  el.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); el.dispatchEvent(new MouseEvent('click', { bubbles: true })); }
+  }));
+
+// Speech bubble.
+let bubbleTimer;
+function say(x, tipY, text, ms = 2400) {
+  const g = $('#bubble'), t = $('#bubbleText');
+  t.textContent = text;
+  const w = t.getComputedTextLength() + 32, h = 38;
+  const bx = clamp(x - w / 2, 12, 1188 - w), by = tipY - 16 - h;
+  const rect = $('#bRect');
+  rect.setAttribute('x', bx); rect.setAttribute('y', by); rect.setAttribute('width', w); rect.setAttribute('height', h);
+  t.setAttribute('x', bx + w / 2); t.setAttribute('y', by + h / 2);
+  const tx = clamp(x, bx + 24, bx + w - 24);
+  $('#bTail').setAttribute('points', `${tx - 10},${by + h - 1} ${tx + 10},${by + h - 1} ${x},${tipY}`);
+  const seam = $('#bSeam');
+  seam.setAttribute('x', tx - 8); seam.setAttribute('y', by + h - 2.5); seam.setAttribute('width', 16);
+  g.style.opacity = 1;
+  $('#live').textContent = text;
+  clearTimeout(bubbleTimer);
+  bubbleTimer = setTimeout(() => (g.style.opacity = 0), ms);
+}
+
+// The fly: wanders, and the portrait's eyes follow it.
+const fly = $('#fly'), pos = { x: 800, y: 260 };
+let t = 0, last = performance.now(), frozen = false, lookT = null;
+const eyes = [
+  { el: $('#pupL'), cx: 535, cy: 204, ox: 0, oy: 0 },
+  { el: $('#pupR'), cx: 590, cy: 204, ox: 0, oy: 0 },
+];
+function frame(now) {
+  const dt = Math.min((now - last) / 1000, 0.1); last = now;
+  if (!frozen && !rm.matches) {
+    t += dt;
+    pos.x = 670 + 290 * Math.sin(t * 0.7);
+    pos.y = 255 + 105 * Math.sin(t * 1.3 + 1) + 18 * Math.sin(t * 4.1);
+    fly.setAttribute('transform', `translate(${pos.x.toFixed(1)} ${pos.y.toFixed(1)})`);
+  }
+  const target = lookT || pos;
+  for (const e of eyes) {
+    const vx = target.x - e.cx, vy = target.y - e.cy, len = Math.hypot(vx, vy) || 1, m = Math.min(6, len / 18);
+    e.ox += (vx / len * m - e.ox) * 0.2; e.oy += (vy / len * m - e.oy) * 0.2;
+    e.el.setAttribute('transform', `translate(${e.ox.toFixed(2)} ${e.oy.toFixed(2)})`);
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// Gag 1: the portrait calls in a hand with a finger gun.
+const busy = new Set();
+const guard = (key, fn) => async () => { if (busy.has(key)) return; busy.add(key); try { await fn(); } finally { busy.delete(key); } };
+const P = { x: 1110, y: 400 };
+$('#painting').addEventListener('click', guard('painting', async () => {
+  frozen = true;
+  $('#flyBody').classList.add('scared');
+  const { x, y } = pos;
+  const ang = (Math.atan2(y - P.y, x - P.x) * 180) / Math.PI - 180;
+  $('#aim').style.transform = `rotate(${ang}deg)`;
+  await play($('#handSlide'), [{ transform: 'translateX(480px)' }, { transform: 'translateX(0)' }], { duration: 520, easing: 'cubic-bezier(.2,.9,.3,1.15)' });
+  await play($('#aim'), [{ transform: `rotate(${ang + 28}deg)` }, { transform: `rotate(${ang}deg)` }], { duration: 260, easing: 'ease-out' });
+  await sleep(450);
+  // shoot
+  $('#flyBody').classList.remove('scared');
+  play($('#kick'), [{ transform: 'rotate(0deg)' }, { transform: 'rotate(14deg)' }, { transform: 'rotate(0deg)' }], { duration: 240 });
+  $('#pew').setAttribute('transform', `translate(${x} ${y})`);
+  $('#pew').setAttribute('opacity', 1);
+  $('#pewInner').animate([{ transform: 'scale(.3)', opacity: 1 }, { transform: 'scale(1.15)', opacity: 1, offset: .3 }, { transform: 'scale(1)', opacity: 1, offset: .7 }, { transform: 'scale(1)', opacity: 0 }], { duration: rm.matches ? 1 : 650, fill: 'forwards' });
+  if (rm.matches) say(x, y - 10, 'Pew.', 1800);
+  $('#live').textContent = 'The hand shoots the fly.';
+  lookT = { x, y: 600 };
+  const d = 590 - y;
+  await play($('#flyBody'), [
+    { transform: 'translateY(0) rotate(0deg)', easing: 'ease-in' },
+    { transform: `translateY(${d}px) rotate(540deg)`, offset: .7, easing: 'ease-out' },
+    { transform: `translateY(${d - 26}px) rotate(560deg)`, offset: .86, easing: 'ease-in' },
+    { transform: `translateY(${d}px) rotate(580deg)` },
+  ], { duration: 900 });
+  $('#flyX').style.display = 'inline';
+  await sleep(500);
+  await play($('#handSlide'), [{ transform: 'translateX(0)' }, { transform: 'translateX(480px)' }], { duration: 450, easing: 'ease-in' });
+  await sleep(900);
+  await play(fly, [{ opacity: 1 }, { opacity: 0 }], { duration: 400 });
+  // respawn
+  const old = fly.getAnimations();
+  fly.animate([{ opacity: 0 }, { opacity: 1 }], { duration: rm.matches ? 1 : 700 });
+  old.forEach((a) => a.cancel());
+  $('#flyBody').getAnimations().forEach((a) => a.cancel());
+  $('#flyX').style.display = 'none';
+  lookT = null; frozen = false;
+}));
+
+// Gag 2: the clock panics.
+$('#clock').addEventListener('click', guard('clock', async () => {
+  const wiggle = [0, -7, 6, -6, 5, -4, 3, -2, 0].map((d) => ({ transform: `rotate(${d}deg)` }));
+  play($('#clockBody'), wiggle, { duration: 1400 });
+  await play($('#minHand'), [{ transform: 'rotate(354deg)' }, { transform: 'rotate(1794deg)' }], { duration: 1400, easing: 'cubic-bezier(.5,0,.2,1)' });
+  say(850, 104, 'Deadline: yesterday.', 2600);
+  await sleep(2600);
+}));
+
+// Gag 3: the plant gives up, then recovers.
+$('#plant').addEventListener('click', guard('plant', async () => {
+  const leaves = [...document.querySelectorAll('.leaf')];
+  const droop = (from, to) => Promise.all(leaves.map((l) => {
+    const a = +l.dataset.a, s = a < 0 ? -1 : 1;
+    return play(l, [{ transform: `rotate(${a + s * from}deg)` }, { transform: `rotate(${a + s * to}deg)` }], { duration: 800, easing: 'ease-out' });
+  }));
+  droop(0, 60);
+  await sleep(500);
+  say(230, 430, "I'm fine.", 2400);
+  await sleep(2600);
+  await droop(60, 0);
+}));
+
+// Gag 4: each book says it isn't written yet.
+document.querySelectorAll('.book').forEach((b) =>
+  b.addEventListener('click', guard(b.dataset.name, async () => {
+    play(b, [0, -16, -5, -12, 0].map((d) => ({ transform: `rotate(${d}deg)` })), { duration: 700 });
+    say(+b.dataset.cx, +b.dataset.top - 4, `${b.dataset.name}: not written yet.`, 2200);
+    await sleep(900);
+  })));
+</script>
+</body>
+</html>
