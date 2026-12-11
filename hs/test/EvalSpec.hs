@@ -33,13 +33,13 @@ spec = describe "evaluateRaw" $ do
   it "is neutral after the span ends (frame 30 of still-punch)" $ do
     frames <- rawOf "still-punch"
     isNeutral (frames !! 30) `shouldBe` True
-  it "puts sakuga's light, light, shadow, shadow, light, light on frames 0 to 5 of still-sakuga" $ do
+  it "puts sakuga's light, light, shadow, shadow on frames 0 to 3 of still-sakuga" $ do
     frames <- rawWithAll "still-sakuga"
-    map flashOf (take 7 frames)
-      `shouldBe` [FlashLight, FlashLight, FlashShadow, FlashShadow, FlashLight, FlashLight, FlashNone]
+    map flashOf (take 5 frames)
+      `shouldBe` [FlashLight, FlashLight, FlashShadow, FlashShadow, FlashNone]
   it "gives every flash of still-sakuga to impact 0, and no owner elsewhere" $ do
     frames <- rawWithAll "still-sakuga"
-    map (frameImpact . rawParams) (take 7 frames) `shouldBe` [0, 0, 0, 0, 0, 0, -1]
+    map (frameImpact . rawParams) (take 5 frames) `shouldBe` [0, 0, 0, 0, -1]
   it "gives still-sakuga frame 0 smear 0.6 * 1 * 0.8 from the impact's center" $ do
     f0 : _ <- rawWithAll "still-sakuga"
     let m = frameSmear (rawParams f0)

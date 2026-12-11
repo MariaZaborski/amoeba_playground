@@ -14,7 +14,7 @@ import { join } from 'node:path';
 
 const url = process.argv[2] ?? process.env.SMOKE_URL ?? 'https://amoeba-playground-deploy.pages.dev/impact/';
 const EXPECTED_FRAMES = 48;
-const EXPECTED_FLASHES = [1, 2, 3, 4, 5, 6]; // 1-based, from the default sakuga preset (contract/presets/sakuga.json)
+const EXPECTED_FLASHES = [1, 2, 3, 4]; // 1-based, from the default sakuga preset (contract/presets/sakuga.json)
 
 let chromium;
 try {

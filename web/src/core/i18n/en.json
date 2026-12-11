@@ -34,7 +34,7 @@
   "impact.section.mask": "Mask",
   "impact.section.export": "Export",
   "impact.preset": "Frames",
-  "impact.preset.sakuga": "Light and shadow, alternating",
+  "impact.preset.sakuga": "Light, then shadow",
   "impact.preset.flare": "Light frames",
   "impact.preset.silhouette": "Shadow frames",
   "impact.preset.punch": "Inverted and high contrast",

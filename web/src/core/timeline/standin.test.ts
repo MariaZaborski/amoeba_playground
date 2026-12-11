@@ -73,10 +73,10 @@ test('a non-object request fails and does not throw', () => {
   }
 });
 
-test('still-sakuga: light, light, shadow, shadow, light, light, owned by impact 0, with smear 0.48', () => {
+test('still-sakuga: light, light, shadow, shadow, owned by impact 0, with smear 0.48', () => {
   const r = evaluateStandin(allPresets, load('still-sakuga'));
-  expect(r.ok && r.frames.slice(0, 7).map((f) => f.flash)).toEqual(['light', 'light', 'shadow', 'shadow', 'light', 'light', 'none']);
-  expect(r.ok && r.frames.slice(0, 7).map((f) => f.impact)).toEqual([0, 0, 0, 0, 0, 0, -1]);
+  expect(r.ok && r.frames.slice(0, 5).map((f) => f.flash)).toEqual(['light', 'light', 'shadow', 'shadow', 'none']);
+  expect(r.ok && r.frames.slice(0, 5).map((f) => f.impact)).toEqual([0, 0, 0, 0, -1]);
   expect(r.ok && r.frames[0].smear.amount).toBeCloseTo(0.48, 9);
 });
 

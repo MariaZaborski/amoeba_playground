@@ -24,7 +24,7 @@ spec = do
     it "reads sakuga.json with its light and shadow flashes and its smear" $ do
       Right [p] <- parsePresets . wrapInArray <$> BL.readFile "../contract/presets/sakuga.json"
       (map flashStyle (presetFlashes p), presetSmearMax p)
-        `shouldBe` ([FlashLight, FlashLight, FlashShadow, FlashShadow, FlashLight, FlashLight], 0.6)
+        `shouldBe` ([FlashLight, FlashLight, FlashShadow, FlashShadow], 0.6)
     it "reads flare.json and silhouette.json" $ do
       ids <- mapM (\f -> fmap (map presetId) . parsePresets . wrapInArray <$> BL.readFile ("../contract/presets/" <> f)) ["flare.json", "silhouette.json"]
       ids `shouldBe` [Right ["flare"], Right ["silhouette"]]

@@ -20,14 +20,6 @@
     {
       "frame": 3,
       "style": "shadow"
-    },
-    {
-      "frame": 4,
-      "style": "light"
-    },
-    {
-      "frame": 5,
-      "style": "light"
     }
   ],
   "lines": {
