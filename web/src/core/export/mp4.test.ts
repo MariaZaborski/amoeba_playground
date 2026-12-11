@@ -9,14 +9,14 @@ test('frameDurationsUs spans to the next frame and closes at the duration', () =
 
 test('exportMp4 reports unsupported when VideoEncoder is missing', async () => {
   vi.stubGlobal('VideoEncoder', undefined);
-  const r = await exportMp4({ canvas: {} as OffscreenCanvas, frames: [], frameTimes: [], durationUs: 1, draw: () => {} });
+  const r = await exportMp4({ canvas: {} as OffscreenCanvas, frameCount: 0, frameTimes: [], durationUs: 1, draw: () => {} });
   expect(r).toEqual({ ok: false, reason: 'unsupported' });
 });
 
 test('exportMp4 reports cancelled when the signal is already aborted', async () => {
   vi.stubGlobal('VideoEncoder', class {});
   const r = await exportMp4({
-    canvas: {} as OffscreenCanvas, frames: [], frameTimes: [], durationUs: 1, draw: () => {}, signal: AbortSignal.abort(),
+    canvas: {} as OffscreenCanvas, frameCount: 0, frameTimes: [], durationUs: 1, draw: () => {}, signal: AbortSignal.abort(),
   });
   expect(r).toEqual({ ok: false, reason: 'cancelled' });
 });

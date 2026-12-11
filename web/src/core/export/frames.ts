@@ -8,8 +8,9 @@ export function frameFileName(index: number, total: number): string {
   return `frame-${String(index + 1).padStart(digits, '0')}.png`;
 }
 
-export function framesZipName(fps: number): string {
-  return `impact-frames-${fps}fps.zip`;
+/** impact-frames-24fps.zip for a still's loop; impact-frames.zip for a clip, whose frame rate may vary. */
+export function framesZipName(fps?: number): string {
+  return fps ? `impact-frames-${fps}fps.zip` : 'impact-frames.zip';
 }
 
 function canvasToPng(canvas: HTMLCanvasElement | OffscreenCanvas): Promise<Blob> {
@@ -18,16 +19,16 @@ function canvasToPng(canvas: HTMLCanvasElement | OffscreenCanvas): Promise<Blob>
 }
 
 export async function exportFrames(
-  options: Pick<ExportOptions, 'canvas' | 'frames' | 'draw' | 'onProgress' | 'signal'>,
+  options: Pick<ExportOptions, 'canvas' | 'frameCount' | 'draw' | 'onProgress' | 'signal'>,
 ): Promise<ExportResult> {
-  const { canvas, frames, draw, onProgress, signal } = options;
+  const { canvas, frameCount, draw, onProgress, signal } = options;
   try {
     const entries: { name: string; data: Blob }[] = [];
-    for (let i = 0; i < frames.length; i++) {
+    for (let i = 0; i < frameCount; i++) {
       if (signal?.aborted) return { ok: false, reason: 'cancelled' };
-      draw(frames[i]);
-      entries.push({ name: frameFileName(i, frames.length), data: await canvasToPng(canvas) });
-      onProgress?.(i + 1, frames.length);
+      await draw(i);
+      entries.push({ name: frameFileName(i, frameCount), data: await canvasToPng(canvas) });
+      onProgress?.(i + 1, frameCount);
     }
     if (signal?.aborted) return { ok: false, reason: 'cancelled' };
     return { ok: true, blob: await zipStore(entries) };
