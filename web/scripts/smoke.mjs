@@ -85,6 +85,15 @@ try {
   await page.waitForTimeout(500);
   check('no error message after moving the sliders and the impact point', (await page.locator('[role=alert]').count()) === 0);
 
+  const intensity = page.getByLabel('Intensity', { exact: true });
+  await intensity.fill('0.2');
+  await page.keyboard.press('Control+z');
+  const undone = await intensity.inputValue();
+  await page.keyboard.press('Control+Shift+z');
+  const redone = await intensity.inputValue();
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  check('undo and redo move the intensity back and forth', undone === '0.9' && redone === '0.2' && (await intensity.inputValue()) === '0.9', `${undone}, ${redone}`);
+
   phase = 'frames export';
   const [download] = await Promise.all([page.waitForEvent('download', { timeout: 180000 }), page.click('text=Download frames (PNG)')]);
   const zipPath = join(mkdtempSync(join(tmpdir(), 'amoeba-smoke-')), download.suggestedFilename());

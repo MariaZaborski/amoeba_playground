@@ -13,6 +13,7 @@
   import MaskControls from './MaskControls.svelte';
   import Timeline from './Timeline.svelte';
   import { DEFAULT_LOOK } from './look';
+  import { changedRect, createHistory, readRect, undoKey, writeRect, type Rect } from './history';
   import { computeMask, maskSize } from './mask';
   import { createImageOpener } from './open-image';
   import { createPaint, type Brush, type Paint } from './paint';
@@ -64,6 +65,14 @@
   let seekToken = 0;
   let playStart = 0;
   const openImage = createImageOpener(decodeStill, () => !progress);
+
+  // Undo history: the project as JSON (with the impact selected at the time), and brush strokes.
+  type Saved = { project: string; selected: number };
+  const history = createHistory<Saved>();
+  let committed = ''; // set when a file opens
+  let strokeBefore: Uint8Array | null = null;
+  let canUndo = $state(false);
+  let canRedo = $state(false);
 
   const current = $derived(project.impacts[selected] ?? null);
 
@@ -215,6 +224,9 @@
     timing = nextTiming;
     project = nextProject;
     selected = 0;
+    history.clear();
+    committed = JSON.stringify(nextProject);
+    syncHistory();
     index = 0;
     frames = null;
     hasSource = true;
@@ -353,13 +365,17 @@
   function addImpact(center?: [number, number]) {
     const at = timing.frameTimes[index];
     const base = current;
+    const before = selected;
     project.impacts.push(newImpact(at, center ?? base?.center ?? [0.5, 0.5], base ? $state.snapshot(base.look) : DEFAULT_LOOK));
     selected = project.impacts.length - 1;
+    commit(before);
   }
 
   function removeImpact() {
+    const before = selected;
     project.impacts.splice(selected, 1);
     selected = Math.max(0, Math.min(selected, project.impacts.length - 1));
+    commit(before);
   }
 
   function selectImpact(k: number) {
@@ -375,6 +391,71 @@
     if (!current) return;
     const look = $state.snapshot(current.look);
     for (const imp of project.impacts) imp.look = { ...look };
+    commit();
+  }
+
+  // ---------- undo and redo ----------
+
+  function syncHistory() {
+    canUndo = history.canUndo;
+    canRedo = history.canRedo;
+  }
+
+  /** Records the project as one step if it changed since the last step. Called when a gesture ends. */
+  function commit(selectedBefore = selected) {
+    const now = JSON.stringify(project);
+    if (now === committed) return;
+    history.push({ kind: 'project', before: { project: committed, selected: selectedBefore }, after: { project: now, selected } });
+    committed = now;
+    syncHistory();
+  }
+
+  function recordPaint(before: Uint8Array) {
+    if (!paint) return;
+    const rect = changedRect(before, paint.rgba, paint.width, paint.height);
+    if (!rect) return;
+    history.push({ kind: 'paint', rect, before: readRect(before, paint.width, rect), after: readRect(paint.rgba, paint.width, rect) });
+    syncHistory();
+  }
+
+  function restoreProject(saved: Saved) {
+    const mask = JSON.stringify(project.mask);
+    project = JSON.parse(saved.project);
+    committed = saved.project;
+    selected = Math.max(0, Math.min(saved.selected, project.impacts.length - 1));
+    if (JSON.stringify(project.mask) !== mask) onMaskChange();
+    dirty = true;
+  }
+
+  function restorePaint(rect: Rect, data: Uint8Array) {
+    if (!paint) return;
+    writeRect(paint.rgba, paint.width, rect, data);
+    renderer?.setPaint(paint);
+    dirty = true;
+  }
+
+  function undo() {
+    if (dragging || progress) return;
+    const step = history.undo();
+    if (step?.kind === 'project') restoreProject(step.before);
+    else if (step) restorePaint(step.rect, step.before);
+    syncHistory();
+  }
+
+  function redo() {
+    if (dragging || progress) return;
+    const step = history.redo();
+    if (step?.kind === 'project') restoreProject(step.after);
+    else if (step) restorePaint(step.rect, step.after);
+    syncHistory();
+  }
+
+  function onKey(e: KeyboardEvent) {
+    const action = undoKey(e);
+    if (!action || !hasSource) return;
+    e.preventDefault();
+    if (action === 'undo') undo();
+    else redo();
   }
 
   // ---------- pointer: impact point or brush ----------
@@ -397,8 +478,21 @@
     dirty = true;
   }
 
+  function endPointer() {
+    if (!dragging) return;
+    dragging = false;
+    lastPaint = null;
+    if (strokeBefore) recordPaint(strokeBefore);
+    strokeBefore = null;
+    commit();
+  }
+
   function clearPaint() {
-    paint?.clear();
+    if (paint) {
+      const before = paint.rgba.slice();
+      paint.clear();
+      recordPaint(before);
+    }
     if (paint) renderer?.setPaint(paint);
     dirty = true;
   }
@@ -501,7 +595,7 @@
   });
 </script>
 
-<svelte:window ondragover={(e) => e.preventDefault()} ondrop={onDrop} onpaste={onPaste} />
+<svelte:window ondragover={(e) => e.preventDefault()} ondrop={onDrop} onpaste={onPaste} onkeydown={onKey} />
 
 <main>
   <h1>{t('impact.title')}</h1>
@@ -522,6 +616,7 @@
               } catch {
                 // Capture only keeps the drag going outside the canvas; nothing depends on it.
               }
+              if (tool !== 'point' && paint) strokeBefore = paint.rgba.slice();
               usePointer(e, true);
             }}
             onpointermove={(e) => {
@@ -529,14 +624,8 @@
               if (dragging) usePointer(e, false);
             }}
             onpointerleave={() => (hover = null)}
-            onpointerup={() => {
-              dragging = false;
-              lastPaint = null;
-            }}
-            onpointercancel={() => {
-              dragging = false;
-              lastPaint = null;
-            }}
+            onpointerup={endPointer}
+            onpointercancel={endPointer}
           ></canvas>
           <svg class="overlay" viewBox="0 0 {size.width} {size.height}" aria-hidden="true">
             {#if conePoints}
@@ -589,13 +678,15 @@
       {/if}
     </div>
 
-    <aside class="controls">
+    <aside class="controls" onchange={() => commit()}>
       {#if message}<p class="message" role="alert">{message}</p>{/if}
       {#if opening}<p class="hint" aria-live="polite">{t('impact.opening')}</p>{/if}
 
       {#if hasSource}
         <div class="row">
           <button type="button" onclick={() => setPlaying(!playing)} disabled={!!progress}>{playing ? t('impact.pause') : t('impact.play')}</button>
+          <button type="button" onclick={undo} disabled={!canUndo || !!progress} title={t('impact.undoKeys')}>{t('impact.undo')}</button>
+          <button type="button" onclick={redo} disabled={!canRedo || !!progress} title={t('impact.redoKeys')}>{t('impact.redo')}</button>
           <button type="button" class="link" onclick={() => fileInput.click()} disabled={!!progress}>{t('impact.chooseAnother')}</button>
         </div>
 
