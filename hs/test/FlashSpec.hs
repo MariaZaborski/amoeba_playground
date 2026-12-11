@@ -90,7 +90,7 @@ flashesAt n flashed =
   ]
 
 neutral :: FrameParams
-neutral = FrameParams FlashNone (-1) (LinesParams LinesNone (0.5, 0.5) 0 0 0) noSmear (0, 0) 1
+neutral = FrameParams FlashNone (-1) (LinesParams LinesNone (0.5, 0.5) 0 0 0) noSmear (0, 0) 1 0 0
 
 flashIndices :: [FrameParams] -> [Int]
 flashIndices frames = [i | (i, f) <- zip [0 ..] frames, frameFlash f /= FlashNone]

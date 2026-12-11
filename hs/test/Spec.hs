@@ -6,6 +6,7 @@ import qualified CurveSpec
 import qualified EvalSpec
 import qualified FlashSpec
 import qualified HashSpec
+import qualified TimelineSpec
 import Test.Hspec (hspec)
 
 -- Each *Spec module is listed by hand; there is no discovery tool.
@@ -16,4 +17,5 @@ main = hspec $ do
   CurveSpec.spec
   EvalSpec.spec
   FlashSpec.spec
+  TimelineSpec.spec
   ApiSpec.spec

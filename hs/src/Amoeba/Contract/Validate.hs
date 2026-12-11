@@ -25,9 +25,10 @@ import Data.Text (Text)
 import qualified Data.Text as T
 
 -- Limits from the validation table.
-maxFrames, maxImpacts :: Int
+maxFrames, maxImpacts, maxHolds :: Int
 maxFrames = 4000
 maxImpacts = 64
+maxHolds = 3
 
 maxDurationUs, maxSeed, maxSafeInt :: Int64
 maxDurationUs = 61000000
@@ -142,6 +143,7 @@ data RawRequest = RawRequest
   , rawSeed :: Int64
   , rawIntense :: Bool
   , rawImpacts :: [RawImpact]
+  , rawHolds :: [(Int64, Int64)] -- ^ at, durationUs
   }
 
 data RawImpact = RawImpact
@@ -150,6 +152,14 @@ data RawImpact = RawImpact
   , rawIntensity :: Double
   , rawLength :: Double
   , rawCenter :: [Double]
+  , rawShake :: Maybe RawShake
+  }
+
+data RawShake = RawShake
+  { rawStrength :: Double
+  , rawShakeLength :: Double
+  , rawAxis :: Text
+  , rawRate :: Int64
   }
 
 rawRequestParser :: Value -> Parser RawRequest
@@ -162,6 +172,19 @@ rawRequestParser = withObject "Request" $ \o ->
     <*> explicitParseField safeInt o "seed"
     <*> o .: "intense"
     <*> (o .: "impacts" >>= mapM rawImpactParser)
+    <*> (o .:? "holds" >>= maybe (pure []) (mapM rawHoldParser))
+
+rawHoldParser :: Value -> Parser (Int64, Int64)
+rawHoldParser = withObject "Hold" $ \o ->
+  (,) <$> explicitParseField safeInt o "at" <*> explicitParseField safeInt o "durationUs"
+
+rawShakeParser :: Value -> Parser RawShake
+rawShakeParser = withObject "Shake" $ \o ->
+  RawShake
+    <$> explicitParseField finiteNumber o "strength"
+    <*> explicitParseField finiteNumber o "length"
+    <*> o .: "axis"
+    <*> explicitParseField safeInt o "rate"
 
 rawImpactParser :: Value -> Parser RawImpact
 rawImpactParser = withObject "Impact" $ \o -> do
@@ -172,6 +195,7 @@ rawImpactParser = withObject "Impact" $ \o -> do
     <*> explicitParseField finiteNumber sliders "intensity"
     <*> explicitParseField finiteNumber sliders "length"
     <*> (o .: "center" >>= mapM finiteNumber)
+    <*> (o .:? "shake" >>= traverse rawShakeParser)
 
 -- | Validates a request against the given presets. The first failure, in the
 -- order of the contract's table, is the one reported.
@@ -190,6 +214,7 @@ parseRequest presets bytes = do
   when (length (rawImpacts raw) > maxImpacts) $
     badValue "impacts" ("at most " <> showText maxImpacts <> " impacts")
   impacts <- traverse (checkImpact presets lastTime) (zip [0 ..] (rawImpacts raw))
+  holds <- checkHolds (rawLoops raw) (rawFrameTimes raw) (rawHolds raw)
   pure
     Request
       { reqFrameTimes = rawFrameTimes raw
@@ -198,7 +223,23 @@ parseRequest presets bytes = do
       , reqSeed = fromIntegral seed
       , reqIntense = rawIntense raw
       , reqImpacts = impacts
+      , reqHolds = holds
       }
+
+-- | Holds: clips only, at most 'maxHolds', each on a frame time, in order,
+-- lasting 1 to 1000000 us.
+checkHolds :: Bool -> [Int64] -> [(Int64, Int64)] -> Either ContractError [Hold]
+checkHolds loops times raw = do
+  when (loops && not (null raw)) $
+    badValue "holds" "holds are for clips, not loops"
+  when (length raw > maxHolds) $
+    badValue "holds" ("at most " <> showText maxHolds <> " holds")
+  forM_ (zip3 [0 :: Int ..] raw (Nothing : map (Just . fst) raw)) $ \(k, (at, duration), previous) -> do
+    unless (at `elem` times && maybe True (< at) previous) $
+      badValue ("holds" <> index k <> ".at") "a hold starts on a frame time, after the hold before it"
+    when (duration < 1 || duration > 1000000) $
+      badValue ("holds" <> index k <> ".durationUs") "expected 1 to 1000000"
+  pure [Hold at duration | (at, duration) <- raw]
 
 -- | Checks the frame times and returns the last one.
 checkFrameTimes :: [Int64] -> Either ContractError Int64
@@ -226,8 +267,22 @@ checkImpact presets lastTime (k, raw) = do
   center <- case rawCenter raw of
     [x, y] | inUnit x && inUnit y -> Right (x, y)
     _ -> badValue (field "center") "expected two numbers from 0 to 1"
-  pure (Impact (rawAt raw) preset (rawIntensity raw) (rawLength raw) center)
+  shake <- maybe (Right defaultShake) checkShake (rawShake raw)
+  pure (Impact (rawAt raw) preset (rawIntensity raw) (rawLength raw) center shake)
   where
+    checkShake s = do
+      unless (rawStrength s >= 0 && rawStrength s <= 2) $
+        badValue (field "shake.strength") "expected 0 to 2"
+      unless (inUnit (rawShakeLength s)) $
+        badValue (field "shake.length") "expected 0 to 1"
+      axis <- case rawAxis s of
+        "both" -> Right ShakeBoth
+        "x" -> Right ShakeX
+        "y" -> Right ShakeY
+        _ -> badValue (field "shake.axis") "expected \"both\", \"x\" or \"y\""
+      unless (rawRate s >= 1 && rawRate s <= 4) $
+        badValue (field "shake.rate") "expected 1 to 4"
+      pure (ShakeSettings (rawStrength s) (rawShakeLength s) axis (fromIntegral (rawRate s)))
     field name = "impacts" <> index k <> "." <> name
 
 -- Shared helpers -----------------------------------------------------------

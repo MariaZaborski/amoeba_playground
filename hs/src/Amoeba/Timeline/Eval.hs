@@ -30,7 +30,7 @@ evaluateRaw _ request = zipWith frameAt [0 ..] (reqFrameTimes request)
     flashes = flashClaims request
 
     frameAt :: Int -> Int64 -> RawFrame
-    frameAt i t = RawFrame (FrameParams flash (fromMaybe (-1) owner) lines' smear shake zoom) owner
+    frameAt i t = RawFrame (FrameParams flash (fromMaybe (-1) owner) lines' smear shake zoom i t) owner
       where
         -- The impacts active on this frame, in list order, with their u.
         active = [(k, imp, u) | (k, imp) <- impacts, Just u <- [progress request imp t]]
@@ -96,12 +96,19 @@ combineSmear active = case foldl pick Nothing active of
            _ -> Just candidate
 
 addShake :: Request -> Int -> (Double, Double) -> (Int, Impact, Double) -> (Double, Double)
-addShake request i (x, y) (k, imp, u) =
-  (x + s * signed (noise 1), y + s * signed (noise 2))
+addShake request i (x, y) (k, imp, u)
+  | shakeLength settings <= 0 || u' >= 1 = (x, y)
+  | otherwise = (x + dx, y + dy)
   where
+    settings = impShake imp
     p = impPreset imp
-    s = presetShakeAmplitude p * evalCurve (presetShakeAmount p) u * impIntensity imp
-    noise = hash32 (reqSeed request) (fromIntegral k) (fromIntegral i)
+    -- The shake runs over the first shakeLength of the impact's span.
+    u' = u / shakeLength settings
+    s = presetShakeAmplitude p * shakeStrength settings * evalCurve (presetShakeAmount p) u' * impIntensity imp
+    -- A new position every shakeRate frames.
+    noise = hash32 (reqSeed request) (fromIntegral k) (fromIntegral (i `div` shakeRate settings))
+    dx = if shakeAxis settings == ShakeY then 0 else s * signed (noise 1)
+    dy = if shakeAxis settings == ShakeX then 0 else s * signed (noise 2)
 
 zoomFactor :: Impact -> Double -> Double
 zoomFactor imp u =

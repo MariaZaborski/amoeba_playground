@@ -40,8 +40,20 @@ Validation, checked in this order; the first failure is reported:
 | `impacts[k].preset` | id of a given preset | `unknownPreset` | `impacts[k].preset` |
 | `impacts[k].sliders.intensity`, `.length` | number, 0 to 1 | `badValue` | `impacts[k].sliders.intensity` |
 | `impacts[k].center` | two numbers, each 0 to 1 | `badValue` | `impacts[k].center` |
+| `impacts[k].shake.strength` (optional object) | number, 0 to 2 | `badValue` | `impacts[k].shake.strength` |
+| `impacts[k].shake.length` | number, 0 to 1 | `badValue` | `impacts[k].shake.length` |
+| `impacts[k].shake.axis` | `"both"`, `"x"` or `"y"` | `badValue` | `impacts[k].shake.axis` |
+| `impacts[k].shake.rate` | integer, 1 to 4 | `badValue` | `impacts[k].shake.rate` |
+| `holds` (optional) | none when `loops`; at most 3 | `badValue` | `holds` |
+| `holds[h].at` | a frame time, greater than the previous hold's | `badValue` | `holds[h].at` |
+| `holds[h].durationUs` | integer, 1 to 1000000 | `badValue` | `holds[h].durationUs` |
 
-Unknown extra fields are ignored.
+Unknown extra fields are ignored. An impact without `shake` behaves as `{ "strength": 1, "length": 1, "axis": "both", "rate": 1 }`: the preset's shake as it is. A request without `holds` has none.
+
+```json
+"shake": { "strength": 1.5, "length": 0.6, "axis": "x", "rate": 2 },
+"holds": [ { "at": 333333, "durationUs": 500000 } ]
+```
 
 ## Preset
 
@@ -68,9 +80,19 @@ Eases: `linear` is `p`; `outQuad` is `1 - (1-p)*(1-p)`; `outCubic` is `1 - (1-p)
 
 Presets are checked when read. A wrong JSON shape (including a flash style other than `invert`, `highContrast`, `light` or `shadow`, or a lines kind other than `focus`) is a `badJson` at `""`. These are a `badValue`, with paths such as `presets[0].lines.amount`: `spanUs` not `0 <= min <= max`; a flash `frame` below 0; a curve with no keys, a `u` that does not strictly increase, or a `u` or `v` outside 0..1; a `smear.max` outside 0..1.
 
+## Output frames (holds)
+
+A hold shows one source frame for longer, so the output has more frames than `frameTimes`. Let `len[i] = t[i+1] - t[i]` (the duration for the last frame). For a hold on frame `h`, `r = max(1, round(durationUs / len[h]))` with halves rounded up, and the hold adds `r * len[h]`.
+
+- The output lists every source frame once, in order; right after a held frame `h` come `r` repeats of it. Repeat `j` (1..r) starts `j * len[h]` after it.
+- Every output frame starts at its source time plus the time added by holds on earlier source frames. The output duration is `D` plus all the time added.
+- Each impact's `at` moves the same way: plus the time added by holds on frames before `at` (a hold on the impact's own frame does not move it).
+
+Evaluation and the flash limit below then run on the output frames, as if the request had their times, the output duration and the moved impacts. Effects therefore keep running while a held picture stays on screen. Without holds the output frames are the request's frames.
+
 ## Evaluation
 
-Let `n` be the number of frames, `t[i]` the frame times, `D` the duration.
+Let `n` be the number of frames, `t[i]` the frame times, `D` the duration (all of the output, see above).
 
 For impact `k` with preset `p`, intensity `I`, length `L`:
 
@@ -78,7 +100,7 @@ For impact `k` with preset `p`, intensity `I`, length `L`:
 - For frame `i`: `dt = (t[i] - at) mod D` (never negative) when `loops`, else `t[i] - at`. The impact is **active** on frame `i` when `0 <= dt < S`. Then `u = dt / S`.
 - When active:
   - lines candidate: kind `p.lines.kind`, center the impact's `center`, amount `curve(p.lines.amount, u) * I`, phase `p.lines.spinTurns * u`, seed `hash32(seed, k, i div 2, 0)`;
-  - shake contribution: `x = p.shake.amplitude * curve(p.shake.amount, u) * I * signed(hash32(seed, k, i, 1))`, and `y` the same with channel 2;
+  - shake contribution, with the impact's `shake` (strength `G`, length `Λ`, axis, rate `R`): none when `Λ = 0` or `u / Λ >= 1`; otherwise `x = p.shake.amplitude * G * curve(p.shake.amount, u / Λ) * I * signed(hash32(seed, k, i div R, 1))`, and `y` the same with channel 2; axis `"x"` makes `y` 0, axis `"y"` makes `x` 0;
   - zoom factor: `1 + p.zoom.max * curve(p.zoom.amount, u) * I`;
   - smear candidate: center the impact's `center`, amount `p.smear.max * curve(p.smear.amount, u) * I`.
 - Flashes, only when `I > 0`: the anchor frame `A` is the smallest `i` with `t[i] >= at`. For each flash entry in order, `j = A + frame`; when `loops`, `j = j mod n`; otherwise skip it if `j >= n`. Frame `j` takes that style and owner `k`, unless a flash already claimed it.
@@ -107,7 +129,7 @@ Skipped entirely when `intense` is true.
   "frames": [ { "flash": "light", "impact": 0,
                 "lines": { "kind": "focus", "center": [0.5, 0.5], "amount": 0.8, "phase": 0, "seed": 2274029318 },
                 "smear": { "center": [0.5, 0.5], "amount": 0.48 },
-                "shake": [0.0014, -0.0022], "zoom": 1.12 } ],
+                "shake": [0.0014, -0.0022], "zoom": 1.12, "source": 0, "timeUs": 0 } ],
   "limited": [ { "impact": 2, "reason": "flashLimit" } ] }
 ```
 
@@ -117,7 +139,7 @@ or
 { "ok": false, "error": { "code": "badVersion", "path": "version", "message": "expected version 1" } }
 ```
 
-`frames` has exactly one entry per frame time. `limited` is sorted by impact with no repeats. `message` is for people; tests compare `code` and `path` only.
+`frames` has exactly one entry per output frame (one per frame time when there are no holds). `source` is the index in `frameTimes` of the picture to show; `timeUs` is when the frame starts in the output. `limited` is sorted by impact with no repeats. `message` is for people; tests compare `code` and `path` only.
 
 ## hash32
 

@@ -33,6 +33,7 @@ test-suite spec
                     FlashSpec
                     Gen
                     HashSpec
+                    TimelineSpec
   build-depends:    amoeba, base, hspec, QuickCheck, aeson, bytestring, text, directory, filepath
 
 -- Writes and checks the golden results in contract/examples:
