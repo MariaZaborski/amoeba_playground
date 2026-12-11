@@ -165,6 +165,7 @@ export function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas): Ren
       gl.uniform1f(tu('u_reach'), look.reach);
       gl.uniform1f(tu('u_glow'), look.glow);
       gl.uniform1i(tu('u_castShadows'), look.castShadows);
+      gl.uniform1f(tu('u_shade'), look.shade);
       gl.uniform1f(tu('u_lineDetail'), look.lineDetail);
       gl.uniform3f(tu('u_dark'), ...look.dark);
       gl.uniform3f(tu('u_light'), ...look.light);
@@ -184,6 +185,7 @@ export function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas): Ren
       gl.uniform1f(fu('u_linesPhase'), frame.lines.phase);
       gl.uniform1ui(fu('u_linesSeed'), frame.lines.seed >>> 0);
       gl.uniform1i(fu('u_linesShape'), look.lines);
+      gl.uniform1f(fu('u_linesLength'), look.lineLength);
       gl.uniform1f(fu('u_smearAmount'), frame.smear.amount);
       gl.uniform2f(fu('u_smearCenter'), frame.smear.center[0], frame.smear.center[1]);
       gl.uniform1f(fu('u_smearScale'), look.smear);

@@ -19,11 +19,13 @@
     <label class="inline"><input type="radio" value="cone" bind:group={look.emission} onchange={onchange} /> {t('impact.emission.cone')}</label>
   </div>
 
-  {#if look.emission === 'cone'}
+  {#if look.emission === 'cone' || look.lines === 'speed'}
     <label>
       <span>{t('impact.direction')} <output>{Math.round(look.direction)}°</output></span>
       <input type="range" min="0" max="359" step="1" bind:value={look.direction} oninput={onchange} />
     </label>
+  {/if}
+  {#if look.emission === 'cone'}
     <label>
       <span>{t('impact.spread')} <output>{Math.round(look.spread)}°</output></span>
       <input type="range" min="10" max="360" step="1" bind:value={look.spread} oninput={onchange} />
@@ -37,6 +39,10 @@
   <label>
     <span>{t('impact.reach')}</span>
     <input type="range" min="0" max="1" step="0.01" bind:value={look.reach} oninput={onchange} />
+  </label>
+  <label>
+    <span>{t('impact.shade')}</span>
+    <input type="range" min="0" max="1" step="0.01" bind:value={look.shade} oninput={onchange} />
   </label>
   <label>
     <span>{t('impact.glow')}</span>
@@ -55,9 +61,16 @@
     <select bind:value={look.lines} onchange={onchange}>
       <option value="spikes">{t('impact.lines.spikes')}</option>
       <option value="rays">{t('impact.lines.rays')}</option>
+      <option value="speed">{t('impact.lines.speed')}</option>
       <option value="none">{t('impact.lines.none')}</option>
     </select>
   </label>
+  {#if look.lines !== 'none'}
+    <label>
+      <span>{t('impact.lineLength')}</span>
+      <input type="range" min="0" max="1" step="0.01" bind:value={look.lineLength} oninput={onchange} />
+    </label>
+  {/if}
   <label class="inline">
     <input type="checkbox" bind:checked={look.castShadows} onchange={onchange} />
     {t('impact.castShadows')}

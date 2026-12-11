@@ -16,7 +16,8 @@ uniform float u_linesAmount; // 0 = no lines
 uniform vec2 u_linesCenter;  // 0..1, origin top-left
 uniform float u_linesPhase;  // rotation in turns
 uniform uint u_linesSeed;
-uniform int u_linesShape;    // 0 none, 1 rays, 2 spikes
+uniform int u_linesShape;    // 0 none, 1 rays, 2 spikes, 3 speed
+uniform float u_linesLength; // longest line, in picture heights
 uniform float u_smearAmount; // 0..1 from the timeline
 uniform vec2 u_smearCenter;
 uniform float u_smearScale;  // longest streak, in picture heights
@@ -75,13 +76,38 @@ float spikes(vec2 p, float r, float turns) {
   uint wedge = uint(floor(a));
   float local = fract(a) - 0.5 + 0.4 * (rand(wedge, 3u) - 0.5);
   if (rand(wedge, 0u) < 0.45) return 0.0;
-  float root = 0.06 + 0.1 * rand(wedge, 1u);
-  float len = (0.2 + 0.8 * rand(wedge, 2u)) * u_linesAmount;
+  float root = 0.03 + 0.06 * rand(wedge, 1u);
+  float len = (0.3 + 0.7 * rand(wedge, 2u)) * u_linesAmount * u_linesLength;
   float along = (r - root) / max(len, 1e-3);
   if (along < 0.0 || along > 1.0) return 0.0;
   float half_ = (0.05 + 0.16 * rand(wedge, 4u)) * pow(1.0 - along, 1.3) * mix(0.5, 1.0, u_linesAmount);
   float aa = WEDGES / (TAU * max(r, 1e-3) * u_size.y) + 1e-4;
   return 1.0 - smoothstep(half_ - aa, half_ + aa, abs(local));
+}
+
+// Speed lines: wavy streaks parallel to u_direction, trailing behind the point (opposite the way it moves),
+// drawn on the background only.
+float speed(vec2 p, vec2 src) {
+  const float LANE = 0.016;
+  float along = dot(p, u_direction);
+  float across = dot(p, vec2(-u_direction.y, u_direction.x));
+  float a = across / LANE + 4096.0;
+  uint lane = uint(floor(a));
+  float wave = 0.25 * sin(along * 30.0 + TAU * rand(lane, 5u));
+  lane = uint(floor(a + wave));
+  float local = fract(a + wave) - 0.5;
+  // Lanes thin out away from the point's own line.
+  float side = abs(across) / (0.15 + 0.35 * u_linesLength);
+  if (rand(lane, 0u) < 0.45 + 0.55 * side) return 0.0;
+  float start = 0.04 + 0.2 * rand(lane, 1u);
+  float len = (0.3 + 0.7 * rand(lane, 2u)) * u_linesAmount * u_linesLength * 1.6;
+  float s = (-along - start) / max(len, 1e-3);
+  if (s < 0.0 || s > 1.0) return 0.0;
+  float half_ = (0.08 + 0.22 * rand(lane, 4u)) * pow(sin(3.14159265 * s), 0.6);
+  float aa = 1.0 / (LANE * u_size.y) + 1e-4;
+  vec3 paint = texture(u_paint, src).rgb;
+  float subject = clamp(texture(u_mask, src).r + paint.r - paint.g, 0.0, 1.0);
+  return (1.0 - smoothstep(half_ - aa, half_ + aa, abs(local))) * (1.0 - step(0.5, subject));
 }
 
 void main() {
@@ -129,8 +155,17 @@ void main() {
     float r = length(p);
     vec2 dir = r > 1e-5 ? p / r : vec2(0.0);
     float turns = fract(atan(p.y, p.x) / TAU + u_linesPhase);
-    float cover = (u_linesShape == 1 ? rays(p, r, turns) : spikes(p, r, turns)) * coneAt(dir);
-    color = mix(color, mono ? ink : vec3(0.0), cover);
+    if (u_linesShape == 3) {
+      color = mix(color, mono ? ink : vec3(0.0), speed(p, src));
+    } else if (u_linesShape == 2) {
+      // A burst stands out against whatever is under it: light spikes on dark, dark spikes on light.
+      vec3 span = u_light - u_dark;
+      float toneHere = dot(span, span) > 1e-4 ? dot(color - u_dark, span) / dot(span, span) : 0.0;
+      vec3 against = mono ? (toneHere > 0.5 ? u_dark : u_light) : vec3(0.0);
+      color = mix(color, against, spikes(p, r, turns) * coneAt(dir));
+    } else {
+      color = mix(color, mono ? ink : vec3(0.0), rays(p, r, turns) * coneAt(dir));
+    }
   }
 
   if (u_flash == 1) {
