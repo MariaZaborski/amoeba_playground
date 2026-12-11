@@ -18,7 +18,7 @@
   import { computeMask, maskSize } from './mask';
   import { createImageOpener } from './open-image';
   import { createPaint, type Brush, type Paint } from './paint';
-  import { centerFromPointer, impactFor, newImpact, newProject, requestFor, type Project, type Timing } from './project';
+  import { audioGapsFor, centerFromPointer, impactFor, MAX_HOLDS, newImpact, newProject, outputDurationUs, outputIndexAt, requestFor, type Project, type Timing } from './project';
   import { createRenderer, type DrawOptions, type Renderer } from './renderer';
 
   type Source = { kind: 'still'; image: ImageBitmap } | { kind: 'clip'; clip: Clip };
@@ -76,6 +76,12 @@
   let canRedo = $state(false);
 
   const current = $derived(project.impacts[selected] ?? null);
+  // The output timeline: holds make it longer than the source. Until the timeline answers, the source's own.
+  const outTimes = $derived(frames ? frames.map((f) => f.timeUs) : timing.frameTimes);
+  const outDuration = $derived(outputDurationUs(frames, timing));
+  /** The source frame shown at output frame i. */
+  const sourceOf = (i: number) => frames?.[i]?.source ?? i;
+  let shownSource = -1; // the source frame clipImage holds
 
   onMount(() => {
     try {
@@ -92,7 +98,7 @@
     let raf = requestAnimationFrame(function tick(now) {
       if (frames && renderer && source && !progress) {
         if (source.kind === 'still' && playing) {
-          const i = frameIndexAt(timing.frameTimes, ((now - playStart) * 1000) % timing.durationUs);
+          const i = frameIndexAt(outTimes, ((now - playStart) * 1000) % outDuration);
           if (i !== index) {
             index = i;
             dirty = true;
@@ -138,6 +144,8 @@
     if (result.ok) {
       frames = result.frames;
       limited = result.limited.map((l) => l.impact);
+      if (index >= frames.length) index = frames.length - 1;
+      if (source?.kind === 'clip' && !playing && sourceOf(index) !== shownSource) seek(index);
       dirty = true;
     } else {
       frames = null;
@@ -168,10 +176,11 @@
       stillMask ??= readMask(image).mask;
       return { mask: stillMask, ...m };
     }
-    let mask = clipMasks.get(i);
+    const key = sourceOf(i); // masks belong to source frames; a held frame reuses its mask
+    let mask = clipMasks.get(key);
     if (!mask) {
       mask = readMask(image).mask;
-      clipMasks.set(i, mask);
+      clipMasks.set(key, mask);
     }
     return { mask, ...m };
   }
@@ -186,7 +195,7 @@
 
   function optionsFor(i: number, overlay: boolean): DrawOptions {
     const f = frames![i];
-    const imp = impactFor(project, f, timing.frameTimes[i]);
+    const imp = impactFor(project, f, timing.frameTimes[f.source] ?? 0);
     return { look: imp?.look ?? DEFAULT_LOOK, lightCenter: imp?.center ?? f.smear.center, showMask: overlay };
   }
 
@@ -328,20 +337,37 @@
   async function playClip(token: number) {
     if (source?.kind !== 'clip') return;
     const clip = source.clip;
-    while (token === playToken) {
-      const from = index >= timing.frameTimes.length - 1 ? 0 : index;
-      const start = performance.now() - timing.frameTimes[from] / 1000;
-      for await (const { index: i, image } of clip.frames(from)) {
-        if (token !== playToken) return;
-        const wait = start + timing.frameTimes[i] / 1000 - performance.now();
-        if (wait > 0) await sleep(wait);
-        if (token !== playToken) return;
-        clipImage = image;
-        index = i;
-        dirty = true;
+    while (token === playToken && frames) {
+      // Output frames in order; a held frame shows the same source picture again.
+      const out = frames;
+      const times = outTimes;
+      const from = index >= out.length - 1 ? 0 : index;
+      const start = performance.now() - times[from] / 1000;
+      const pictures = clip.frames(out[from].source)[Symbol.asyncIterator]();
+      let at = -1;
+      let image: CanvasImageSource | null = null;
+      try {
+        for (let i = from; i < out.length; i++) {
+          while (at < out[i].source) {
+            const next = await pictures.next();
+            if (next.done) break;
+            at = next.value.index;
+            image = next.value.image;
+          }
+          if (token !== playToken || out !== frames) return;
+          const wait = start + times[i] / 1000 - performance.now();
+          if (wait > 0) await sleep(wait);
+          if (token !== playToken || out !== frames) return;
+          clipImage = image;
+          shownSource = at;
+          index = i;
+          dirty = true;
+        }
+      } finally {
+        void pictures.return?.(undefined);
       }
       if (token !== playToken) return;
-      index = timing.frameTimes.length - 1;
+      index = out.length - 1;
     }
   }
 
@@ -350,7 +376,7 @@
     playToken++;
     if (!on) return;
     if (source?.kind === 'clip') playClip(playToken);
-    else playStart = performance.now() - timing.frameTimes[index] / 1000;
+    else playStart = performance.now() - outTimes[index] / 1000;
   }
 
   async function seek(i: number) {
@@ -359,16 +385,18 @@
     dirty = true;
     if (source?.kind !== 'clip') return;
     const token = ++seekToken;
-    const image = await source.clip.frame(i);
+    const wanted = sourceOf(i);
+    const image = await source.clip.frame(wanted);
     if (token !== seekToken || !image) return;
     clipImage = image;
+    shownSource = wanted;
     dirty = true;
   }
 
   // ---------- impacts ----------
 
   function addImpact(center?: [number, number]) {
-    const at = timing.frameTimes[index];
+    const at = timing.frameTimes[sourceOf(index)];
     const base = current;
     const before = selected;
     project.impacts.push(newImpact(at, center ?? base?.center ?? [0.5, 0.5], base ? $state.snapshot(base.look) : DEFAULT_LOOK));
@@ -383,13 +411,39 @@
     commit(before);
   }
 
+  // ---------- holds ----------
+
+  const holdAt = $derived(timing.frameTimes[sourceOf(index)] ?? 0);
+  const sortedHolds = $derived([...project.holds].sort((a, b) => a.at - b.at));
+  const canHold = $derived(isClip && project.holds.length < MAX_HOLDS && !project.holds.some((h) => h.at === holdAt));
+
+  function addHold() {
+    if (!canHold) return;
+    project.holds.push({ at: holdAt, durationUs: 500_000 });
+    commit();
+  }
+
+  function removeHold(at: number) {
+    project.holds = project.holds.filter((h) => h.at !== at);
+    commit();
+  }
+
+  function setHoldLength(at: number, seconds: number) {
+    const hold = project.holds.find((h) => h.at === at);
+    if (hold) hold.durationUs = Math.round(seconds * 1e6);
+  }
+
+  function goToHold(at: number) {
+    if (frames) seek(outputIndexAt(frames, timing, at));
+  }
+
   function selectImpact(k: number) {
     selected = k;
     goToImpact();
   }
 
   function goToImpact() {
-    if (current) seek(frameIndexAt(timing.frameTimes, current.at));
+    if (current) seek(frames ? outputIndexAt(frames, timing, current.at) : frameIndexAt(timing.frameTimes, current.at));
   }
 
   function lookToAll() {
@@ -541,8 +595,9 @@
         closeFrames = () => void it.return?.(undefined);
         let at = -1;
         let image: CanvasImageSource | null = first;
+        const out = frames!;
         draw = async (i) => {
-          while (at < i) {
+          while (at < out[i].source) {
             const next = await it.next();
             if (next.done) break;
             at = next.value.index;
@@ -573,10 +628,12 @@
   const onProgress = (done: number, total: number) => (progress = { done, total });
 
   function exportVideo() {
-    const { frameTimes, durationUs } = timing;
+    const frameTimes = outTimes;
+    const durationUs = outDuration;
+    const audioGaps = isClip && frames ? audioGapsFor(frames, timing) : [];
     runExport(
       (surface, draw, audio, signal) =>
-        exportMp4({ canvas: surface, frameCount: frames!.length, frameTimes, durationUs, draw, audio, onProgress, signal }),
+        exportMp4({ canvas: surface, frameCount: frames!.length, frameTimes, durationUs, draw, audio, audioGaps, onProgress, signal }),
       'impact-frames.mp4',
     );
   }
@@ -684,10 +741,10 @@
       <div class="time">
         <Timeline
           {frames}
-          frameTimes={timing.frameTimes}
-          durationUs={timing.durationUs}
+          frameTimes={outTimes}
+          durationUs={outDuration}
           {index}
-          impacts={project.impacts}
+          pins={project.impacts.map((imp) => (frames ? outputIndexAt(frames, timing, imp.at) : frameIndexAt(outTimes, imp.at)))}
           {selected}
           {playing}
           disabled={!!progress}
@@ -729,6 +786,33 @@
               <span>{t('impact.length')}</span>
               <input type="range" min="0" max="1" step="0.01" bind:value={current.length} />
             </label>
+            <div class="sub">
+              <h3>{t('impact.shake')}</h3>
+              <label>
+                <span>{t('impact.shakeStrength')}</span>
+                <input type="range" min="0" max="2" step="0.05" bind:value={current.shake.strength} />
+              </label>
+              <label>
+                <span>{t('impact.shakeLength')}</span>
+                <input type="range" min="0" max="1" step="0.01" bind:value={current.shake.length} />
+              </label>
+              <label>
+                <span>{t('impact.shakeAxis')}</span>
+                <select bind:value={current.shake.axis}>
+                  <option value="both">{t('impact.shakeAxis.both')}</option>
+                  <option value="x">{t('impact.shakeAxis.x')}</option>
+                  <option value="y">{t('impact.shakeAxis.y')}</option>
+                </select>
+              </label>
+              <label>
+                <span>{t('impact.shakeRate')}</span>
+                <select bind:value={current.shake.rate}>
+                  {#each [1, 2, 3, 4] as n (n)}
+                    <option value={n}>{t(n === 1 ? 'impact.shakeRateOne' : 'impact.shakeRateN').replace('{n}', String(n))}</option>
+                  {/each}
+                </select>
+              </label>
+            </div>
             <p class="hint">{t('impact.dragCenter')}</p>
             <div class="row">
               <button type="button" class="small" onclick={goToImpact}>{t('impact.goToImpact')}</button>
@@ -747,6 +831,33 @@
           </label>
           {#if project.intense}<p class="warning">{t('impact.intenseWarning')}</p>{/if}
         </fieldset>
+
+        {#if isClip}
+          <fieldset class="group" disabled={!!progress}>
+            <legend>{t('impact.section.holds')}</legend>
+            <p class="hint">{t('impact.holdsHint').replace('{max}', String(MAX_HOLDS))}</p>
+            {#each sortedHolds as hold (hold.at)}
+              <div class="hold">
+                <label>
+                  <span>{t('impact.holdFrame').replace('{n}', String(frameIndexAt(timing.frameTimes, hold.at) + 1)).replace('{s}', (hold.durationUs / 1e6).toFixed(2))}</span>
+                  <input
+                    type="range"
+                    min="0.1"
+                    max="1"
+                    step="0.05"
+                    value={hold.durationUs / 1e6}
+                    oninput={(e) => setHoldLength(hold.at, Number((e.currentTarget as HTMLInputElement).value))}
+                  />
+                </label>
+                <div class="row">
+                  <button type="button" class="small" onclick={() => goToHold(hold.at)}>{t('impact.goToHold')}</button>
+                  <button type="button" class="small" onclick={() => removeHold(hold.at)}>{t('impact.removeHold')}</button>
+                </div>
+              </div>
+            {/each}
+            <button type="button" onclick={addHold} disabled={!canHold}>{t('impact.holdThis')}</button>
+          </fieldset>
+        {/if}
 
         {#if current}
           <LightControls
@@ -943,6 +1054,12 @@
   .message { margin: 0; padding: 0.75rem; border: 3px solid var(--ink); font-weight: 700; }
 
   .export { justify-items: start; }
+
+  /* Shake sits inside the impact group, under a dashed rule like a panel border in a storyboard. */
+  .sub { display: grid; gap: 0.8rem; border-top: 2px dashed var(--ink); padding-top: 0.6rem; }
+  .sub h3 { margin: 0; font-size: 0.92rem; font-weight: 900; }
+
+  .hold { display: grid; gap: 0.4rem; padding-bottom: 0.6rem; border-bottom: 2px dashed var(--ink); }
 
   .progress { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
 

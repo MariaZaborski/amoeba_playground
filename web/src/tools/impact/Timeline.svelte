@@ -1,17 +1,17 @@
 <script lang="ts">
   // The transport and the timeline under the preview: play, step, where we are; then a ruler with one cell per
-  // frame, the light / shadow frames marked on it, a playhead, and the impacts as numbered pins.
+  // frame, the light / shadow frames marked on it, held frames underlined, a playhead, and the impacts as numbered
+  // pins. Everything is in output frames: a held frame takes as many cells as it is shown for.
   import type { FrameParams } from '../../core/contract';
   import { t } from '../../core/i18n';
-  import { frameIndexAt } from '../../core/loop';
-  import type { ImpactMarker } from './project';
 
-  let { frames, frameTimes, durationUs, index, impacts, selected, playing, disabled = false, onplay, onseek, onselect }: {
+  let { frames, frameTimes, durationUs, index, pins, selected, playing, disabled = false, onplay, onseek, onselect }: {
     frames: FrameParams[] | null;
     frameTimes: number[];
     durationUs: number;
     index: number;
-    impacts: ImpactMarker[];
+    /** The output frame each impact sits on, in impact order. */
+    pins: number[];
     selected: number;
     playing: boolean;
     disabled?: boolean;
@@ -25,6 +25,17 @@
   const pos = (i: number) => `${((i + 0.5) / count) * 100}%`;
   /** Ruler ticks every frame for short timelines, every 10 frames past 150. */
   const tickEvery = $derived(count > 150 ? 10 : 1);
+  /** Runs of repeated frames, as [first repeat, length]. */
+  const held = $derived.by(() => {
+    const runs: [number, number][] = [];
+    (frames ?? []).forEach((f, i) => {
+      if (i === 0 || f.source !== frames![i - 1].source) return;
+      const last = runs[runs.length - 1];
+      if (last && last[0] + last[1] === i) last[1]++;
+      else runs.push([i, 1]);
+    });
+    return runs;
+  });
 
   function clock(us: number) {
     const s = Math.max(0, us) / 1e6;
@@ -40,7 +51,7 @@
     <button type="button" class="step" {disabled} onclick={() => onseek(Math.min(count - 1, index + 1))} aria-label={t('impact.nextFrame')}>▶</button>
     <span class="count">{t('impact.frameOf').replace('{n}', String(index + 1)).replace('{total}', String(count))}</span>
     <span class="clock">{clock(frameTimes[index] ?? 0)} / {clock(durationUs)}</span>
-    <span class="legend" aria-hidden="true"><i class="cell light"></i>{t('impact.legendLight')} <i class="cell shadow"></i>{t('impact.legendShadow')} <i class="cell other"></i>{t('impact.legendOther')}</span>
+    <span class="legend" aria-hidden="true"><i class="cell light"></i>{t('impact.legendLight')} <i class="cell shadow"></i>{t('impact.legendShadow')} <i class="cell other"></i>{t('impact.legendOther')}{#if held.length} <i class="cell held"></i>{t('impact.legendHeld')}{/if}</span>
   </div>
 
   <div class="ruler">
@@ -49,6 +60,9 @@
         {#if f.flash !== 'none'}
           <span class="cell {f.flash === 'light' ? 'light' : f.flash === 'shadow' ? 'shadow' : 'other'}" style:left={`${(i / count) * 100}%`}></span>
         {/if}
+      {/each}
+      {#each held as [first, length] (first)}
+        <span class="held" style:left={`${(first / count) * 100}%`} style:width={`${(length / count) * 100}%`}></span>
       {/each}
     </div>
     <input
@@ -65,12 +79,12 @@
   </div>
 
   <div class="pins">
-    {#each impacts as imp, k (k)}
+    {#each pins as at, k (k)}
       <button
         type="button"
         class="pin"
         class:selected={k === selected}
-        style:left={pos(frameIndexAt(frameTimes, imp.at))}
+        style:left={pos(at)}
         {disabled}
         onclick={() => onselect(k)}
         aria-label={t('impact.impactN').replace('{n}', String(k + 1))}
@@ -113,6 +127,14 @@
   .cell.light { background: var(--paper); }
   .cell.shadow { background: var(--ink); }
   .cell.other { background: var(--tone); }
+  /* Held frames: a dense cross-hatch along the bottom of the ruler, like a hold line on a timesheet. */
+  .held, .cell.held {
+    background:
+      repeating-linear-gradient(45deg, var(--ink) 0 1px, transparent 1px 3px),
+      repeating-linear-gradient(-45deg, var(--ink) 0 1px, transparent 1px 3px),
+      var(--paper);
+  }
+  .held { position: absolute; bottom: 0; height: 0.3rem; border-top: 1px solid var(--ink); }
 
   /* The scrubber sits over the ruler: its thumb is the playhead, centred on the frame's cell. */
   .scrub {

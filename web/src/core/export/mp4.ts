@@ -1,6 +1,7 @@
 // MP4 export of a rendered frame sequence, through WebCodecs (via Mediabunny, loaded on first use). A clip's own
 // sound can be carried over untouched: its packets are copied, never decoded or re-encoded.
 import type { AudioCodec, EncodedPacket } from 'mediabunny';
+import { encodedSilence, withGaps, type AudioGap } from './audioGaps';
 
 export type ExportResult =
   | { ok: true; blob: Blob; audioDropped?: boolean }
@@ -21,6 +22,8 @@ export interface ExportOptions {
   /** Draws frame `index` onto the canvas. */
   draw: (index: number) => void | Promise<void>;
   audio?: AudioCopy | null;
+  /** Where the sound stops for a held frame, in clip time. */
+  audioGaps?: AudioGap[];
   onProgress?: (done: number, total: number) => void;
   signal?: AbortSignal;
 }
@@ -31,7 +34,7 @@ export function frameDurationsUs(frameTimes: number[], durationUs: number): numb
 }
 
 export async function exportMp4(options: ExportOptions): Promise<ExportResult> {
-  const { canvas, frameCount, frameTimes, durationUs, draw, audio, onProgress, signal } = options;
+  const { canvas, frameCount, frameTimes, durationUs, draw, audio, audioGaps = [], onProgress, signal } = options;
   if (typeof VideoEncoder === 'undefined') return { ok: false, reason: 'unsupported' };
   if (signal?.aborted) return { ok: false, reason: 'cancelled' };
 
@@ -49,7 +52,8 @@ export async function exportMp4(options: ExportOptions): Promise<ExportResult> {
     await output.start();
 
     // Sound is added just ahead of the pictures, so the file is written in time order.
-    const packets = copyAudio?.packets()[Symbol.asyncIterator]();
+    const copied = copyAudio && (audioGaps.length ? withGaps(copyAudio.packets(), audioGaps, encodedSilence(copyAudio.decoderConfig)) : copyAudio.packets());
+    const packets = copied?.[Symbol.asyncIterator]();
     let pending: EncodedPacket | null = null;
     let first = true;
     const addAudioUntil = async (seconds: number) => {

@@ -25,7 +25,26 @@ test('still-punch frame 30 is neutral', () => {
     smear: { center: [0.5, 0.5], amount: 0 },
     shake: [0, 0],
     zoom: 1,
+    source: 30,
+    timeUs: load('still-punch').frameTimes[30],
   });
+});
+
+test('holds and shake are checked like the Haskell side', () => {
+  const still = load('still-punch');
+  const clip = { ...still, loops: false };
+  const pathOf = (req: unknown) => {
+    const r = evaluateStandin([punch], req);
+    return r.ok ? 'ok' : r.error.path;
+  };
+  expect(pathOf({ ...still, holds: [{ at: 0, durationUs: 100000 }] })).toBe('holds');
+  expect(pathOf({ ...clip, holds: [{ at: 5, durationUs: 100000 }] })).toBe('holds[0].at');
+  expect(pathOf({ ...clip, holds: [{ at: 0, durationUs: 0 }] })).toBe('holds[0].durationUs');
+  expect(pathOf({ ...clip, holds: [{ at: 0, durationUs: 500000 }] })).toBe('ok');
+  const shake = (s: object) => ({ ...still, impacts: [{ ...still.impacts[0], shake: { strength: 1, length: 1, axis: 'both', rate: 1, ...s } }] });
+  expect(pathOf(shake({ strength: 3 }))).toBe('impacts[0].shake.strength');
+  expect(pathOf(shake({ axis: 'z' }))).toBe('impacts[0].shake.axis');
+  expect(pathOf(shake({ rate: 5 }))).toBe('impacts[0].shake.rate');
 });
 
 test('limit-crowded is held to 3 flashes per second and reports limited impacts', () => {
