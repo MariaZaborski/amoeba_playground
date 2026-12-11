@@ -30,9 +30,10 @@ adjustable shake, more export formats with control over them, and a manga look f
   that (ruler ticks, flash marks, impact pins, hold marks), the settings panel on the right. On narrow screens
   the panel goes under the timeline.
 - Every action is a real button: a 1.5px black outline, flat white fill, black fill with white text when
-  pressed or hovered. Text links stay only for "go to impact"-style navigation inside the panel.
+  pressed or hovered. No action looks like a text link.
 - Bars (sliders, timeline, progress): the track is a thin black outline with fine diagonal hatching; the filled
-  part is a screentone dot pattern; the thumb is a small black square with a white border. All CSS gradients,
+  part is solid black (pure CSS, the same in every browser); the thumb is a small black square with a white
+  border. Empty panels keep their screentone dots. All CSS,
   no images, black and white only. Nothing animated.
 
 ## 2. Longer clips (call)

@@ -79,6 +79,6 @@
       <input type="checkbox" bind:checked={showMask} onchange={onshowchange} />
       {t('impact.showMask')}
     </label>
-    <button type="button" class="link" onclick={onclearpaint}>{t('impact.clearPaint')}</button>
+    <button type="button" class="small" onclick={onclearpaint}>{t('impact.clearPaint')}</button>
   </div>
 </fieldset>

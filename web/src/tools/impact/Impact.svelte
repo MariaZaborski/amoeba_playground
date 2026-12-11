@@ -597,10 +597,18 @@
 
 <svelte:window ondragover={(e) => e.preventDefault()} ondrop={onDrop} onpaste={onPaste} onkeydown={onKey} />
 
-<main>
-  <h1>{t('impact.title')}</h1>
+<main class="impact" class:editing={hasSource}>
+  <header class="topbar">
+    <h1>{t('impact.title')}</h1>
+    {#if hasSource}
+      <div class="tools">
+        <button type="button" onclick={undo} disabled={!canUndo || !!progress} title={t('impact.undoKeys')}>{t('impact.undo')}</button>
+        <button type="button" onclick={redo} disabled={!canRedo || !!progress} title={t('impact.redoKeys')}>{t('impact.redo')}</button>
+        <button type="button" onclick={() => fileInput.click()} disabled={!!progress}>{t('impact.chooseAnother')}</button>
+      </div>
+    {/if}
+  </header>
 
-  <div class="layout">
     <div class="stage">
       <div class="panel" class:empty={!hasSource}>
         <div class="frame" hidden={!hasSource}>
@@ -664,32 +672,31 @@
         {/if}
       </div>
 
-      {#if hasSource}
+    </div>
+
+    {#if hasSource}
+      <div class="time">
         <Timeline
           {frames}
           frameTimes={timing.frameTimes}
+          durationUs={timing.durationUs}
           {index}
           impacts={project.impacts}
           {selected}
+          {playing}
           disabled={!!progress}
+          onplay={() => setPlaying(!playing)}
           onseek={seek}
           onselect={selectImpact}
         />
-      {/if}
-    </div>
+      </div>
+    {/if}
 
     <aside class="controls" onchange={() => commit()}>
       {#if message}<p class="message" role="alert">{message}</p>{/if}
       {#if opening}<p class="hint" aria-live="polite">{t('impact.opening')}</p>{/if}
 
       {#if hasSource}
-        <div class="row">
-          <button type="button" onclick={() => setPlaying(!playing)} disabled={!!progress}>{playing ? t('impact.pause') : t('impact.play')}</button>
-          <button type="button" onclick={undo} disabled={!canUndo || !!progress} title={t('impact.undoKeys')}>{t('impact.undo')}</button>
-          <button type="button" onclick={redo} disabled={!canRedo || !!progress} title={t('impact.redoKeys')}>{t('impact.redo')}</button>
-          <button type="button" class="link" onclick={() => fileInput.click()} disabled={!!progress}>{t('impact.chooseAnother')}</button>
-        </div>
-
         <fieldset class="group" disabled={!!progress}>
           <legend>{t('impact.section.impact')}</legend>
           {#if project.impacts.length > 1}
@@ -718,8 +725,8 @@
             </label>
             <p class="hint">{t('impact.dragCenter')}</p>
             <div class="row">
-              <button type="button" class="link" onclick={goToImpact}>{t('impact.goToImpact')}</button>
-              <button type="button" class="link" onclick={removeImpact}>{t('impact.removeImpact')}</button>
+              <button type="button" class="small" onclick={goToImpact}>{t('impact.goToImpact')}</button>
+              <button type="button" class="small" onclick={removeImpact}>{t('impact.removeImpact')}</button>
             </div>
           {:else}
             <p class="hint">{t('impact.noImpacts')}</p>
@@ -761,6 +768,7 @@
             <p class="progress" aria-live="polite">
               {t('impact.exporting').replace('{done}', String(progress.done)).replace('{total}', String(progress.total))}
             </p>
+            <div class="bar" aria-hidden="true"><span style:width={`${(progress.done / Math.max(1, progress.total)) * 100}%`}></span></div>
             <button type="button" onclick={() => exportAbort?.abort()}>{t('impact.cancel')}</button>
           {:else}
             <button type="button" class="primary" onclick={exportVideo} disabled={!frames}>{t('impact.exportMp4')}</button>
@@ -770,12 +778,10 @@
       {/if}
 
       <p class="privacy">{t('impact.privacy')}</p>
+      {#if backend}
+        <p class="backend">{t(backend === 'wasm' ? 'impact.backendWasm' : 'impact.backendStandin')}</p>
+      {/if}
     </aside>
-  </div>
-
-  {#if backend}
-    <p class="backend">{t(backend === 'wasm' ? 'impact.backendWasm' : 'impact.backendStandin')}</p>
-  {/if}
 
   <input
     bind:this={fileInput}
@@ -790,15 +796,26 @@
 </main>
 
 <style>
+  /* Editing: the page is the size of the window, like a video editor. The preview fills the middle, settings
+     scroll on the right, and the transport and timeline run across the bottom. */
   main {
-    max-width: 84rem;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 21rem;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-areas: 'top top' 'stage side' 'time time';
+    gap: 0.9rem 1.25rem;
+    max-width: 96rem;
     margin: 0 auto;
-    padding: 1.5rem clamp(1rem, 3vw, 2.5rem) 3rem;
+    padding: 0.9rem clamp(0.75rem, 2vw, 1.5rem) 1rem;
   }
 
+  main.editing { height: 100dvh; }
+
+  .topbar { grid-area: top; display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; min-width: 0; }
+
   h1 {
-    margin: 0 0 1.25rem;
-    font-size: clamp(2rem, 5vw, 3.25rem);
+    margin: 0;
+    font-size: clamp(1.6rem, 3vw, 2.2rem);
     font-weight: 900;
     font-style: italic;
     letter-spacing: -0.03em;
@@ -807,14 +824,9 @@
     transform-origin: left bottom;
   }
 
-  .layout {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 20rem;
-    gap: 1.5rem;
-    align-items: start;
-  }
+  .tools { display: flex; gap: 0.5rem; margin-left: auto; flex-wrap: wrap; }
 
-  .stage { position: sticky; top: 0.75rem; }
+  .stage { grid-area: stage; min-height: 0; display: grid; }
 
   .panel {
     border: 6px solid var(--ink);
@@ -823,7 +835,10 @@
     place-items: center;
     min-height: min(70dvh, 34rem);
     padding: 0.75rem;
+    overflow: hidden;
   }
+
+  main.editing .panel { min-height: 0; }
 
   /* Screentone: the empty panel is printed with halftone dots. */
   .panel.empty {
@@ -837,7 +852,7 @@
   canvas {
     display: block;
     max-width: 100%;
-    max-height: 66dvh;
+    max-height: calc(100dvh - 17rem);
     width: auto;
     height: auto;
     touch-action: none;
@@ -862,18 +877,27 @@
     max-width: 26rem;
     display: grid;
     gap: 0.75rem;
+    justify-items: start;
   }
 
-  .drop-title {
-    margin: 0;
-    font-size: 1.25rem;
-    font-weight: 700;
-    line-height: 1.25;
-  }
+  .drop-title { margin: 0; font-size: 1.25rem; font-weight: 700; line-height: 1.25; }
+
+  .drop label { display: grid; gap: 0.3rem; font-weight: 700; width: 100%; }
 
   .formats { margin: 0; color: var(--muted); font-size: 0.875rem; }
 
-  .controls { display: grid; gap: 1rem; min-width: 0; }
+  .time { grid-area: time; min-width: 0; }
+
+  .controls {
+    grid-area: side;
+    display: grid;
+    align-content: start;
+    gap: 1rem;
+    min-width: 0;
+    min-height: 0;
+    overflow-y: auto;
+    padding-right: 0.25rem;
+  }
 
   :global(.controls .group) {
     display: grid;
@@ -896,15 +920,11 @@
 
   :global(.controls output) { font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
 
-  :global(.controls input[type='range']) { width: 100%; accent-color: var(--accent); }
-
   :global(.controls select) { font: inherit; width: 100%; min-width: 0; padding: 0.3rem; border: 2px solid var(--ink); background: var(--paper); }
 
   :global(.controls input[type='color']) { width: 2.2rem; height: 1.6rem; border: 2px solid var(--ink); padding: 0; background: none; }
 
   .chips { display: flex; flex-wrap: wrap; gap: 0.4rem; }
-  .chips button { padding: 0.25rem 0.6rem; font-size: 0.85rem; }
-  .chips button.selected { background: var(--ink); color: var(--paper); }
 
   .hint, .privacy { margin: 0; color: var(--muted); font-size: 0.9rem; }
 
@@ -912,7 +932,7 @@
 
   .privacy { border-top: 3px solid var(--ink); padding-top: 0.75rem; color: var(--ink); font-weight: 700; }
 
-  .backend { margin: 1.5rem 0 0; color: var(--muted); font-size: 0.8rem; }
+  .backend { margin: 0; color: var(--muted); font-size: 0.8rem; }
 
   .message { margin: 0; padding: 0.75rem; border: 3px solid var(--ink); font-weight: 700; }
 
@@ -920,29 +940,92 @@
 
   .progress { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
 
-  :global(.controls .row), .row { display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap; }
+  :global(.controls .row) { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
 
-  :global(.controls button) {
+  /* Buttons: flat, outlined in ink, filled in ink when pressed. */
+  :global(.impact button) {
     font: inherit;
     font-weight: 700;
-    padding: 0.55rem 1rem;
-    border: 3px solid var(--ink);
+    padding: 0.45rem 0.9rem;
+    border: 2px solid var(--ink);
     background: var(--paper);
     color: var(--ink);
     cursor: pointer;
+    line-height: 1.2;
   }
 
-  :global(.controls button.primary), .drop button.primary { background: var(--ink); color: var(--paper); }
+  :global(.impact button:hover:not(:disabled)), :global(.impact button:active:not(:disabled)),
+  :global(.impact button.selected), :global(.impact button.primary) {
+    background: var(--ink);
+    color: var(--paper);
+  }
 
-  .drop button { font: inherit; font-weight: 700; padding: 0.55rem 1rem; border: 3px solid var(--ink); cursor: pointer; justify-self: start; }
+  :global(.impact button.primary:hover:not(:disabled)) { box-shadow: inset 0 0 0 2px var(--paper); }
 
-  :global(.controls button.link) { border-color: transparent; padding-inline: 0; text-decoration: underline; color: var(--accent); }
+  :global(.impact button.small) { padding: 0.2rem 0.6rem; font-size: 0.85rem; }
 
-  :global(.controls button:disabled) { opacity: 0.45; cursor: default; }
+  :global(.impact button:disabled) { opacity: 0.4; cursor: default; }
+
+  /* Sliders and bars: a hatched track in a thin ink outline, filled solid ink up to the value, with a square
+     ink thumb. The fill is the thumb's shadow, clipped by the track. */
+  :global(.impact input[type='range']:not(.scrub)) {
+    appearance: none;
+    width: 100%;
+    height: 1rem;
+    margin: 0;
+    background: transparent;
+    overflow: hidden;
+    cursor: pointer;
+  }
+
+  :global(.impact input[type='range']:not(.scrub)::-webkit-slider-runnable-track) {
+    height: 1rem;
+    border: 2px solid var(--ink);
+    background: repeating-linear-gradient(-45deg, var(--ink) 0 1px, var(--paper) 1px 5px);
+  }
+
+  :global(.impact input[type='range']:not(.scrub)::-moz-range-track) {
+    height: 0.75rem;
+    border: 2px solid var(--ink);
+    background: repeating-linear-gradient(-45deg, var(--ink) 0 1px, var(--paper) 1px 5px);
+  }
+
+  :global(.impact input[type='range']:not(.scrub)::-webkit-slider-thumb) {
+    appearance: none;
+    width: 0.7rem;
+    height: 0.75rem;
+    background: var(--ink);
+    border: 0;
+    box-shadow: -100vw 0 0 100vw var(--ink), 0 0 0 1px var(--paper);
+  }
+
+  :global(.impact input[type='range']:not(.scrub)::-moz-range-thumb) {
+    width: 0.7rem;
+    height: 0.75rem;
+    background: var(--ink);
+    border: 0;
+    border-radius: 0;
+    box-shadow: -100vw 0 0 100vw var(--ink), 0 0 0 1px var(--paper);
+  }
+
+  .bar {
+    width: 100%;
+    height: 1rem;
+    border: 2px solid var(--ink);
+    background: repeating-linear-gradient(-45deg, var(--ink) 0 1px, var(--paper) 1px 5px);
+  }
+
+  .bar span { display: block; height: 100%; background: var(--ink); }
 
   @media (max-width: 52rem) {
-    .layout { grid-template-columns: minmax(0, 1fr); }
-    .stage { position: static; }
+    main, main.editing {
+      height: auto;
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: none;
+      grid-template-areas: 'top' 'stage' 'time' 'side';
+    }
+    .controls { overflow: visible; padding-right: 0; }
     .panel { min-height: 50dvh; border-width: 4px; padding: 0.5rem; }
+    canvas { max-height: 62dvh; }
   }
 </style>
