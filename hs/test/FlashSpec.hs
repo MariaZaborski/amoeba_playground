@@ -1,12 +1,19 @@
+{-# LANGUAGE OverloadedStrings #-}
+
 module FlashSpec (spec) where
 
 import Amoeba.Contract
+import Amoeba.Contract.Validate (parsePresets)
 import Amoeba.Timeline.Eval (RawFrame (..), evaluateRaw)
 import Amoeba.Timeline.Flash (limitFlashes, maxFlashesPerSecond)
+import qualified Data.ByteString.Lazy as BL
 import Data.Int (Int64)
-import Gen (forAllRequests)
+import Data.List (sort)
+import Gen (forAllRequests, genRequest)
+import System.Directory (listDirectory)
+import System.FilePath (takeExtension, (</>))
 import Test.Hspec
-import Test.QuickCheck (property, withNumTests)
+import Test.QuickCheck (forAll, property, withNumTests)
 
 spec :: Spec
 spec = do
@@ -44,12 +51,25 @@ spec = do
       let raw = evaluateRaw ps r
           (out, _) = limitFlashes (reqFrameTimes r) (reqDuration r) raw
       in map withoutFlash out == map (withoutFlash . rawParams) raw
+    shipped <- runIO shippedPresets
+    it "never exceeds 3 flashes per second with the presets in contract/presets" $
+      withNumTests 2000 $ forAll (genRequest shipped) $ \r ->
+        let (out, _) = limitFlashes (reqFrameTimes r) (reqDuration r) (evaluateRaw shipped r)
+        in maxFlashesPerSecond (reqFrameTimes r) (reqDuration r) (map frameFlash out) <= 3
     it "never exceeds 3 flashes per second, for any preset and any request" $
       withNumTests 2000 $ property $ forAllRequests $ \ps r ->
         let (out, _) = limitFlashes (reqFrameTimes r) (reqDuration r) (evaluateRaw ps r)
         in maxFlashesPerSecond (reqFrameTimes r) (reqDuration r) (map frameFlash out) <= 3
 
 -- Helpers ------------------------------------------------------------------
+
+-- | Every preset in contract/presets, as the golden command reads them.
+shippedPresets :: IO [Preset]
+shippedPresets = do
+  let folder = "../contract/presets"
+  names <- sort . filter ((== ".json") . takeExtension) <$> listDirectory folder
+  bodies <- mapM (BL.readFile . (folder </>)) names
+  either (fail . show) pure (parsePresets ("[" <> BL.intercalate "," bodies <> "]"))
 
 -- | n frame times at 24 fps, in microseconds.
 at24 :: Int -> [Int64]
