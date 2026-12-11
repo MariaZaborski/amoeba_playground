@@ -167,7 +167,8 @@ async function gifFrames(file: File, startUs: number, keep = false): Promise<Gif
     let t = 0;
     for (let i = 0; i < count; i++) {
       const { image } = await decoder.decode({ frameIndex: i });
-      const length = image.duration ?? 100_000;
+      // Browsers show GIF frames shorter than 20 ms for 100 ms; so does this.
+      const length = image.duration && image.duration >= 20_000 ? image.duration : 100_000;
       if (keep && t >= startUs && t < startUs + MAX_CLIP_US) {
         const size = fitWithin(image.displayWidth, image.displayHeight);
         const flat = new OffscreenCanvas(size.width, size.height);

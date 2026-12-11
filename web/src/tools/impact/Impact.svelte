@@ -782,7 +782,7 @@
 
   .formats { margin: 0; color: var(--muted); font-size: 0.875rem; }
 
-  .controls { display: grid; gap: 1rem; }
+  .controls { display: grid; gap: 1rem; min-width: 0; }
 
   :global(.controls .group) {
     display: grid;
@@ -795,9 +795,9 @@
 
   :global(.controls legend) { font-weight: 900; padding: 0 0.35rem; }
 
-  :global(.controls label) { display: grid; gap: 0.3rem; font-weight: 700; font-size: 0.92rem; }
+  :global(.controls label) { display: grid; gap: 0.3rem; font-weight: 700; font-size: 0.92rem; min-width: 0; }
 
-  :global(.controls label.inline) { display: flex; gap: 0.45rem; align-items: center; font-weight: 400; }
+  :global(.controls label.inline) { display: flex; gap: 0.45rem; align-items: baseline; font-weight: 400; }
 
   :global(.controls .choice), :global(.controls .tones) { display: grid; gap: 0.3rem; }
 
@@ -807,7 +807,7 @@
 
   :global(.controls input[type='range']) { width: 100%; accent-color: var(--accent); }
 
-  :global(.controls select) { font: inherit; padding: 0.3rem; border: 2px solid var(--ink); background: var(--paper); }
+  :global(.controls select) { font: inherit; width: 100%; min-width: 0; padding: 0.3rem; border: 2px solid var(--ink); background: var(--paper); }
 
   :global(.controls input[type='color']) { width: 2.2rem; height: 1.6rem; border: 2px solid var(--ink); padding: 0; background: none; }
 
