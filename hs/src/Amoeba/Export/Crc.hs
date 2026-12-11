@@ -1,3 +1,5 @@
+{-# LANGUAGE BangPatterns #-}
+
 -- | The two checksums the export formats need: CRC-32 for PNG chunks and Adler-32 for zlib streams.
 module Amoeba.Export.Crc
   ( crc32
@@ -21,7 +23,7 @@ crc32 = crc32Update 0
 crc32Update :: Word32 -> B.ByteString -> Word32
 crc32Update crc bytes = unsafeDupablePerformIO $
   withForeignPtr crcTable $ \table -> BU.unsafeUseAsCStringLen bytes $ \(p, n) ->
-    let go i c
+    let go !i !c
           | i >= n = pure (complement c)
           | otherwise = do
               b <- peekByteOff p i :: IO Word8
@@ -43,13 +45,13 @@ crcTable = unsafePerformIO $ do
 adler32 :: B.ByteString -> Word32
 adler32 bytes = unsafeDupablePerformIO $ BU.unsafeUseAsCStringLen bytes $ \(p, n) ->
   let -- Sums stay below 2^32 for 5552 bytes between reductions (the zlib bound).
-      go i a b
+      go !i !a !b
         | i >= n = pure ((b `shiftL` 16) .|. a)
         | otherwise = do
             let end = min n (i + 5552)
             (a', b') <- run i end a b
             go end (a' `mod` 65521) (b' `mod` 65521)
-      run i end a b
+      run !i !end !a !b
         | i >= end = pure (a, b)
         | otherwise = do
             x <- peekByteOff p i :: IO Word8

@@ -22,7 +22,9 @@ import qualified Data.ByteString.Char8 as BC
 import qualified Data.ByteString.Internal as BI
 import qualified Data.ByteString.Unsafe as BU
 import Data.Word (Word8)
-import Foreign.Ptr (Ptr, castPtr)
+import Foreign.Marshal.Alloc (allocaBytes)
+import Foreign.Marshal.Utils (copyBytes)
+import Foreign.Ptr (Ptr, castPtr, plusPtr)
 import Foreign.Storable (peekByteOff, pokeByteOff)
 
 be32 :: Int -> B.ByteString
@@ -66,40 +68,46 @@ fctl sq (x, y, w, h) (num, den) =
 -- smallest sum of absolute values (the usual heuristic); otherwise no filter, which suits palette images.
 filterRows :: Int -> Int -> Int -> Bool -> B.ByteString -> B.ByteString
 filterRows bpp rowBytes rows adaptive raw = BI.unsafeCreate (rows * (rowBytes + 1)) $ \dst ->
-  BU.unsafeUseAsCString raw $ \srcC -> do
-    let src = castPtr srcC :: Ptr Word8
-        rd :: Int -> IO Int
-        rd i = fromIntegral <$> (peekByteOff src i :: IO Word8)
-    forM_ [0 .. rows - 1] $ \y -> do
-      let row = y * rowBytes
-          up = row - rowBytes
-          filtered t x = do
-            v <- rd (row + x)
-            a <- if x >= bpp then rd (row + x - bpp) else pure 0
-            b <- if y > 0 then rd (up + x) else pure 0
-            c <- if x >= bpp && y > 0 then rd (up + x - bpp) else pure 0
-            pure $ (.&. 0xff) $ case t of
-              1 -> v - a
-              2 -> v - b
-              3 -> v - (a + b) `div` 2
-              4 -> v - paeth a b c
-              _ -> v
-          cost t = go 0 0
-            where
-              go !x !acc
-                | x >= rowBytes = pure acc
-                | otherwise = do
-                    f <- filtered t x
-                    go (x + 1) (acc + min f (256 - f))
-      best <-
+  BU.unsafeUseAsCString raw $ \srcC ->
+    allocaBytes (5 * rowBytes) $ \scratch -> do
+      let src = castPtr srcC :: Ptr Word8
+          rd :: Int -> IO Int
+          rd i = fromIntegral <$> (peekByteOff src i :: IO Word8)
+          cost :: Int -> Int
+          cost f = min f (256 - f)
+      forM_ [0 .. rows - 1] $ \y -> do
+        let row = y * rowBytes
+            up = row - rowBytes
+            out = y * (rowBytes + 1)
+            -- One pass writes all five filtered rows into scratch and sums each row's cost.
+            go !x !c0 !c1 !c2 !c3 !c4
+              | x >= rowBytes = pure [c0, c1, c2, c3, c4]
+              | otherwise = do
+                  v <- rd (row + x)
+                  a <- if x >= bpp then rd (row + x - bpp) else pure 0
+                  b <- if y > 0 then rd (up + x) else pure 0
+                  c <- if x >= bpp && y > 0 then rd (up + x - bpp) else pure 0
+                  let f1 = (v - a) .&. 0xff
+                      f2 = (v - b) .&. 0xff
+                      f3 = (v - (a + b) `div` 2) .&. 0xff
+                      f4 = (v - paeth a b c) .&. 0xff
+                      put k f = pokeByteOff scratch (k * rowBytes + x) (fromIntegral f :: Word8)
+                  put 0 v
+                  put 1 f1
+                  put 2 f2
+                  put 3 f3
+                  put 4 f4
+                  go (x + 1) (c0 + cost v) (c1 + cost f1) (c2 + cost f2) (c3 + cost f3) (c4 + cost f4)
+        best <-
+          if adaptive
+            then do
+              costs <- go 0 0 0 0 0 0
+              pure (snd (minimum (zip costs [0 :: Int ..])))
+            else pure 0
+        pokeByteOff dst out (fromIntegral best :: Word8)
         if adaptive
-          then do
-            costs <- mapM cost [0 .. 4 :: Int]
-            pure (snd (minimum (zip costs [0 :: Int ..])))
-          else pure 0
-      let out = y * (rowBytes + 1)
-      pokeByteOff dst out (fromIntegral best :: Word8)
-      forM_ [0 .. rowBytes - 1] $ \x -> filtered best x >>= \f -> pokeByteOff dst (out + 1 + x) (fromIntegral f :: Word8)
+          then copyBytes (dst `plusPtr` (out + 1)) (scratch `plusPtr` (best * rowBytes)) rowBytes
+          else copyBytes (dst `plusPtr` (out + 1)) (src `plusPtr` row) rowBytes
 
 paeth :: Int -> Int -> Int -> Int
 paeth a b c

@@ -13,7 +13,7 @@ module Amoeba.Export.Deflate
 
 import Amoeba.Export.Crc (adler32)
 import Control.Monad (forM_, when)
-import Data.Bits (complement, shiftL, shiftR, xor, (.&.), (.|.))
+import Data.Bits (complement, countTrailingZeros, shiftL, shiftR, xor, (.&.), (.|.))
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Internal as BI
 import qualified Data.ByteString.Unsafe as BU
@@ -36,7 +36,7 @@ be32 w = B.pack [fromIntegral (w `shiftR` s) | s <- [24, 16, 8, 0]]
 windowSize, hashSize, maxChain, niceLength, blockSymbols :: Int
 windowSize = 32768
 hashSize = 32768
-maxChain = 24
+maxChain = 16
 niceLength = 128
 blockSymbols = 32768
 
@@ -64,48 +64,70 @@ compress src n dst heads prev syms st = go 0 0 0
   where
     rd :: Int -> IO Int
     rd i = fromIntegral <$> (peekByteOff src i :: IO Word8)
+    -- Wide reads are little-endian on every target (x86, ARM, wasm), so the output is the same everywhere.
+    hashAt :: Int -> IO Int
     hashAt i = do
-      b0 <- rd i
-      b1 <- rd (i + 1)
-      b2 <- rd (i + 2)
-      pure (((b0 `shiftL` 10) `xor` (b1 `shiftL` 5) `xor` b2) .&. (hashSize - 1))
-    insert i = when (i + 2 < n) $ do
-      h <- hashAt i
+      w <-
+        if i + 3 < n
+          then peekByteOff src i :: IO Word32
+          else do
+            b0 <- rd i
+            b1 <- rd (i + 1)
+            b2 <- rd (i + 2)
+            pure (fromIntegral (b0 .|. (b1 `shiftL` 8) .|. (b2 `shiftL` 16)))
+      pure (fromIntegral (((w .&. 0xffffff) * 2654435761) `shiftR` 17))
+    insertAt i h = do
       old <- peekElemOff heads h
       pokeElemOff prev (i .&. (windowSize - 1)) old
       pokeElemOff heads h (fromIntegral i)
+    insert i = when (i + 2 < n) $ hashAt i >>= insertAt i
     matchLength a b limit = loop 0
       where
         loop k
+          | k + 8 <= limit = do
+              x <- peekByteOff src (a + k) :: IO Word64
+              y <- peekByteOff src (b + k) :: IO Word64
+              if x == y then loop (k + 8) else pure (k + countTrailingZeros (x `xor` y) `div` 8)
           | k >= limit = pure k
           | otherwise = do
               x <- rd (a + k)
               y <- rd (b + k)
               if x == y then loop (k + 1) else pure k
-    findMatch i
-      | i + 2 >= n = pure (0, 0)
-      | otherwise = do
-          h <- hashAt i
-          first <- peekElemOff heads h
-          let limit = min 258 (n - i)
-              loop :: Int -> Int -> Int -> Int -> IO (Int, Int)
-              loop chain cand bestL bestD
-                | chain <= 0 || cand < 0 || cand >= i || i - cand > windowSize = pure (bestL, bestD)
-                | otherwise = do
-                    l <- matchLength cand i limit
-                    let (bl, bd) = if l > bestL then (l, i - cand) else (bestL, bestD)
-                    if bl >= min limit niceLength
-                      then pure (bl, bd)
-                      else do
-                        next <- peekElemOff prev (cand .&. (windowSize - 1))
-                        loop (chain - 1) (fromIntegral next) bl bd
-          loop maxChain (fromIntegral first) 0 0
+    findMatch :: Int -> Int -> IO Int
+    findMatch i h = do
+      first <- peekElemOff heads h
+      let limit = min 258 (n - i)
+          -- The best length and distance, packed as length * 65536 + distance.
+          loop :: Int -> Int -> Int -> Int -> IO Int
+          loop chain cand bestL bestD
+            | chain <= 0 || cand < 0 || cand >= i || i - cand > windowSize = pure (bestL * 65536 + bestD)
+            | otherwise = do
+                -- A longer match must at least agree one byte past the best so far.
+                worth <- if bestL > 0 && bestL < limit then (==) <$> rd (cand + bestL) <*> rd (i + bestL) else pure True
+                l <- if worth then matchLength cand i limit else pure 0
+                let better = l > bestL
+                    bl = if better then l else bestL
+                    bd = if better then i - cand else bestD
+                if bl >= min limit niceLength
+                  then pure (bl * 65536 + bd)
+                  else do
+                    next <- peekElemOff prev (cand .&. (windowSize - 1))
+                    loop (chain - 1) (fromIntegral next) bl bd
+      loop maxChain (fromIntegral first) 0 0
     go !i !count !blockStart
       | i >= n = emitBlock src dst syms st count blockStart n True
       | count >= blockSymbols = emitBlock src dst syms st count blockStart i False >> go i 0 i
       | otherwise = do
-          (len, dist) <- findMatch i
-          insert i
+          found <-
+            if i + 2 < n
+              then do
+                h <- hashAt i
+                m <- findMatch i h
+                insertAt i h
+                pure m
+              else pure 0
+          let len = found `shiftR` 16
+              dist = found .&. 0xffff
           if len >= 3
             then do
               pokeElemOff syms count (0x80000000 .|. (fromIntegral len `shiftL` 16) .|. fromIntegral dist)
@@ -148,8 +170,9 @@ distBaseOf c = at8 distBaseTable (2 * c) .|. (at8 distBaseTable (2 * c + 1) `shi
 emitBlock :: Ptr Word8 -> Ptr Word8 -> Ptr Word32 -> Ptr Word64 -> Int -> Int -> Int -> Bool -> IO ()
 emitBlock src dst syms st count start end final = do
   (litF, distF) <- allocaArray 286 $ \lf -> allocaArray 30 $ \df -> do
-    fillBytes (lf :: Ptr Int) 0 (286 * 8)
-    fillBytes (df :: Ptr Int) 0 (30 * 8)
+    -- Int is 4 bytes on wasm32 and 8 natively: zero the counters by element, never by an assumed size.
+    pokeArray (lf :: Ptr Int) (replicate 286 0)
+    pokeArray (df :: Ptr Int) (replicate 30 0)
     let bump p i = peekElemOff p i >>= pokeElemOff p i . (+ 1)
     forM_ [0 .. count - 1] $ \k -> do
       w <- peekElemOff syms k
