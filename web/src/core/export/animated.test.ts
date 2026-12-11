@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { exportAnimated, sampleIndices, scaledSize } from './animated';
+import { exportAnimated, measureAnimated, sampleIndices, scaledSize } from './animated';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -51,6 +51,13 @@ test.skipIf(!wasmUrl || !jsffi).each(['gif', 'apng'] as const)('a %s comes out o
     expect(ascii(b.slice(b.length - 8, b.length - 4))).toBe('IEND');
     expect(ascii(b.slice(37, 41))).toBe('acTL');
   }
+});
+
+test.skipIf(!wasmUrl || !jsffi)('measuring gives a whole frame and a change per place', async () => {
+  const { canvas, draw } = fakeCanvas(6, 4);
+  const samples = await measureAnimated({ canvas, frameCount: 10, drawAny: draw, format: 'apng', scale: 1, colors: 0, dither: false }, { wasmUrl, jsffi });
+  expect(samples).toHaveLength(3);
+  for (const s of samples!) expect(s.whole).toBeGreaterThan(s.change);
 });
 
 test('a module that does not load reports unsupported', async () => {

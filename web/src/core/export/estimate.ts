@@ -1,0 +1,47 @@
+// The export dialog's settings and its size estimate.
+import { videoBitrate, type Mp4Quality, type VideoCodecChoice } from './mp4';
+
+export type ExportFormat = 'mp4' | 'gif' | 'apng' | 'zip';
+
+export interface ExportSettings {
+  format: ExportFormat;
+  mp4: { sound: boolean; codec: VideoCodecChoice; quality: Mp4Quality };
+  gif: { colors: number; dither: boolean; scale: number };
+  apng: { lossless: boolean; colors: number; dither: boolean; scale: number };
+}
+
+export const SCALES = [1, 0.5, 0.25];
+
+/** Today's defaults; GIF and APNG start at half size past 720p, since both grow fast. */
+export function defaultSettings(width: number, height: number): ExportSettings {
+  const scale = Math.min(width, height) > 720 ? 0.5 : 1;
+  return {
+    format: 'mp4',
+    mp4: { sound: true, codec: 'avc', quality: 'high' },
+    gif: { colors: 256, dither: true, scale },
+    apng: { lossless: true, colors: 256, dither: true, scale },
+  };
+}
+
+/** MP4: the video bitrate over the length, the sound's own bytes, and about 1 % of container. */
+export function mp4Bytes(o: { codec: VideoCodecChoice; quality: Mp4Quality; width: number; height: number; durationUs: number; soundBytes: number }): number {
+  const video = (videoBitrate(o.codec, o.width, o.height, o.quality) * o.durationUs) / 1e6 / 8;
+  return Math.round((video + o.soundBytes) * 1.01);
+}
+
+/**
+ * GIF or APNG from samples: each sample is a frame written whole and the next frame written as a change from it.
+ * The first frame costs a whole one; every other frame, the average change.
+ */
+export function animatedBytes(samples: { whole: number; change: number }[], frameCount: number): number {
+  if (samples.length === 0) return 0;
+  const avg = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
+  return Math.round(avg(samples.map((s) => s.whole)) + avg(samples.map((s) => s.change)) * Math.max(0, frameCount - 1));
+}
+
+/** "4.2 MB", "860 KB": decimal units, as file managers show them. */
+export function formatBytes(bytes: number): string {
+  if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(1)} GB`;
+  if (bytes >= 1e6) return `${(bytes / 1e6).toFixed(1)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1e3))} KB`;
+}

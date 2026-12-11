@@ -83,8 +83,39 @@ function take(m: ExportModule, length: number): Uint8Array {
   }
 }
 
-export async function exportAnimated(options: AnimatedOptions, output: BuildOutput = built): Promise<ExportResult> {
-  const { canvas, frameCount, frameTimes, durationUs, draw, drawAny, format, scale, colors, dither, onProgress, signal } = options;
+// The module writes one file at a time: exports and estimates wait their turn.
+let queue: Promise<unknown> = Promise.resolve();
+function exclusive<T>(f: () => Promise<T>): Promise<T> {
+  const run = queue.then(f, f);
+  queue = run.catch(() => {});
+  return run;
+}
+
+/** Reads the canvas back as RGBA at the output size. */
+function pixelReader(canvas: HTMLCanvasElement | OffscreenCanvas, scale: number) {
+  const size = scaledSize(canvas.width, canvas.height, scale);
+  const reader = new OffscreenCanvas(size.width, size.height).getContext('2d', { willReadFrequently: true })!;
+  reader.imageSmoothingQuality = 'high';
+  return {
+    size,
+    read: () => {
+      reader.clearRect(0, 0, size.width, size.height);
+      reader.drawImage(canvas, 0, 0, size.width, size.height);
+      return reader.getImageData(0, 0, size.width, size.height).data;
+    },
+  };
+}
+
+function settingsJson(o: Pick<AnimatedOptions, 'format' | 'colors' | 'dither'>, size: { width: number; height: number }, frames: number): string {
+  return JSON.stringify({ format: o.format, width: size.width, height: size.height, frames, colors: o.format === 'gif' ? Math.max(2, o.colors) : o.colors, dither: o.dither });
+}
+
+export function exportAnimated(options: AnimatedOptions, output: BuildOutput = built): Promise<ExportResult> {
+  return exclusive(() => writeAnimated(options, output));
+}
+
+async function writeAnimated(options: AnimatedOptions, output: BuildOutput): Promise<ExportResult> {
+  const { canvas, frameCount, frameTimes, durationUs, draw, drawAny, format, scale, colors, onProgress, signal } = options;
   if (signal?.aborted) return { ok: false, reason: 'cancelled' };
   let m: ExportModule;
   try {
@@ -93,18 +124,11 @@ export async function exportAnimated(options: AnimatedOptions, output: BuildOutp
     return { ok: false, reason: 'unsupported', detail: e instanceof Error ? e.message : String(e) };
   }
   try {
-    const size = scaledSize(canvas.width, canvas.height, scale);
-    const reader = new OffscreenCanvas(size.width, size.height).getContext('2d', { willReadFrequently: true })!;
-    reader.imageSmoothingQuality = 'high';
-    const pixels = () => {
-      reader.clearRect(0, 0, size.width, size.height);
-      reader.drawImage(canvas, 0, 0, size.width, size.height);
-      return reader.getImageData(0, 0, size.width, size.height).data;
-    };
-    const settings = { format, width: size.width, height: size.height, frames: frameCount, colors: format === 'gif' ? Math.max(2, colors) : colors, dither };
-    if (!m.exportBegin(JSON.stringify(settings))) return { ok: false, reason: 'failed', detail: m.exportError() };
+    const { size, read: pixels } = pixelReader(canvas, scale);
+    if (!m.exportBegin(settingsJson(options, size, frameCount))) return { ok: false, reason: 'failed', detail: m.exportError() };
+    const paletted = format === 'gif' || colors > 0;
 
-    if (drawAny && settings.colors > 0) {
+    if (drawAny && paletted) {
       for (const i of sampleIndices(frameCount, 8)) {
         if (signal?.aborted) return { ok: false, reason: 'cancelled' };
         await drawAny(i);
@@ -132,4 +156,39 @@ export async function exportAnimated(options: AnimatedOptions, output: BuildOutp
   } catch (e) {
     return { ok: false, reason: 'failed', detail: e instanceof Error ? e.message : String(e) };
   }
+}
+
+/**
+ * Sizes for the estimate: at a few places, a frame written whole and the frame after it written as a change.
+ * Null when the module does not load.
+ */
+export function measureAnimated(
+  options: Pick<AnimatedOptions, 'canvas' | 'frameCount' | 'format' | 'scale' | 'colors' | 'dither'> & { drawAny: (index: number) => Promise<void>; places?: number },
+  output: BuildOutput = built,
+): Promise<{ whole: number; change: number }[] | null> {
+  return exclusive(async () => {
+    const { canvas, frameCount, drawAny, places = 3 } = options;
+    let m: ExportModule;
+    try {
+      m = await loadModule(output);
+    } catch {
+      return null;
+    }
+    const { size, read } = pixelReader(canvas, options.scale);
+    const samples: { whole: number; change: number }[] = [];
+    for (const at of sampleIndices(Math.max(1, frameCount - 1), places)) {
+      const pair = frameCount > 1 ? [at, at + 1] : [at];
+      const frames: Uint8ClampedArray[] = [];
+      for (const i of pair) {
+        await drawAny(i);
+        frames.push(read().slice());
+      }
+      if (!m.exportBegin(settingsJson(options, size, pair.length))) return null;
+      for (const f of frames) withBytes(m, f, (p, n) => m.exportSample(p, n));
+      const lengths = frames.map((f) => withBytes(m, f, (p, n) => m.exportFrame(p, n, 40_000)));
+      if (lengths.some((l) => l < 0)) return null;
+      samples.push({ whole: lengths[0], change: lengths[1] ?? 0 });
+    }
+    return samples;
+  });
 }

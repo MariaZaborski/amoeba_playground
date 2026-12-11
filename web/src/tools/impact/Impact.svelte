@@ -1,12 +1,15 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { acceptClip, clipLengthUs, ClipError, clipTooLarge, MAX_CLIP_US, openClip, type Clip } from '../../core/clip';
   import { createLru } from '../../core/lru';
   import type { FrameParams, TimelineClient } from '../../core/contract';
   import { t } from '../../core/i18n';
   import { LOOP_DURATION_US, LOOP_FPS, frameIndexAt, loopFrameTimes } from '../../core/loop';
-  import { exportFrames, framesZipName } from '../../core/export/frames';
-  import { exportMp4, type AudioCopy, type ExportResult } from '../../core/export/mp4';
+  import { exportFrames, estimateZipBytes, framesZipName } from '../../core/export/frames';
+  import { encodableCodecs, exportMp4, type AudioCopy, type ExportResult, type VideoCodecChoice } from '../../core/export/mp4';
+  import { exportAnimated, measureAnimated } from '../../core/export/animated';
+  import { animatedBytes, defaultSettings, mp4Bytes, type ExportSettings } from '../../core/export/estimate';
+  import ExportDialog from './ExportDialog.svelte';
   import { PRESETS } from '../../core/presets';
   import { acceptStill, decodeStill, fileFromEvent } from '../../core/still';
   import { createTimelineClient, timelineBackend } from '../../core/timeline';
@@ -226,6 +229,8 @@
 
   function startOver(next: Source, width: number, height: number, nextTiming: Timing, nextProject: Project) {
     size = { width, height };
+    exportSettings = defaultSettings(width, height);
+    soundBytes = undefined;
     const m = maskSize(width, height);
     paint = createPaint(m.width, m.height);
     renderer!.setPaint(paint);
@@ -565,54 +570,132 @@
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
   }
 
-  type ExportRun = (canvas: OffscreenCanvas, draw: (i: number) => Promise<void>, audio: AudioCopy | null, signal: AbortSignal) => Promise<ExportResult>;
+  /** An offscreen copy of the preview for exports and estimates: draws frames in order, or any frame on request. */
+  interface ExportSurface {
+    surface: OffscreenCanvas;
+    draw: (i: number) => Promise<void>;
+    drawAny: (i: number) => Promise<void>;
+    audio: () => Promise<AudioCopy | null>;
+    close: () => void;
+  }
 
-  /** Exports render on their own hidden canvas, so the preview never plays frames at encoding speed. */
-  async function runExport(run: ExportRun, fileName: string) {
+  async function openSurface(): Promise<ExportSurface> {
+    const out = frames!;
+    const surface = new OffscreenCanvas(size.width, size.height);
+    const r = createRenderer(surface);
+    r.setPaint(paint!);
+    if (source!.kind === 'still') {
+      const image = source!.image;
+      r.setImage(image);
+      const draw = async (i: number) => drawWith(r, i, image, false);
+      return { surface, draw, drawAny: draw, audio: async () => null, close: () => r.dispose() };
+    }
+    const clip = source!.clip;
+    const first = await clip.frame(0);
+    r.setImage(first as unknown as TexImageSource & { width: number; height: number });
+    let it: AsyncIterator<{ index: number; image: CanvasImageSource }> | null = null;
+    let at = -1;
+    let image: CanvasImageSource | null = first;
+    return {
+      surface,
+      draw: async (i) => {
+        it ??= clip.frames(0)[Symbol.asyncIterator]();
+        while (at < out[i].source) {
+          const next = await it.next();
+          if (next.done) break;
+          at = next.value.index;
+          image = next.value.image;
+        }
+        drawWith(r, i, image!, false);
+      },
+      drawAny: async (i) => {
+        const picture = await clip.frame(out[i].source);
+        if (picture) drawWith(r, i, picture, false);
+      },
+      audio: () => clip.audio(),
+      close: () => {
+        void it?.return?.(undefined);
+        r.dispose();
+      },
+    };
+  }
+
+  // ---------- export ----------
+
+  let exportOpen = $state(false);
+  let exportSettings = $state<ExportSettings>(defaultSettings(1, 1));
+  let codecs = $state<VideoCodecChoice[]>([]);
+  /** The clip's sound in bytes, or null without sound; undefined until looked up. */
+  let soundBytes = $state<number | null | undefined>(undefined);
+  let estimate = $state<{ busy: boolean; bytes: number | null }>({ busy: false, bytes: null });
+  let estimateToken = 0;
+
+  async function openExport() {
+    if (!frames || progress) return;
+    exportOpen = true;
+    codecs = await encodableCodecs(size.width, size.height);
+    if (soundBytes === undefined) soundBytes = await measureSound();
+  }
+
+  async function measureSound(): Promise<number | null> {
+    if (source?.kind !== 'clip') return null;
+    const audio = await source.clip.audio();
+    if (!audio) return null;
+    let bytes = 0;
+    for await (const packet of audio.packets()) bytes += packet.data.byteLength;
+    return bytes;
+  }
+
+  // The estimate follows the settings, a moment after they stop changing.
+  $effect(() => {
+    if (!exportOpen || !frames) return;
+    const settings = $state.snapshot(exportSettings);
+    void soundBytes;
+    const token = ++estimateToken;
+    estimate = { busy: true, bytes: untrack(() => estimate.bytes) };
+    const timer = setTimeout(async () => {
+      const bytes = await estimateBytes(settings).catch(() => null);
+      if (token === estimateToken) estimate = { busy: false, bytes };
+    }, 250);
+    return () => clearTimeout(timer);
+  });
+
+  async function estimateBytes(settings: ExportSettings): Promise<number | null> {
+    const count = frames!.length;
+    if (settings.format === 'mp4') {
+      const sound = settings.mp4.sound && soundBytes ? soundBytes : 0;
+      return mp4Bytes({ codec: settings.mp4.codec, quality: settings.mp4.quality, width: size.width, height: size.height, durationUs: outDuration, soundBytes: sound });
+    }
+    const s = await openSurface();
+    try {
+      if (settings.format === 'zip') {
+        await s.drawAny(0);
+        return estimateZipBytes((await s.surface.convertToBlob({ type: 'image/png' })).size, count);
+      }
+      const o = settings.format === 'gif' ? { ...settings.gif, colors: settings.gif.colors } : { ...settings.apng, colors: settings.apng.lossless ? 0 : settings.apng.colors };
+      const samples = await measureAnimated({ canvas: s.surface, frameCount: count, drawAny: s.drawAny, format: settings.format, ...o });
+      return samples ? animatedBytes(samples, count) + 1000 : null;
+    } finally {
+      s.close();
+    }
+  }
+
+  async function runExport(run: (s: ExportSurface, signal: AbortSignal) => Promise<ExportResult>, fileName: string) {
     if (!frames || !renderer || !source || progress) return;
     setPlaying(false);
+    exportOpen = false;
     exportAbort = new AbortController();
     progress = { done: 0, total: frames.length };
     message = null;
     let result: ExportResult;
-    const surface = new OffscreenCanvas(size.width, size.height);
-    let exportRenderer: Renderer | null = null;
-    let closeFrames: (() => void) | null = null;
+    let s: ExportSurface | null = null;
     try {
-      const r = (exportRenderer = createRenderer(surface));
-      r.setPaint(paint!);
-      let draw: (i: number) => Promise<void>;
-      let audio: AudioCopy | null = null;
-      if (source.kind === 'still') {
-        const image = source.image;
-        r.setImage(image);
-        draw = async (i) => drawWith(r, i, image, false);
-      } else {
-        const clip = source.clip;
-        const first = await clip.frame(0);
-        r.setImage(first as unknown as TexImageSource & { width: number; height: number });
-        const it = clip.frames(0)[Symbol.asyncIterator]();
-        closeFrames = () => void it.return?.(undefined);
-        let at = -1;
-        let image: CanvasImageSource | null = first;
-        const out = frames!;
-        draw = async (i) => {
-          while (at < out[i].source) {
-            const next = await it.next();
-            if (next.done) break;
-            at = next.value.index;
-            image = next.value.image;
-          }
-          drawWith(r, i, image!, false);
-        };
-        audio = await clip.audio();
-      }
-      result = await run(surface, draw, audio, exportAbort.signal);
+      s = await openSurface();
+      result = await run(s, exportAbort.signal);
     } catch (e) {
       result = { ok: false, reason: 'failed', detail: String(e) };
     } finally {
-      closeFrames?.();
-      exportRenderer?.dispose();
+      s?.close();
     }
     progress = null;
     exportAbort = null;
@@ -622,27 +705,34 @@
       if (result.audioDropped) message = t('impact.audioDropped');
     } else if (result.reason === 'unsupported') message = t('impact.exportUnsupported');
     else if (result.reason === 'failed') message = t('impact.exportFailed');
-    else if (result.reason === 'tooLarge') message = t('impact.zipTooLarge');
+    else if (result.reason === 'tooLarge') message = t('impact.tooLarge');
   }
 
   const onProgress = (done: number, total: number) => (progress = { done, total });
 
-  function exportVideo() {
+  function startExport() {
+    const settings = $state.snapshot(exportSettings);
+    const frameCount = frames!.length;
     const frameTimes = outTimes;
     const durationUs = outDuration;
-    const audioGaps = isClip && frames ? audioGapsFor(frames, timing) : [];
-    runExport(
-      (surface, draw, audio, signal) =>
-        exportMp4({ canvas: surface, frameCount: frames!.length, frameTimes, durationUs, draw, audio, audioGaps, onProgress, signal }),
-      'impact-frames.mp4',
-    );
-  }
-
-  function exportPngFrames() {
-    runExport(
-      (surface, draw, _audio, signal) => exportFrames({ canvas: surface, frameCount: frames!.length, draw, onProgress, signal }),
-      framesZipName(isClip ? undefined : LOOP_FPS),
-    );
+    if (settings.format === 'mp4') {
+      const audioGaps = isClip && frames ? audioGapsFor(frames, timing) : [];
+      const { codec, quality, sound } = settings.mp4;
+      runExport(
+        async (s, signal) =>
+          exportMp4({ canvas: s.surface, frameCount, frameTimes, durationUs, draw: s.draw, audio: sound ? await s.audio() : null, audioGaps, codec, quality, onProgress, signal }),
+        'impact-frames.mp4',
+      );
+    } else if (settings.format === 'zip') {
+      runExport((s, signal) => exportFrames({ canvas: s.surface, frameCount, draw: s.draw, onProgress, signal }), framesZipName(isClip ? undefined : LOOP_FPS));
+    } else {
+      const format = settings.format;
+      const o = format === 'gif' ? settings.gif : { ...settings.apng, colors: settings.apng.lossless ? 0 : settings.apng.colors };
+      runExport(
+        (s, signal) => exportAnimated({ canvas: s.surface, frameCount, frameTimes, durationUs, draw: s.draw, drawAny: s.drawAny, format, ...o, onProgress, signal }),
+        format === 'gif' ? 'impact-frames.gif' : 'impact-frames.png',
+      );
+    }
   }
 
   // ---------- overlay geometry, in canvas pixels ----------
@@ -888,8 +978,7 @@
             <div class="bar" aria-hidden="true"><span style:width={`${(progress.done / Math.max(1, progress.total)) * 100}%`}></span></div>
             <button type="button" onclick={() => exportAbort?.abort()}>{t('impact.cancel')}</button>
           {:else}
-            <button type="button" class="primary" onclick={exportVideo} disabled={!frames}>{t('impact.exportMp4')}</button>
-            <button type="button" onclick={exportPngFrames} disabled={!frames}>{t('impact.exportFrames')}</button>
+            <button type="button" class="primary" onclick={openExport} disabled={!frames}>{t('impact.export')}</button>
           {/if}
         </fieldset>
       {/if}
@@ -910,6 +999,18 @@
       fileInput.value = '';
     }}
   />
+  {#if hasSource}
+    <ExportDialog
+      bind:open={exportOpen}
+      bind:settings={exportSettings}
+      {codecs}
+      hasSound={!!soundBytes}
+      width={size.width}
+      height={size.height}
+      {estimate}
+      onexport={startExport}
+    />
+  {/if}
 </main>
 
 <style>

@@ -3,8 +3,9 @@
 //   pnpm -C web smoke [URL]        (default: the public demo; use http://localhost:4173/impact/ for a local build)
 //
 // Checks: the Haskell timeline loads; an image opens; the sliders and impact point drag work; the frames ZIP holds
-// 48 PNGs of which exactly frames 1 to 6 are light or shadow frames; nothing is sent over the network once the page has
-// loaded (the MP4 encoder chunk, a script from the same site, is the one allowed exception); no CSP errors.
+// 48 PNGs of which exactly frames 1 to 6 are light or shadow frames; the GIF and APNG start as those formats do;
+// nothing is sent over the network once the page has loaded (fetching the site's own scripts and wasm modules, such
+// as the MP4 encoder or the GIF/APNG writer, is the one allowed exception); no CSP errors.
 //
 // Needs Chromium for Playwright (`pnpm -C web exec playwright install chromium`). CI runs it on the built
 // site. Exit code 0 when every check passes, 1 when one fails, 2 when Playwright cannot be loaded.
@@ -73,7 +74,7 @@ try {
   phase = 'open image and edit';
   await page.setInputFiles('input[type=file]', { name: 'smoke.png', mimeType: 'image/png', buffer: Buffer.from(png) });
   await page.waitForSelector('.frame:not([hidden]) canvas', { timeout: 30000 });
-  check('an image opens and the controls appear', await page.isVisible('text=Download frames (PNG)'));
+  check('an image opens and the controls appear', await page.isVisible('text=Export…'));
 
   await page.getByLabel('Intensity', { exact: true }).fill('0.9');
   await page.getByLabel('Length', { exact: true }).fill('0.4');
@@ -95,7 +96,13 @@ try {
   check('undo and redo move the intensity back and forth', undone === '0.9' && redone === '0.2' && (await intensity.inputValue()) === '0.9', `${undone}, ${redone}`);
 
   phase = 'frames export';
-  const [download] = await Promise.all([page.waitForEvent('download', { timeout: 180000 }), page.click('text=Download frames (PNG)')]);
+  const exportAs = async (format, button) => {
+    await page.getByRole('button', { name: 'Export…' }).click();
+    await page.locator('.export-dialog .format', { hasText: format }).click();
+    const [file] = await Promise.all([page.waitForEvent('download', { timeout: 300000 }), page.getByRole('button', { name: button }).click()]);
+    return file;
+  };
+  const download = await exportAs('PNG frames (ZIP)', 'Download frames (ZIP)');
   const zipPath = join(mkdtempSync(join(tmpdir(), 'amoeba-smoke-')), download.suggestedFilename());
   await download.saveAs(zipPath);
   const zipBytes = readFileSync(zipPath);
@@ -140,19 +147,29 @@ try {
   const flashes = analysis.distance.flatMap((d, i) => (d > threshold ? [i + 1] : []));
   check(`exactly frames ${EXPECTED_FLASHES.join(' and ')} are flashes`, JSON.stringify(flashes) === JSON.stringify(EXPECTED_FLASHES), `found ${JSON.stringify(flashes)}`);
 
-  const duringFrames = requestsAfterLoad.filter((r) => r.phase !== 'mp4 export');
-  check('nothing was sent over the network after the page loaded', duringFrames.length === 0, duringFrames.map((r) => r.url).join(', '));
+  phase = 'gif and apng export';
+  const startsWith = async (file, bytes) => {
+    const path = join(mkdtempSync(join(tmpdir(), 'amoeba-smoke-')), file.suggestedFilename());
+    await file.saveAs(path);
+    const head = readFileSync(path).subarray(0, bytes.length);
+    return bytes.every((b, i) => head[i] === b);
+  };
+  check('the GIF downloads and starts with GIF89a', await startsWith(await exportAs('GIF', 'Download GIF'), [...Buffer.from('GIF89a')]));
+  check('the APNG downloads and starts with the PNG signature', await startsWith(await exportAs('APNG', 'Download APNG'), [137, 80, 78, 71, 13, 10, 26, 10]));
 
   phase = 'mp4 export';
-  await page.click('text=Download MP4');
+  await page.getByRole('button', { name: 'Export…' }).click();
+  await page.locator('.export-dialog .format', { hasText: 'MP4 video' }).click();
+  await page.getByRole('button', { name: 'Download MP4' }).click();
   const mp4 = await Promise.race([
     page.waitForEvent('download', { timeout: 180000 }).then((d) => `downloaded ${d.suggestedFilename()}`),
     page.waitForSelector('[role=alert]', { timeout: 180000 }).then(async (el) => `this browser said: ${(await el.textContent()).trim()}`),
   ]);
   console.log(`INFO  MP4: ${mp4}`);
   const origin = new URL(url).origin;
-  const stray = requestsAfterLoad.filter((r) => r.phase === 'mp4 export' && !(r.method === 'GET' && r.url.startsWith(`${origin}/assets/`) && r.url.endsWith('.js')));
-  check('the MP4 export only fetched a script from this site', stray.length === 0, stray.map((r) => r.url).join(', '));
+  const ownCode = (r) => r.method === 'GET' && r.url.startsWith(`${origin}/assets/`) && /\.(js|wasm)$/.test(r.url);
+  const stray = requestsAfterLoad.filter((r) => !ownCode(r));
+  check('nothing was sent over the network after the page loaded, beyond fetching this site\'s own code', stray.length === 0, stray.map((r) => `${r.phase}: ${r.method} ${r.url}`).join(', '));
 
   const csp = consoleErrors.filter((m) => /content security policy|refused to/i.test(m));
   check('no Content-Security-Policy errors', csp.length === 0, csp.join(' | '));

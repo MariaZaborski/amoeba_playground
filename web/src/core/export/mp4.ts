@@ -14,6 +14,35 @@ export interface AudioCopy {
   packets: () => AsyncIterable<EncodedPacket>;
 }
 
+export type VideoCodecChoice = 'avc' | 'vp9' | 'av1';
+export type Mp4Quality = 'low' | 'medium' | 'high' | 'very-high';
+
+export const VIDEO_CODECS: VideoCodecChoice[] = ['avc', 'vp9', 'av1'];
+export const MP4_QUALITIES: Mp4Quality[] = ['low', 'medium', 'high', 'very-high'];
+
+/**
+ * Video bitrate in bits per second: Mediabunny's own formula (3 Mbps for 1080p H.264, scaled by pixel count and
+ * codec efficiency) with the factors its quality constants used. An explicit bitrate keeps the size estimate honest.
+ */
+export function videoBitrate(codec: VideoCodecChoice, width: number, height: number, quality: Mp4Quality): number {
+  const factor = { low: 0.6, medium: 1, high: 2, 'very-high': 4 }[quality];
+  const efficiency = { avc: 1, vp9: 0.6, av1: 0.4 }[codec];
+  const base = 3_000_000 * Math.pow((width * height) / (1920 * 1080), 0.95);
+  return Math.ceil((base * efficiency * factor) / 1000) * 1000;
+}
+
+/** The codecs this browser can encode at this size, in the order offered. */
+export async function encodableCodecs(width: number, height: number): Promise<VideoCodecChoice[]> {
+  if (typeof VideoEncoder === 'undefined') return [];
+  try {
+    const mb = await import('mediabunny');
+    const ok = await Promise.all(VIDEO_CODECS.map((codec) => mb.canEncodeVideo(codec, { width, height }).catch(() => false)));
+    return VIDEO_CODECS.filter((_, i) => ok[i]);
+  } catch {
+    return [];
+  }
+}
+
 export interface ExportOptions {
   canvas: HTMLCanvasElement | OffscreenCanvas;
   frameCount: number;
@@ -22,6 +51,8 @@ export interface ExportOptions {
   /** Draws frame `index` onto the canvas. */
   draw: (index: number) => void | Promise<void>;
   audio?: AudioCopy | null;
+  codec?: VideoCodecChoice;
+  quality?: Mp4Quality;
   /** Where the sound stops for a held frame, in clip time. */
   audioGaps?: AudioGap[];
   onProgress?: (done: number, total: number) => void;
@@ -34,17 +65,17 @@ export function frameDurationsUs(frameTimes: number[], durationUs: number): numb
 }
 
 export async function exportMp4(options: ExportOptions): Promise<ExportResult> {
-  const { canvas, frameCount, frameTimes, durationUs, draw, audio, audioGaps = [], onProgress, signal } = options;
+  const { canvas, frameCount, frameTimes, durationUs, draw, audio, audioGaps = [], codec = 'avc', quality = 'high', onProgress, signal } = options;
   if (typeof VideoEncoder === 'undefined') return { ok: false, reason: 'unsupported' };
   if (signal?.aborted) return { ok: false, reason: 'cancelled' };
 
   try {
     const mb = await import('mediabunny');
-    if (!(await mb.canEncodeVideo('avc', { width: canvas.width, height: canvas.height }))) return { ok: false, reason: 'unsupported' };
+    if (!(await mb.canEncodeVideo(codec, { width: canvas.width, height: canvas.height }))) return { ok: false, reason: 'unsupported' };
 
     const format = new mb.Mp4OutputFormat();
     const output = new mb.Output({ format, target: new mb.BufferTarget() });
-    const source = new mb.CanvasSource(canvas, { codec: 'avc', bitrate: mb.QUALITY_HIGH });
+    const source = new mb.CanvasSource(canvas, { codec, bitrate: videoBitrate(codec, canvas.width, canvas.height, quality) });
     output.addVideoTrack(source, { frameRate: Math.round(frameCount / (durationUs / 1_000_000)) });
     const copyAudio = audio && format.getSupportedAudioCodecs().includes(audio.codec) ? audio : null;
     const audioSource = copyAudio ? new mb.EncodedAudioPacketSource(copyAudio.codec) : null;

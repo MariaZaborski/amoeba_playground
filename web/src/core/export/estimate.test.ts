@@ -1,0 +1,34 @@
+import { expect, test } from 'vitest';
+import { animatedBytes, defaultSettings, formatBytes, mp4Bytes } from './estimate';
+import { videoBitrate } from './mp4';
+
+test('defaults keep today\'s MP4 and halve GIF and APNG past 720p', () => {
+  const small = defaultSettings(1280, 720);
+  expect(small.format).toBe('mp4');
+  expect(small.mp4).toEqual({ sound: true, codec: 'avc', quality: 'high' });
+  expect(small.gif.scale).toBe(1);
+  expect(defaultSettings(1920, 1080).apng.scale).toBe(0.5);
+});
+
+test('the video bitrate follows size, codec and quality', () => {
+  expect(videoBitrate('avc', 1920, 1080, 'medium')).toBe(3_000_000);
+  expect(videoBitrate('avc', 1920, 1080, 'high')).toBe(6_000_000);
+  expect(videoBitrate('av1', 1920, 1080, 'high')).toBe(2_400_000);
+  expect(videoBitrate('avc', 960, 540, 'medium')).toBeLessThan(1_000_000);
+});
+
+test('MP4 size is bitrate over the length plus the sound', () => {
+  expect(mp4Bytes({ codec: 'avc', quality: 'medium', width: 1920, height: 1080, durationUs: 2_000_000, soundBytes: 50_000 })).toBe(Math.round((750_000 + 50_000) * 1.01));
+});
+
+test('GIF and APNG size is one whole frame plus average changes', () => {
+  expect(animatedBytes([{ whole: 1000, change: 100 }, { whole: 3000, change: 300 }], 11)).toBe(2000 + 200 * 10);
+  expect(animatedBytes([], 10)).toBe(0);
+});
+
+test('formatBytes', () => {
+  expect(formatBytes(860_400)).toBe('860 KB');
+  expect(formatBytes(4_230_000)).toBe('4.2 MB');
+  expect(formatBytes(12)).toBe('1 KB');
+  expect(formatBytes(2_500_000_000)).toBe('2.5 GB');
+});
