@@ -2,7 +2,7 @@ import { beforeAll, expect, test } from 'vitest';
 import type { TimelineClient } from '../contract';
 import { evaluateStandin } from './standin';
 import { loadWasmTimeline } from './wasm';
-import { exampleNames, load, loadResult, punch } from './test-support';
+import { allPresets, exampleNames, load, loadResult } from './test-support';
 
 /** Strings and integers must match exactly; other numbers within 1e-9 (so -0 equals 0). */
 function expectSame(actual: unknown, expected: unknown, path = ''): void {
@@ -42,13 +42,13 @@ const wasmBuilt = wasmUrl !== undefined && jsffi !== undefined;
 let wasm: TimelineClient | null = null;
 
 beforeAll(async () => {
-  if (wasmBuilt) wasm = await loadWasmTimeline([punch], { wasmUrl, jsffi });
+  if (wasmBuilt) wasm = await loadWasmTimeline(allPresets, { wasmUrl, jsffi });
 });
 
 for (const name of exampleNames()) {
   const golden = loadResult(name);
   test(`${name}: has a golden result`, () => expect(golden, `${name}.result.json is missing; run: cd hs && cabal run golden -- write ../contract`).toBeDefined());
-  test(`${name}: stand-in matches the Haskell golden result`, () => expectSame(evaluateStandin([punch], load(name)), golden));
+  test(`${name}: stand-in matches the Haskell golden result`, () => expectSame(evaluateStandin(allPresets, load(name)), golden));
   test.skipIf(!wasmBuilt)(`${name}: wasm matches the Haskell golden result`, async () => {
     expect(wasm, 'the wasm module did not load').not.toBeNull();
     expectSame(await wasm!.evaluate(load(name)), golden);

@@ -2,8 +2,10 @@
 import type { FlashStyle, Preset, TimelineRequest } from '../contract';
 import { hash32, unit } from '../hash';
 import punchJson from '../../../../contract/presets/punch.json';
+import { PRESETS } from '../presets';
 
 export const punch = punchJson as Preset;
+export const allPresets = PRESETS;
 
 const examples = import.meta.glob('../../../../contract/examples/*.json', { eager: true, import: 'default' });
 
@@ -41,8 +43,8 @@ export function maxFlashesPerSecond(frameTimes: number[], duration: number, styl
   return best;
 }
 
-/** A deterministic pseudo-random request: 1..120 frames, gaps 8000..100000 us, 0..12 punch impacts. */
-export function generatedRequest(i: number): TimelineRequest {
+/** A deterministic pseudo-random request: 1..120 frames, gaps 8000..100000 us, 0..12 impacts of the given presets. */
+export function generatedRequest(i: number, presetIds: string[] = ['punch']): TimelineRequest {
   let c = 0;
   const r = () => unit(hash32(i, 77, c++, 0));
   const int = (lo: number, hi: number) => lo + Math.floor(r() * (hi - lo + 1));
@@ -52,7 +54,7 @@ export function generatedRequest(i: number): TimelineRequest {
   const duration = frameTimes[n - 1] + int(8000, 100000);
   const impacts = Array.from({ length: int(0, 12) }, () => ({
     at: frameTimes[int(0, n - 1)],
-    preset: 'punch',
+    preset: presetIds[int(0, presetIds.length - 1)],
     sliders: { intensity: r(), length: r() },
     center: [r(), r()] as [number, number],
   }));

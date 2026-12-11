@@ -17,6 +17,8 @@ module Amoeba.Contract
   , Request (..)
     -- * Results
   , LinesParams (..)
+  , SmearParams (..)
+  , noSmear
   , FrameParams (..)
   , Result (..)
     -- * Errors
@@ -30,7 +32,9 @@ import Data.Int (Int64)
 import Data.Text (Text)
 import Data.Word (Word32)
 
-data FlashStyle = FlashNone | FlashInvert | FlashHighContrast
+-- | 'FlashLight' and 'FlashShadow' are the two monochrome frames lit from the
+-- impact point: light on black, and shadow on white.
+data FlashStyle = FlashNone | FlashInvert | FlashHighContrast | FlashLight | FlashShadow
   deriving (Eq, Show)
 
 data Ease = Linear | OutQuad | OutCubic
@@ -68,6 +72,8 @@ data Preset = Preset
   , presetShakeAmplitude :: Double
   , presetZoomAmount :: Curve
   , presetZoomMax :: Double
+  , presetSmearAmount :: Curve -- ^ @[(0, 0)]@ when the preset has no smear
+  , presetSmearMax :: Double -- ^ 0..1; 0 when the preset has no smear
   }
   deriving (Eq, Show)
 
@@ -102,10 +108,23 @@ data LinesParams = LinesParams
   }
   deriving (Eq, Show)
 
--- | Everything the shader needs to draw one frame.
+-- | Streaks pulled outward from @smearCenter@; @smearAmount@ 0 is none.
+data SmearParams = SmearParams
+  { smearCenter :: (Double, Double)
+  , smearAmount :: Double
+  }
+  deriving (Eq, Show)
+
+noSmear :: SmearParams
+noSmear = SmearParams (0.5, 0.5) 0
+
+-- | Everything the shader needs to draw one frame. 'frameImpact' is the index
+-- of the impact that owns the frame's flash, or -1 when the flash is none.
 data FrameParams = FrameParams
   { frameFlash :: FlashStyle
+  , frameImpact :: Int
   , frameLines :: LinesParams
+  , frameSmear :: SmearParams
   , frameShake :: (Double, Double)
   , frameZoom :: Double
   }
@@ -137,6 +156,8 @@ instance ToJSON FlashStyle where
   toJSON FlashNone = "none"
   toJSON FlashInvert = "invert"
   toJSON FlashHighContrast = "highContrast"
+  toJSON FlashLight = "light"
+  toJSON FlashShadow = "shadow"
 
 instance ToJSON LinesKind where
   toJSON LinesNone = "none"
@@ -152,11 +173,16 @@ instance ToJSON LinesParams where
       , "seed" .= linesSeed l
       ]
 
+instance ToJSON SmearParams where
+  toJSON m = object ["center" .= smearCenter m, "amount" .= smearAmount m]
+
 instance ToJSON FrameParams where
   toJSON f =
     object
       [ "flash" .= frameFlash f
+      , "impact" .= frameImpact f
       , "lines" .= frameLines f
+      , "smear" .= frameSmear f
       , "shake" .= frameShake f
       , "zoom" .= frameZoom f
       ]

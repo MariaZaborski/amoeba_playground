@@ -52,9 +52,12 @@ Unknown extra fields are ignored.
   "flashes": [ { "frame": 0, "style": "invert" }, { "frame": 2, "style": "highContrast" } ],
   "lines": { "kind": "focus", "amount": { "keys": [[0, 1], [0.7, 1], [1, 0]], "ease": "linear" }, "spinTurns": 0.05 },
   "shake": { "amount": { "keys": [[0, 1], [0.5, 0]], "ease": "outCubic" }, "amplitude": 0.03 },
-  "zoom":  { "amount": { "keys": [[0, 1], [1, 0]], "ease": "outCubic" }, "max": 0.15 }
+  "zoom":  { "amount": { "keys": [[0, 1], [1, 0]], "ease": "outCubic" }, "max": 0.15 },
+  "smear": { "amount": { "keys": [[0, 1], [1, 0]], "ease": "outQuad" }, "max": 0.6 }
 }
 ```
+
+Flash styles: `invert`, `highContrast`, and the two monochrome frames lit from the impact point: `light` (light on black: only what faces the point is white) and `shadow` (shadow on white: what faces away is black). `smear` is optional; a preset without it has no smear (as if its curve were `[[0, 0]]` and `max` 0).
 
 A **curve** has one or more keys `[u, v]` with `u` strictly increasing in 0..1 and `v` in 0..1. Its value at `u`:
 
@@ -63,7 +66,7 @@ A **curve** has one or more keys `[u, v]` with `u` strictly increasing in 0..1 a
 
 Eases: `linear` is `p`; `outQuad` is `1 - (1-p)*(1-p)`; `outCubic` is `1 - (1-p)*(1-p)*(1-p)`. Only `+ - * /` are used, so both runtimes produce the same doubles.
 
-Presets are checked when read. A wrong JSON shape (including a flash style other than `invert` or `highContrast`, or a lines kind other than `focus`) is a `badJson` at `""`. These are a `badValue`, with paths such as `presets[0].lines.amount`: `spanUs` not `0 <= min <= max`; a flash `frame` below 0; a curve with no keys, a `u` that does not strictly increase, or a `u` or `v` outside 0..1.
+Presets are checked when read. A wrong JSON shape (including a flash style other than `invert`, `highContrast`, `light` or `shadow`, or a lines kind other than `focus`) is a `badJson` at `""`. These are a `badValue`, with paths such as `presets[0].lines.amount`: `spanUs` not `0 <= min <= max`; a flash `frame` below 0; a curve with no keys, a `u` that does not strictly increase, or a `u` or `v` outside 0..1; a `smear.max` outside 0..1.
 
 ## Evaluation
 
@@ -76,7 +79,8 @@ For impact `k` with preset `p`, intensity `I`, length `L`:
 - When active:
   - lines candidate: kind `p.lines.kind`, center the impact's `center`, amount `curve(p.lines.amount, u) * I`, phase `p.lines.spinTurns * u`, seed `hash32(seed, k, i div 2, 0)`;
   - shake contribution: `x = p.shake.amplitude * curve(p.shake.amount, u) * I * signed(hash32(seed, k, i, 1))`, and `y` the same with channel 2;
-  - zoom factor: `1 + p.zoom.max * curve(p.zoom.amount, u) * I`.
+  - zoom factor: `1 + p.zoom.max * curve(p.zoom.amount, u) * I`;
+  - smear candidate: center the impact's `center`, amount `p.smear.max * curve(p.smear.amount, u) * I`.
 - Flashes, only when `I > 0`: the anchor frame `A` is the smallest `i` with `t[i] >= at`. For each flash entry in order, `j = A + frame`; when `loops`, `j = j mod n`; otherwise skip it if `j >= n`. Frame `j` takes that style and owner `k`, unless a flash already claimed it.
 
 Combining impacts, processed in list order:
@@ -84,7 +88,8 @@ Combining impacts, processed in list order:
 - **lines:** the candidate with the greatest amount; on a tie, the lowest `k`. With no candidate, or amount 0: `{ "kind": "none", "center": [0.5, 0.5], "amount": 0, "phase": 0, "seed": 0 }`.
 - **shake:** the sum of contributions; `[0, 0]` with none.
 - **zoom:** the product of factors; `1` with none.
-- **flash:** first claim wins; `none` otherwise.
+- **smear:** like the lines: the greatest amount; on a tie, the lowest `k`. With no candidate, or amount 0: `{ "center": [0.5, 0.5], "amount": 0 }`.
+- **flash:** first claim wins; `none` otherwise. `impact` is the `k` of the claim, or `-1` with no flash.
 
 ## Flash limit
 
@@ -92,14 +97,16 @@ Skipped entirely when `intense` is true.
 
 - A **run** is a maximal stretch of consecutive frames with the same style other than `none`, taken around the loop (the last frame is followed by frame 0). Its **onset** is the time of its first frame. A run that covers every frame has no onset and is always kept.
 - `violates(onsets)`: for every onset `o` take `o`, `o + D`, `o + 2D` and `o + 3D`, sort all of them, and report true if any four consecutive values `o[j] .. o[j+3]` satisfy `o[j+3] - o[j] < 1000000`.
-- Visit runs in order of onset time. Keep a run if `violates(kept onsets + this onset)` is false. Otherwise set every frame of the run to `none` and add the owners of those frames to `limited`.
+- Visit runs in order of onset time. Keep a run if `violates(kept onsets + this onset)` is false. Otherwise set every frame of the run to `none` with `impact` `-1`, and add the owners of those frames to `limited`.
+- `light` and `shadow` are different styles, so alternating them makes a new run (and a new flash) at every change.
 
 ## Result
 
 ```json
 { "ok": true, "version": 1,
-  "frames": [ { "flash": "none",
+  "frames": [ { "flash": "light", "impact": 0,
                 "lines": { "kind": "focus", "center": [0.5, 0.5], "amount": 0.8, "phase": 0, "seed": 2274029318 },
+                "smear": { "center": [0.5, 0.5], "amount": 0.48 },
                 "shake": [0.0014, -0.0022], "zoom": 1.12 } ],
   "limited": [ { "impact": 2, "reason": "flashLimit" } ] }
 ```

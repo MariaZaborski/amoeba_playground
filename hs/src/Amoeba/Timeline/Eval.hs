@@ -10,6 +10,7 @@ import Amoeba.Hash (hash32, signed)
 import Amoeba.Timeline.Curve (evalCurve)
 import Data.Int (Int64)
 import Data.List (findIndex)
+import Data.Maybe (fromMaybe)
 import qualified Data.Map.Strict as Map
 
 -- | A frame before the flash limit, with the impact that owns its flash.
@@ -29,11 +30,12 @@ evaluateRaw _ request = zipWith frameAt [0 ..] (reqFrameTimes request)
     flashes = flashClaims request
 
     frameAt :: Int -> Int64 -> RawFrame
-    frameAt i t = RawFrame (FrameParams flash lines' shake zoom) owner
+    frameAt i t = RawFrame (FrameParams flash (fromMaybe (-1) owner) lines' smear shake zoom) owner
       where
         -- The impacts active on this frame, in list order, with their u.
         active = [(k, imp, u) | (k, imp) <- impacts, Just u <- [progress request imp t]]
         lines' = combineLines request i active
+        smear = combineSmear active
         shake = foldl (addShake request i) (0, 0) active
         zoom = foldl (\z (_, imp, u) -> z * zoomFactor imp u) 1 active
         (flash, owner) = case Map.lookup i flashes of
@@ -77,6 +79,20 @@ combineLines request i active = case foldl pick Nothing active of
               }
       in case current of
            Just best | linesAmount candidate <= linesAmount best -> current
+           _ -> Just candidate
+
+-- | Like the lines: the greatest amount wins, the earlier impact on a tie, and
+-- no candidate or amount 0 gives 'noSmear'.
+combineSmear :: [(Int, Impact, Double)] -> SmearParams
+combineSmear active = case foldl pick Nothing active of
+  Just best | smearAmount best /= 0 -> best
+  _ -> noSmear
+  where
+    pick current (_, imp, u) =
+      let p = impPreset imp
+          candidate = SmearParams (impCenter imp) (presetSmearMax p * evalCurve (presetSmearAmount p) u * impIntensity imp)
+      in case current of
+           Just best | smearAmount candidate <= smearAmount best -> current
            _ -> Just candidate
 
 addShake :: Request -> Int -> (Double, Double) -> (Int, Impact, Double) -> (Double, Double)

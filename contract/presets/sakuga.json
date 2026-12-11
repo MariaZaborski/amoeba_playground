@@ -1,0 +1,106 @@
+{
+  "id": "sakuga",
+  "spanUs": {
+    "min": 300000,
+    "max": 1200000
+  },
+  "flashes": [
+    {
+      "frame": 0,
+      "style": "light"
+    },
+    {
+      "frame": 1,
+      "style": "light"
+    },
+    {
+      "frame": 2,
+      "style": "shadow"
+    },
+    {
+      "frame": 3,
+      "style": "shadow"
+    },
+    {
+      "frame": 4,
+      "style": "light"
+    },
+    {
+      "frame": 5,
+      "style": "light"
+    }
+  ],
+  "lines": {
+    "kind": "focus",
+    "amount": {
+      "keys": [
+        [
+          0,
+          1
+        ],
+        [
+          0.6,
+          0.8
+        ],
+        [
+          1,
+          0
+        ]
+      ],
+      "ease": "linear"
+    },
+    "spinTurns": 0.02
+  },
+  "shake": {
+    "amount": {
+      "keys": [
+        [
+          0,
+          1
+        ],
+        [
+          0.4,
+          0
+        ]
+      ],
+      "ease": "outCubic"
+    },
+    "amplitude": 0.02
+  },
+  "zoom": {
+    "amount": {
+      "keys": [
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          0
+        ]
+      ],
+      "ease": "outCubic"
+    },
+    "max": 0.08
+  },
+  "smear": {
+    "amount": {
+      "keys": [
+        [
+          0,
+          1
+        ],
+        [
+          0.5,
+          0.5
+        ],
+        [
+          1,
+          0
+        ]
+      ],
+      "ease": "outQuad"
+    },
+    "max": 0.6
+  }
+}

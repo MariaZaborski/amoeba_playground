@@ -1,7 +1,7 @@
 // TODO(hs-port): replaced by the Haskell core module; delete after the swap.
 // A TypeScript copy of the timeline described in contract/README.md (Contract v1).
 // The golden files in contract/examples, written by the Haskell side, keep the two in step.
-import type { Curve, ErrorCode, FlashStyle, FrameParams, Impact, LinesParams, Preset, TimelineRequest, TimelineResult } from '../contract';
+import type { Curve, ErrorCode, FlashStyle, FrameParams, Impact, LinesParams, Preset, SmearParams, TimelineRequest, TimelineResult } from '../contract';
 import { hash32, signed } from '../hash';
 
 const MAX_FRAMES = 1200;
@@ -103,12 +103,14 @@ export function evalCurve(c: Curve, u: number): number {
 }
 
 const NO_LINES: LinesParams = { kind: 'none', center: [0.5, 0.5], amount: 0, phase: 0, seed: 0 };
+const NO_SMEAR_CURVE: Curve = { keys: [[0, 0]], ease: 'linear' };
 
 interface Raw {
   flash: FlashStyle;
   owner: number;
   lines: LinesParams | null;
   linesOwner: number;
+  smear: SmearParams | null;
   shake: [number, number];
   zoom: number;
 }
@@ -117,7 +119,7 @@ function evaluate(presets: Preset[], req: TimelineRequest): TimelineResult {
   const t = req.frameTimes;
   const n = t.length;
   const D = req.duration;
-  const raw: Raw[] = t.map(() => ({ flash: 'none', owner: -1, lines: null, linesOwner: -1, shake: [0, 0], zoom: 1 }));
+  const raw: Raw[] = t.map(() => ({ flash: 'none', owner: -1, lines: null, linesOwner: -1, smear: null, shake: [0, 0], zoom: 1 }));
 
   req.impacts.forEach((imp: Impact, k) => {
     const p = presets.find((pr) => pr.id === imp.preset)!;
@@ -135,6 +137,8 @@ function evaluate(presets: Preset[], req: TimelineRequest): TimelineResult {
         f.lines = { kind: p.lines.kind, center: [imp.center[0], imp.center[1]], amount, phase: p.lines.spinTurns * u, seed: hash32(req.seed, k, Math.floor(i / 2), 0) };
         f.linesOwner = k;
       }
+      const smear = (p.smear?.max ?? 0) * evalCurve(p.smear?.amount ?? NO_SMEAR_CURVE, u) * I;
+      if (f.smear === null || smear > f.smear.amount) f.smear = { center: [imp.center[0], imp.center[1]], amount: smear };
       const s = p.shake.amplitude * evalCurve(p.shake.amount, u) * I;
       f.shake = [f.shake[0] + s * signed(hash32(req.seed, k, i, 1)), f.shake[1] + s * signed(hash32(req.seed, k, i, 2))];
       f.zoom *= 1 + p.zoom.max * evalCurve(p.zoom.amount, u) * I;
@@ -157,7 +161,9 @@ function evaluate(presets: Preset[], req: TimelineRequest): TimelineResult {
   const limited = req.intense ? [] : limitFlashes(t, D, raw);
   const frames: FrameParams[] = raw.map((f) => ({
     flash: f.flash,
+    impact: f.flash === 'none' ? -1 : f.owner,
     lines: f.lines === null || f.lines.amount === 0 ? { ...NO_LINES, center: [0.5, 0.5] } : f.lines,
+    smear: f.smear === null || f.smear.amount === 0 ? { center: [0.5, 0.5], amount: 0 } : f.smear,
     shake: f.shake,
     zoom: f.zoom,
   }));

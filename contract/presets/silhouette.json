@@ -1,0 +1,98 @@
+{
+  "id": "silhouette",
+  "spanUs": {
+    "min": 250000,
+    "max": 1000000
+  },
+  "flashes": [
+    {
+      "frame": 0,
+      "style": "shadow"
+    },
+    {
+      "frame": 1,
+      "style": "shadow"
+    },
+    {
+      "frame": 2,
+      "style": "shadow"
+    },
+    {
+      "frame": 3,
+      "style": "shadow"
+    }
+  ],
+  "lines": {
+    "kind": "focus",
+    "amount": {
+      "keys": [
+        [
+          0,
+          1
+        ],
+        [
+          0.7,
+          0.6
+        ],
+        [
+          1,
+          0
+        ]
+      ],
+      "ease": "linear"
+    },
+    "spinTurns": 0
+  },
+  "shake": {
+    "amount": {
+      "keys": [
+        [
+          0,
+          1
+        ],
+        [
+          0.4,
+          0
+        ]
+      ],
+      "ease": "outCubic"
+    },
+    "amplitude": 0.025
+  },
+  "zoom": {
+    "amount": {
+      "keys": [
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          0
+        ]
+      ],
+      "ease": "outCubic"
+    },
+    "max": 0.06
+  },
+  "smear": {
+    "amount": {
+      "keys": [
+        [
+          0,
+          1
+        ],
+        [
+          0.6,
+          0.4
+        ],
+        [
+          1,
+          0
+        ]
+      ],
+      "ease": "linear"
+    },
+    "max": 0.5
+  }
+}
