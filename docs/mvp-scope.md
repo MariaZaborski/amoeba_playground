@@ -60,6 +60,8 @@ The MVP turns an illustration or a short clip into an impact animation, from pre
   - a flare cross: thin white horizontal and vertical streaks through the point;
   - frame looks: bleached black and white, a two-tone tint (for example white and blue-violet) with a halo around the point, and the frame inverted;
   - flash frames in full white and full black, besides inverted and high contrast. They count as flashes for the limit below.
+- **(updated) Light and shadow frames.** The frames where the hit lands turn two-tone, lit from the impact point: a light frame (light on black, only what faces the point lights up) and a shadow frame (shadow on white, what faces away goes dark), alternated by the preset. Smear and burst lines leave the point in the same direction as the light. Per impact, the user picks the light's direction (every direction, or a cone with aim and width), how deep and how far it reaches, the burst, the smear length, the line shape and the two tones.
+- **(updated) Masking.** The light falls on a subject mask: automatic (transparency, or everything but the background around the edges), dark areas, or the whole picture, corrected with brushes that add to the subject, remove from it, or protect areas from the effect entirely.
 
 ### Editing
 

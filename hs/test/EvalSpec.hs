@@ -33,6 +33,19 @@ spec = describe "evaluateRaw" $ do
   it "is neutral after the span ends (frame 30 of still-punch)" $ do
     frames <- rawOf "still-punch"
     isNeutral (frames !! 30) `shouldBe` True
+  it "puts sakuga's light, light, shadow, shadow on frames 0 to 3 of still-sakuga" $ do
+    frames <- rawWithAll "still-sakuga"
+    map flashOf (take 5 frames)
+      `shouldBe` [FlashLight, FlashLight, FlashShadow, FlashShadow, FlashNone]
+  it "gives every flash of still-sakuga to impact 0, and no owner elsewhere" $ do
+    frames <- rawWithAll "still-sakuga"
+    map (frameImpact . rawParams) (take 5 frames) `shouldBe` [0, 0, 0, 0, -1]
+  it "gives still-sakuga frame 0 smear 0.6 * 1 * 0.8 from the impact's center" $ do
+    f0 : _ <- rawWithAll "still-sakuga"
+    let m = frameSmear (rawParams f0)
+    (smearCenter m, near 0.48 (smearAmount m)) `shouldBe` ((0.5, 0.5), True)
+  it "never gives a smear amount outside 0..1" $ property $ forAllRequests $ \ps r ->
+    all (\f -> let a = smearAmount (frameSmear (rawParams f)) in a >= 0 && a <= 1) (evaluateRaw ps r)
 
 -- Helpers ------------------------------------------------------------------
 
@@ -43,6 +56,8 @@ isNeutral :: RawFrame -> Bool
 isNeutral f =
   flashOf f == FlashNone
     && linesKind (frameLines (rawParams f)) == LinesNone
+    && frameImpact (rawParams f) == -1
+    && smearAmount (frameSmear (rawParams f)) == 0
     && frameShake (rawParams f) == (0, 0)
     && zoomOf f == 1
 
@@ -64,6 +79,17 @@ withoutImpacts r = r {reqImpacts = []}
 
 allIntensity :: Double -> Request -> Request
 allIntensity x r = r {reqImpacts = [i {impIntensity = x} | i <- reqImpacts r]}
+
+-- | The raw frames of contract/examples/NAME.request.json with every preset in
+-- contract/presets.
+rawWithAll :: FilePath -> IO [RawFrame]
+rawWithAll name = do
+  presetBytes <- mapM (BL.readFile . ("../contract/presets/" <>)) ["flare.json", "punch.json", "sakuga.json", "silhouette.json"]
+  requestBytes <- BL.readFile ("../contract/examples/" <> name <> ".request.json")
+  either (fail . show) pure $ do
+    presets <- parsePresets ("[" <> BL.intercalate "," presetBytes <> "]")
+    request <- parseRequest presets requestBytes
+    pure (evaluateRaw presets request)
 
 -- | The raw frames of contract/examples/NAME.request.json with the punch preset.
 rawOf :: FilePath -> IO [RawFrame]

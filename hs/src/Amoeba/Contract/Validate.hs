@@ -14,7 +14,7 @@ module Amoeba.Contract.Validate
 
 import Amoeba.Contract
 import Control.Monad (forM_, unless, when)
-import Data.Aeson (Object, Value, eitherDecode, parseJSON, withObject, withText, (.:))
+import Data.Aeson (Object, Value, eitherDecode, parseJSON, withObject, withText, (.:), (.:?))
 import Data.Aeson.Types (Parser, explicitParseField, parseEither)
 import qualified Data.ByteString.Lazy as BL
 import Data.Int (Int64)
@@ -51,6 +51,10 @@ presetParser = withObject "Preset" $ \o -> do
   lines' <- o .: "lines"
   shake <- o .: "shake"
   zoom <- o .: "zoom"
+  smear <- o .:? "smear"
+  (smearAmount, smearMax) <- case smear of
+    Nothing -> pure (curve [(0, 0)] Linear, 0)
+    Just m -> (,) <$> explicitParseField curveParser m "amount" <*> explicitParseField finiteNumber m "max"
   Preset
     <$> o .: "id"
     <*> explicitParseField safeInt spanUs "min"
@@ -63,6 +67,8 @@ presetParser = withObject "Preset" $ \o -> do
     <*> explicitParseField finiteNumber shake "amplitude"
     <*> explicitParseField curveParser zoom "amount"
     <*> explicitParseField finiteNumber zoom "max"
+    <*> pure smearAmount
+    <*> pure smearMax
 
 flashParser :: Value -> Parser Flash
 flashParser = withObject "Flash" $ \o ->
@@ -73,6 +79,8 @@ styleParser :: Value -> Parser FlashStyle
 styleParser = withText "style" $ \t -> case t of
   "invert" -> pure FlashInvert
   "highContrast" -> pure FlashHighContrast
+  "light" -> pure FlashLight
+  "shadow" -> pure FlashShadow
   _ -> fail "unknown flash style"
 
 linesKindParser :: Value -> Parser LinesKind
@@ -107,6 +115,9 @@ checkPreset (i, p) = do
   checkCurve (field "lines.amount") (presetLinesAmount p)
   checkCurve (field "shake.amount") (presetShakeAmount p)
   checkCurve (field "zoom.amount") (presetZoomAmount p)
+  checkCurve (field "smear.amount") (presetSmearAmount p)
+  unless (inUnit (presetSmearMax p)) $
+    badValue (field "smear.max") "expected 0 to 1"
   where
     field name = "presets" <> index i <> "." <> name
 

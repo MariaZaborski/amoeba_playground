@@ -34,7 +34,7 @@ limitFlashes times duration raw = (frames, Set.toAscList limited)
         onsetTime = times !! onset
 
     frames =
-      [ if Set.member i cleared then params {frameFlash = FlashNone} else params
+      [ if Set.member i cleared then params {frameFlash = FlashNone, frameImpact = -1} else params
       | (i, RawFrame params _) <- zip [0 ..] raw
       ]
     limited = Set.fromList (mapMaybe rawOwner [f | (i, f) <- zip [0 ..] raw, Set.member i cleared])

@@ -1,0 +1,94 @@
+{
+  "id": "flare",
+  "spanUs": {
+    "min": 250000,
+    "max": 1000000
+  },
+  "flashes": [
+    {
+      "frame": 0,
+      "style": "light"
+    },
+    {
+      "frame": 1,
+      "style": "light"
+    },
+    {
+      "frame": 2,
+      "style": "light"
+    },
+    {
+      "frame": 3,
+      "style": "light"
+    }
+  ],
+  "lines": {
+    "kind": "focus",
+    "amount": {
+      "keys": [
+        [
+          0,
+          1
+        ],
+        [
+          0.7,
+          0.6
+        ],
+        [
+          1,
+          0
+        ]
+      ],
+      "ease": "linear"
+    },
+    "spinTurns": 0.03
+  },
+  "shake": {
+    "amount": {
+      "keys": [
+        [
+          0,
+          1
+        ],
+        [
+          0.3,
+          0
+        ]
+      ],
+      "ease": "outCubic"
+    },
+    "amplitude": 0.015
+  },
+  "zoom": {
+    "amount": {
+      "keys": [
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          0
+        ]
+      ],
+      "ease": "outQuad"
+    },
+    "max": 0.1
+  },
+  "smear": {
+    "amount": {
+      "keys": [
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          0
+        ]
+      ],
+      "ease": "outCubic"
+    },
+    "max": 0.8
+  }
+}

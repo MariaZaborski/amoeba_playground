@@ -4,7 +4,7 @@ module ContractSpec (spec) where
 
 import Amoeba.Contract
 import Amoeba.Contract.Validate
-import Data.Aeson (Result (..), Value (..), decode, encode, fromJSON, toJSON)
+import Data.Aeson (Result (..), Value (..), decode, encode, fromJSON, object, toJSON, (.=))
 import Data.Aeson.Key (Key)
 import qualified Data.Aeson.KeyMap as KM
 import qualified Data.ByteString.Lazy as BL
@@ -14,10 +14,28 @@ import Test.Hspec
 
 spec :: Spec
 spec = do
-  describe "parsePresets" $
+  describe "parsePresets" $ do
     it "reads punch.json" $ do
       Right [p] <- parsePresets . wrapInArray <$> BL.readFile "../contract/presets/punch.json"
       presetId p `shouldBe` "punch"
+    it "gives punch.json, which has no smear, a smear of 0" $ do
+      Right [p] <- parsePresets . wrapInArray <$> BL.readFile "../contract/presets/punch.json"
+      presetSmearMax p `shouldBe` 0
+    it "reads sakuga.json with its light and shadow flashes and its smear" $ do
+      Right [p] <- parsePresets . wrapInArray <$> BL.readFile "../contract/presets/sakuga.json"
+      (map flashStyle (presetFlashes p), presetSmearMax p)
+        `shouldBe` ([FlashLight, FlashLight, FlashShadow, FlashShadow], 0.6)
+    it "reads flare.json and silhouette.json" $ do
+      ids <- mapM (\f -> fmap (map presetId) . parsePresets . wrapInArray <$> BL.readFile ("../contract/presets/" <> f)) ["flare.json", "silhouette.json"]
+      ids `shouldBe` [Right ["flare"], Right ["silhouette"]]
+    it "rejects a smear max of 1.5 at presets[0].smear.max" $ do
+      Just v <- decode <$> BL.readFile "../contract/presets/sakuga.json"
+      codeAndPath (parsePresets (encode [overKey "smear" (overKey "max" (const (toJSON (1.5 :: Double)))) v]))
+        `shouldBe` Left (BadValue, "presets[0].smear.max")
+    it "rejects a flash style it does not know with badJson" $ do
+      Just v <- decode <$> BL.readFile "../contract/presets/punch.json"
+      codeAndPath (parsePresets (encode [overKey "flashes" (const (toJSON [object ["frame" .= (0 :: Int), "style" .= ("glow" :: Text)]])) v]))
+        `shouldBe` Left (BadJson, "")
   describe "parseRequest" $ do
     it "accepts still-punch" $ withPunch $ \ps -> do
       r <- parseRequest ps <$> BL.readFile "../contract/examples/still-punch.request.json"

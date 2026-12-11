@@ -2,8 +2,8 @@
 //
 //   pnpm -C web smoke [URL]        (default: the public demo; use http://localhost:4173/impact/ for a local build)
 //
-// Checks: the Haskell timeline loads; an image opens; the sliders and center drag work; the frames ZIP holds
-// 48 PNGs of which exactly frames 1 and 3 are flashes; nothing is sent over the network once the page has
+// Checks: the Haskell timeline loads; an image opens; the sliders and impact point drag work; the frames ZIP holds
+// 48 PNGs of which exactly frames 1 to 6 are light or shadow frames; nothing is sent over the network once the page has
 // loaded (the MP4 encoder chunk, a script from the same site, is the one allowed exception); no CSP errors.
 //
 // Needs Chromium for Playwright (`pnpm -C web exec playwright install chromium`). CI runs it on the built
@@ -14,7 +14,7 @@ import { join } from 'node:path';
 
 const url = process.argv[2] ?? process.env.SMOKE_URL ?? 'https://amoeba-playground-deploy.pages.dev/impact/';
 const EXPECTED_FRAMES = 48;
-const EXPECTED_FLASHES = [1, 3]; // 1-based, from the punch preset (contract/presets/punch.json)
+const EXPECTED_FLASHES = [1, 2, 3, 4]; // 1-based, from the default sakuga preset (contract/presets/sakuga.json)
 
 let chromium;
 try {
@@ -52,13 +52,14 @@ try {
 
   check('the Haskell timeline runs', (await page.textContent('.backend')).includes('Haskell'), (await page.textContent('.backend')).trim());
 
-  // A dark picture with a few lighter shapes, so an inverted flash frame is far from the others.
+  // A mid-grey picture with a few shapes, so both a light frame (on black) and a shadow frame (on white) are far
+  // from the others.
   const png = await page.evaluate(async () => {
     const c = document.createElement('canvas');
     c.width = 640;
     c.height = 480;
     const g = c.getContext('2d');
-    g.fillStyle = '#1c2434';
+    g.fillStyle = '#7c8494';
     g.fillRect(0, 0, 640, 480);
     g.fillStyle = '#c85a3c';
     g.beginPath();
@@ -71,18 +72,18 @@ try {
   });
   phase = 'open image and edit';
   await page.setInputFiles('input[type=file]', { name: 'smoke.png', mimeType: 'image/png', buffer: Buffer.from(png) });
-  await page.waitForSelector('canvas:not([hidden])', { timeout: 30000 });
+  await page.waitForSelector('.frame:not([hidden]) canvas', { timeout: 30000 });
   check('an image opens and the controls appear', await page.isVisible('text=Download frames (PNG)'));
 
-  await page.locator('input[type=range]').first().fill('0.9');
-  await page.locator('input[type=range]').nth(1).fill('0.4');
+  await page.getByLabel('Intensity', { exact: true }).fill('0.9');
+  await page.getByLabel('Length', { exact: true }).fill('0.4');
   const box = await page.locator('canvas').boundingBox();
   await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.4);
   await page.mouse.down();
   await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.6, { steps: 5 });
   await page.mouse.up();
   await page.waitForTimeout(500);
-  check('no error message after moving the sliders and the center', (await page.locator('[role=alert]').count()) === 0);
+  check('no error message after moving the sliders and the impact point', (await page.locator('[role=alert]').count()) === 0);
 
   phase = 'frames export';
   const [download] = await Promise.all([page.waitForEvent('download', { timeout: 180000 }), page.click('text=Download frames (PNG)')]);

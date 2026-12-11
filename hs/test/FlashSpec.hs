@@ -1,12 +1,19 @@
+{-# LANGUAGE OverloadedStrings #-}
+
 module FlashSpec (spec) where
 
 import Amoeba.Contract
+import Amoeba.Contract.Validate (parsePresets)
 import Amoeba.Timeline.Eval (RawFrame (..), evaluateRaw)
 import Amoeba.Timeline.Flash (limitFlashes, maxFlashesPerSecond)
+import qualified Data.ByteString.Lazy as BL
 import Data.Int (Int64)
-import Gen (forAllRequests)
+import Data.List (sort)
+import Gen (forAllRequests, genRequest)
+import System.Directory (listDirectory)
+import System.FilePath (takeExtension, (</>))
 import Test.Hspec
-import Test.QuickCheck (property, withNumTests)
+import Test.QuickCheck (forAll, property, withNumTests)
 
 spec :: Spec
 spec = do
@@ -37,16 +44,32 @@ spec = do
       (flashIndices frames, limited) `shouldBe` ([0], [])
     it "leaves 3 flashes in a 1 s loop alone" $
       snd (limitFlashes (at24 24) 1000000 (flashesAt 24 [0, 4, 8])) `shouldBe` []
+    it "clears the owner of every flash it clears, and keeps the owner of the rest" $ property $ forAllRequests $ \ps r ->
+      let (out, _) = limitFlashes (reqFrameTimes r) (reqDuration r) (evaluateRaw ps r)
+      in all (\f -> (frameFlash f == FlashNone) == (frameImpact f == -1)) out
     it "changes nothing but flash states" $ property $ forAllRequests $ \ps r ->
       let raw = evaluateRaw ps r
           (out, _) = limitFlashes (reqFrameTimes r) (reqDuration r) raw
       in map withoutFlash out == map (withoutFlash . rawParams) raw
+    shipped <- runIO shippedPresets
+    it "never exceeds 3 flashes per second with the presets in contract/presets" $
+      withNumTests 2000 $ forAll (genRequest shipped) $ \r ->
+        let (out, _) = limitFlashes (reqFrameTimes r) (reqDuration r) (evaluateRaw shipped r)
+        in maxFlashesPerSecond (reqFrameTimes r) (reqDuration r) (map frameFlash out) <= 3
     it "never exceeds 3 flashes per second, for any preset and any request" $
       withNumTests 2000 $ property $ forAllRequests $ \ps r ->
         let (out, _) = limitFlashes (reqFrameTimes r) (reqDuration r) (evaluateRaw ps r)
         in maxFlashesPerSecond (reqFrameTimes r) (reqDuration r) (map frameFlash out) <= 3
 
 -- Helpers ------------------------------------------------------------------
+
+-- | Every preset in contract/presets, as the golden command reads them.
+shippedPresets :: IO [Preset]
+shippedPresets = do
+  let folder = "../contract/presets"
+  names <- sort . filter ((== ".json") . takeExtension) <$> listDirectory folder
+  bodies <- mapM (BL.readFile . (folder </>)) names
+  either (fail . show) pure (parsePresets ("[" <> BL.intercalate "," bodies <> "]"))
 
 -- | n frame times at 24 fps, in microseconds.
 at24 :: Int -> [Int64]
@@ -61,16 +84,16 @@ stylesAt n flashed = [if i `elem` flashed then FlashInvert else FlashNone | i <-
 flashesAt :: Int -> [Int] -> [RawFrame]
 flashesAt n flashed =
   [ case lookup i (zip flashed [0 ..]) of
-      Just owner -> RawFrame neutral {frameFlash = FlashInvert} (Just owner)
+      Just owner -> RawFrame neutral {frameFlash = FlashInvert, frameImpact = owner} (Just owner)
       Nothing -> RawFrame neutral Nothing
   | i <- [0 .. n - 1]
   ]
 
 neutral :: FrameParams
-neutral = FrameParams FlashNone (LinesParams LinesNone (0.5, 0.5) 0 0 0) (0, 0) 1
+neutral = FrameParams FlashNone (-1) (LinesParams LinesNone (0.5, 0.5) 0 0 0) noSmear (0, 0) 1
 
 flashIndices :: [FrameParams] -> [Int]
 flashIndices frames = [i | (i, f) <- zip [0 ..] frames, frameFlash f /= FlashNone]
 
 withoutFlash :: FrameParams -> FrameParams
-withoutFlash f = f {frameFlash = FlashNone}
+withoutFlash f = f {frameFlash = FlashNone, frameImpact = -1}

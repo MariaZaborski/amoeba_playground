@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { evaluateStandin } from './standin';
-import { generatedRequest, load, maxFlashesPerSecond, punch } from './test-support';
+import { allPresets, generatedRequest, load, maxFlashesPerSecond, punch } from './test-support';
 
 test('still-punch: 48 frames, flashes on frames 0 and 2 only', () => {
   const r = evaluateStandin([punch], load('still-punch'));
@@ -20,7 +20,9 @@ test('still-punch frame 30 is neutral', () => {
   const r = evaluateStandin([punch], load('still-punch'));
   expect(r.ok && r.frames[30]).toEqual({
     flash: 'none',
+    impact: -1,
     lines: { kind: 'none', center: [0.5, 0.5], amount: 0, phase: 0, seed: 0 },
+    smear: { center: [0.5, 0.5], amount: 0 },
     shake: [0, 0],
     zoom: 1,
   });
@@ -71,10 +73,17 @@ test('a non-object request fails and does not throw', () => {
   }
 });
 
-test('500 generated requests never exceed 3 flashes per second', () => {
+test('still-sakuga: light, light, shadow, shadow, owned by impact 0, with smear 0.48', () => {
+  const r = evaluateStandin(allPresets, load('still-sakuga'));
+  expect(r.ok && r.frames.slice(0, 5).map((f) => f.flash)).toEqual(['light', 'light', 'shadow', 'shadow', 'none']);
+  expect(r.ok && r.frames.slice(0, 5).map((f) => f.impact)).toEqual([0, 0, 0, 0, -1]);
+  expect(r.ok && r.frames[0].smear.amount).toBeCloseTo(0.48, 9);
+});
+
+test('500 generated requests over every preset never exceed 3 flashes per second', () => {
   for (let i = 0; i < 500; i++) {
-    const req = generatedRequest(i);
-    const r = evaluateStandin([punch], req);
+    const req = generatedRequest(i, allPresets.map((p) => p.id));
+    const r = evaluateStandin(allPresets, req);
     expect(r.ok).toBe(true);
     expect(r.ok && r.frames.length).toBe(req.frameTimes.length);
     expect(r.ok && maxFlashesPerSecond(req.frameTimes, req.duration, r.frames.map((f) => f.flash))).toBeLessThanOrEqual(3);
