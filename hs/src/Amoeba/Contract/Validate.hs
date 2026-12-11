@@ -26,11 +26,11 @@ import qualified Data.Text as T
 
 -- Limits from the validation table.
 maxFrames, maxImpacts :: Int
-maxFrames = 1200
+maxFrames = 4000
 maxImpacts = 64
 
 maxDurationUs, maxSeed, maxSafeInt :: Int64
-maxDurationUs = 20000000
+maxDurationUs = 61000000
 maxSeed = 4294967295
 -- | The largest integer JavaScript holds exactly. The web side rejects larger
 -- ones as malformed JSON, so this side does too.
@@ -183,7 +183,7 @@ parseRequest presets bytes = do
   lastTime <- checkFrameTimes (rawFrameTimes raw)
   let duration = rawDuration raw
   when (duration <= lastTime || duration > maxDurationUs) $
-    badValue "duration" "duration must exceed the last frame time and be at most 20 s"
+    badValue "duration" "duration must exceed the last frame time and be at most 61 s"
   let seed = rawSeed raw
   when (seed < 0 || seed > maxSeed) $
     badValue "seed" "seed must fit in 32 bits"

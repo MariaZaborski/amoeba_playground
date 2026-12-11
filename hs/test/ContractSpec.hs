@@ -58,6 +58,11 @@ spec = do
       editedStillPunch (setFrameTimes []) `shouldFailWith` (BadValue, "frameTimes")
     it "rejects 65 impacts at impacts" $
       editedStillPunch (repeatImpact 65) `shouldFailWith` (BadValue, "impacts")
+    it "accepts a 60 s clip at 60 fps (3600 frames), and rejects 4001 frames" $ do
+      let times :: Int64 -> Int64 -> [Int64]
+          times fps n = map (\i -> (i * 1000000) `div` fps) [0 .. n - 1]
+      fmap (fmap frameCount) (editedStillPunch (setFrameTimes (times 60 3600) . setDuration 60000000)) `shouldReturn` Right 3600
+      editedStillPunch (setFrameTimes (times 100 4001) . setDuration 41000000) `shouldFailWith` (BadValue, "frameTimes")
 
 -- Helpers ------------------------------------------------------------------
 

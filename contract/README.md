@@ -32,8 +32,8 @@ Validation, checked in this order; the first failure is reported:
 |---|---|---|---|
 | whole text | parses as JSON with the right types | `badJson` | `""` |
 | `version` | equals 1 | `badVersion` | `version` |
-| `frameTimes` | 1 to 1200 integers, first is 0, strictly increasing | `badValue` | `frameTimes` or `frameTimes[i]` |
-| `duration` | integer, greater than the last frame time, at most 20000000 | `badValue` | `duration` |
+| `frameTimes` | 1 to 4000 integers, first is 0, strictly increasing | `badValue` | `frameTimes` or `frameTimes[i]` |
+| `duration` | integer, greater than the last frame time, at most 61000000 | `badValue` | `duration` |
 | `seed` | integer, 0 to 4294967295 | `badValue` | `seed` |
 | `impacts` | at most 64 | `badValue` | `impacts` |
 | `impacts[k].at` | integer, 0 to the last frame time | `badValue` | `impacts[k].at` |
