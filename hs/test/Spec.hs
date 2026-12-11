@@ -4,6 +4,7 @@ import qualified ApiSpec
 import qualified ContractSpec
 import qualified CurveSpec
 import qualified EvalSpec
+import qualified ExportSpec
 import qualified FlashSpec
 import qualified HashSpec
 import qualified TimelineSpec
@@ -19,3 +20,4 @@ main = hspec $ do
   FlashSpec.spec
   TimelineSpec.spec
   ApiSpec.spec
+  ExportSpec.spec

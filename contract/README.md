@@ -172,3 +172,34 @@ Test vectors (`contract/hash-vectors.json`):
 ## Golden files
 
 `contract/examples/NAME.request.json` is written by hand. `contract/examples/NAME.result.json` is written by the Haskell `golden` command and never by hand. Both test suites load every pair. Integers and strings must match exactly; other numbers within `1e-9`.
+
+## GIF and APNG export
+
+A second module, `amoeba-export` (`hs/wasm/Export.hs`), writes GIF and APNG files. The page loads it only when someone exports one of those formats. One export runs at a time:
+
+```
+exportBegin(options) -> ok
+exportSample(rgba) -> ok          -- any number of times, before the first frame
+exportFrame(rgba, durationUs) -> length
+exportFinish() -> length
+```
+
+Pixels are `width × height × 4` bytes of straight (not premultiplied) RGBA, written into the module's memory from `exportAlloc(n)` and freed with `exportFree`. A call that returns a length leaves that many bytes ready for `exportTake(pointer)`; the file is the concatenation of every frame's bytes and the finish bytes. A negative length or `false` is a failure, with the reason in `exportError()`.
+
+`options`:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `format` | `"gif"` or `"apng"` | |
+| `width`, `height` | int, 1 to 8192 | Output size in pixels |
+| `frames` | int, 1 to 4000 | Exactly how many frames follow (APNG writes the count first) |
+| `colors` | int, 0 or 2 to 256 | Palette size; 0 is lossless RGBA and is only allowed for APNG. Default 0 |
+| `dither` | bool | Floyd–Steinberg dithering when there is a palette. Default false |
+
+What the module does with them:
+
+- The palette is a median cut over the sampled pixels (8192 per sample frame), or over the first frame when nothing was sampled. With as many distinct colors as the palette holds or fewer, it is those colors exactly.
+- GIF: pixels under half opacity become one transparent index. With transparency every frame is a full image cleared before the next; without, every frame after the first carries only the rectangle that changed. Delays are in centiseconds, carried over so their sum stays on the real length, and never below 2 (browsers slow faster frames down to 10).
+- APNG: frames after the first carry only the changed rectangle, drawn over the frame before (dispose none, blend source). Delays are in 1/10000 s, carried over the same way. Lossless rows take the filter with the smallest sum of absolute values; palette rows are not filtered.
+- A frame identical to the one before is written as one unchanged pixel, so held frames stay small.
+- Same options and pixels, same bytes.

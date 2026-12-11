@@ -14,6 +14,12 @@ library
   exposed-modules:  Amoeba.Api
                     Amoeba.Contract
                     Amoeba.Contract.Validate
+                    Amoeba.Export.Crc
+                    Amoeba.Export.Deflate
+                    Amoeba.Export.Encoder
+                    Amoeba.Export.Gif
+                    Amoeba.Export.Png
+                    Amoeba.Export.Quantize
                     Amoeba.Hash
                     Amoeba.Timeline
                     Amoeba.Timeline.Curve
@@ -30,11 +36,12 @@ test-suite spec
                     ContractSpec
                     CurveSpec
                     EvalSpec
+                    ExportSpec
                     FlashSpec
                     Gen
                     HashSpec
                     TimelineSpec
-  build-depends:    amoeba, base, hspec, QuickCheck, aeson, bytestring, text, directory, filepath
+  build-depends:    amoeba, base, hspec, QuickCheck, aeson, bytestring, text, directory, filepath, containers
 
 -- Writes and checks the golden results in contract/examples:
 --   cabal run golden -- write ../contract
@@ -54,5 +61,17 @@ executable amoeba-core
   if arch(wasm32)
     build-depends:  amoeba, base, bytestring, text, ghc-experimental
     ghc-options:    -no-hs-main -optl-mexec-model=reactor "-optl-Wl,--export=evaluate"
+  else
+    buildable:      False
+
+-- The GIF and APNG writer for the browser, loaded only when someone exports one of those formats.
+-- Built only for wasm32 by build-wasm.sh, like amoeba-core.
+executable amoeba-export
+  import:           shared
+  hs-source-dirs:   wasm
+  main-is:          Export.hs
+  if arch(wasm32)
+    build-depends:  amoeba, base, bytestring, text, ghc-experimental
+    ghc-options:    -no-hs-main -optl-mexec-model=reactor "-optl-Wl,--export=exportAlloc,--export=exportFree,--export=exportBegin,--export=exportSample,--export=exportFrame,--export=exportFinish,--export=exportTake,--export=exportError"
   else
     buildable:      False
