@@ -4,7 +4,7 @@ import type { AudioCodec, EncodedPacket } from 'mediabunny';
 
 export type ExportResult =
   | { ok: true; blob: Blob; audioDropped?: boolean }
-  | { ok: false; reason: 'unsupported' | 'failed' | 'cancelled'; detail?: string };
+  | { ok: false; reason: 'unsupported' | 'failed' | 'cancelled' | 'tooLarge'; detail?: string };
 
 /** Encoded sound to copy into the file, with timestamps already relative to the first frame. */
 export interface AudioCopy {

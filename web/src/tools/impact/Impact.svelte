@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { acceptClip, clipLengthUs, ClipError, MAX_CLIP_US, openClip, type Clip } from '../../core/clip';
+  import { acceptClip, clipLengthUs, ClipError, clipTooLarge, MAX_CLIP_US, openClip, type Clip } from '../../core/clip';
+  import { createLru } from '../../core/lru';
   import type { FrameParams, TimelineClient } from '../../core/contract';
   import { t } from '../../core/i18n';
   import { LOOP_DURATION_US, LOOP_FPS, frameIndexAt, loopFrameTimes } from '../../core/loop';
@@ -55,7 +56,7 @@
   let exportAbort: AbortController | null = null;
   let paint: Paint | null = null;
   let stillMask: Uint8Array | null = null;
-  const clipMasks = new Map<number, Uint8Array>();
+  const clipMasks = createLru<number, Uint8Array>(240); // masks of the clip frames seen most recently
   let clipImage: CanvasImageSource | null = null; // the clip frame on screen
   let dirty = true;
   let dragging = false;
@@ -264,6 +265,10 @@
   }
 
   async function openClipFile(file: File) {
+    if (clipTooLarge(file.size)) {
+      message = t('impact.clipTooLarge');
+      return;
+    }
     opening = true;
     message = null;
     try {
@@ -562,6 +567,7 @@
       if (result.audioDropped) message = t('impact.audioDropped');
     } else if (result.reason === 'unsupported') message = t('impact.exportUnsupported');
     else if (result.reason === 'failed') message = t('impact.exportFailed');
+    else if (result.reason === 'tooLarge') message = t('impact.zipTooLarge');
   }
 
   const onProgress = (done: number, total: number) => (progress = { done, total });
@@ -658,7 +664,7 @@
           <div class="drop">
             <p class="drop-title">{t('impact.trimTitle')}</p>
             <label>
-              <span>{t('impact.trimStart').replace('{s}', (trim.startUs / 1e6).toFixed(1))}</span>
+              <span>{t('impact.trimStart').replace('{s}', (trim.startUs / 1e6).toFixed(1)).replace('{end}', ((trim.startUs + MAX_CLIP_US) / 1e6).toFixed(1))}</span>
               <input type="range" min="0" max={trim.lengthUs - MAX_CLIP_US} step="100000" bind:value={trim.startUs} />
             </label>
             <button type="button" class="primary" disabled={opening} onclick={() => trim && useClip(trim.file, trim.startUs)}>{t('impact.trimUse')}</button>

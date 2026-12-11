@@ -5,7 +5,7 @@
   "impact.title": "Impact Frames",
   "impact.drop": "Drop an image or a short clip, paste one, or choose a file",
   "impact.chooseFile": "Choose a file",
-  "impact.formats": "PNG, JPEG or WebP; MP4, MOV, WebM or GIF clips up to 10 seconds",
+  "impact.formats": "PNG, JPEG or WebP; MP4, MOV, WebM or GIF clips up to 500 MB. Past 60 seconds you pick the minute to keep.",
   "impact.privacy": "Your image stays on this device. No AI.",
   "impact.unsupported": "That file type isn't supported. Use PNG, JPEG or WebP, or an MP4, MOV, WebM or GIF clip.",
   "impact.decodeFailed": "That image couldn't be opened. Try saving it again as PNG or JPEG.",
@@ -99,8 +99,10 @@
   "impact.intenseWarning": "Fast flashing can cause seizures in people with photosensitive epilepsy. Warn your viewers before posting.",
   "impact.limited": "Some flashes were left out to keep to 3 a second (impact {list}). Space the impacts further apart, or turn on intense mode.",
   "impact.audioDropped": "The clip's sound is in a format MP4 can't hold, so the video was saved without it.",
-  "impact.trimTitle": "This clip is longer than 10 seconds. Choose the 10 seconds to keep.",
-  "impact.trimStart": "Start at {s} s",
-  "impact.trimUse": "Use these 10 seconds",
+  "impact.clipTooLarge": "This clip is larger than 500 MB. Export a shorter or smaller version and open that.",
+  "impact.zipTooLarge": "The frames would make a ZIP larger than 2 GB. Use a shorter clip, or download the MP4.",
+  "impact.trimTitle": "This clip is longer than 60 seconds. Choose the 60 seconds to keep.",
+  "impact.trimStart": "From {s} s to {end} s",
+  "impact.trimUse": "Use these 60 seconds",
   "impact.opening": "Opening…"
 }

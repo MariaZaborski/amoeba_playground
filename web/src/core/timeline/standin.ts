@@ -4,8 +4,8 @@
 import type { Curve, ErrorCode, FlashStyle, FrameParams, Impact, LinesParams, Preset, SmearParams, TimelineRequest, TimelineResult } from '../contract';
 import { hash32, signed } from '../hash';
 
-const MAX_FRAMES = 1200;
-const MAX_DURATION_US = 20_000_000;
+const MAX_FRAMES = 4000;
+const MAX_DURATION_US = 61_000_000;
 const MAX_IMPACTS = 64;
 const MAX_SEED = 4294967295;
 const SECOND_US = 1_000_000;
@@ -64,7 +64,7 @@ function validate(presets: Preset[], v: unknown): TimelineRequest {
   for (let i = 1; i < t.length; i++) if (t[i] <= t[i - 1]) badValue(`frameTimes[${i}]`, 'frame times must increase');
   const last = t[t.length - 1];
 
-  if (v.duration <= last || v.duration > MAX_DURATION_US) badValue('duration', 'duration must exceed the last frame time and be at most 20 s');
+  if (v.duration <= last || v.duration > MAX_DURATION_US) badValue('duration', 'duration must exceed the last frame time and be at most 61 s');
   if (v.seed < 0 || v.seed > MAX_SEED) badValue('seed', 'seed must fit in 32 bits');
   if (v.impacts.length > MAX_IMPACTS) badValue('impacts', `at most ${MAX_IMPACTS} impacts`);
 
