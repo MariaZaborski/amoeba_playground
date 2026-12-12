@@ -45,14 +45,14 @@ The MVP turns an illustration or a short clip into an impact animation, from pre
 ### Inputs
 
 - A single image, or a character as a transparent PNG over an uploaded or generated background, so the lines pass behind the character.
-- **(updated)** A short clip: MP4, MOV, WebM or GIF. Clips longer than 10 seconds open with a trim step; clips larger than 1080p are scaled down on import. Nothing is rejected for length or size.
+- **(updated)** A clip of up to 60 seconds and 500 MB: MP4, MOV, WebM or GIF. Longer clips open with a trim step that keeps a minute; clips larger than 1080p are scaled down on import.
 
 ### Effects
 
 - **Focus lines (集中線), animated:** draggable center, spinning or pulsing.
 - **Speed lines:** horizontal or diagonal, moving.
 - **Impact frames:** single inverted or high-contrast frames, sakuga style.
-- **Camera shake and zoom:** synchronized with the impact frames.
+- **Camera shake and zoom:** synchronized with the impact frames. **(updated)** Each impact's shake can be adjusted: strength, how long it lasts, direction (both ways, sideways, up and down) and how often it moves.
 - **(updated) Impact point.** Each impact has a point where the hit lands, picked on the frame itself, and every effect starts from it: lines, glow, flare, zoom and shake. The point can move during the impact: the user sets it on a few frames and it is interpolated between them. Contract v1 already has one fixed point per impact (`center`); moving it is a contract change for 1a or 1b.
 - **(updated) Burst look**, for a result close to classic sakuga impact frames:
   - a white glow at the impact point with a jagged edge;
@@ -67,9 +67,14 @@ The MVP turns an illustration or a short clip into an impact animation, from pre
 
 Ready-made presets (for example punch, reveal, transformation) with sliders for intensity, length and timing of each effect. There is no free timeline. **(updated)** The user places impacts as markers on chosen frames and picks a preset and sliders for each.
 
+- **(updated)** Undo and redo for every change, with buttons and Ctrl+Z / Ctrl+Shift+Z.
+- **(updated)** A layout like a video editor: preview, a transport with play and frame steps, and a ruler with the flash frames, the held frames and the impacts.
+- **(updated)** Hold frames on clips: up to 3 frames per clip stay on screen longer (0.1 to 1 s each), making the video longer; the sound pauses during a hold and goes on after it.
+
 ### Outputs
 
 - Silent MP4 for social media, and GIF, from the core. **(updated)** For a clip, the MP4 keeps the clip's original sound, untouched, with the same length and size. Animated WebP moves to the Tachie milestone.
+- **(updated)** One Export dialog for MP4, GIF, APNG and PNG frames, with an estimated file size and a closed Advanced part: MP4 sound on or off, codec (H.264, VP9, AV1 where the browser can encode them) and quality; GIF and APNG colors, dithering and size. GIF and APNG are written by Haskell in a separate wasm module loaded only for them.
 - **(updated)** Every frame as a separate PNG, in one ZIP, for animators who bring frames back into their own software.
 - A transparent PNG of the lines alone, for use in other art.
 - **(updated)** No watermark or mark in any exported file.

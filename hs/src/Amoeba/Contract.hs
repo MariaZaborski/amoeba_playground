@@ -13,7 +13,11 @@ module Amoeba.Contract
   , Flash (..)
   , Preset (..)
     -- * Requests
+  , ShakeAxis (..)
+  , ShakeSettings (..)
+  , defaultShake
   , Impact (..)
+  , Hold (..)
   , Request (..)
     -- * Results
   , LinesParams (..)
@@ -79,12 +83,37 @@ data Preset = Preset
 
 -- | A validated impact. It holds its preset itself, so code after validation
 -- never has to handle an unknown preset id.
+data ShakeAxis = ShakeBoth | ShakeX | ShakeY
+  deriving (Eq, Show)
+
+-- | How one impact's camera shake differs from its preset's.
+data ShakeSettings = ShakeSettings
+  { shakeStrength :: Double -- ^ 0..2, times the preset's amplitude
+  , shakeLength :: Double -- ^ 0..1, share of the impact's span the shake lasts
+  , shakeAxis :: ShakeAxis
+  , shakeRate :: Int -- ^ 1..4, frames each shake position is held
+  }
+  deriving (Eq, Show)
+
+-- | The preset's shake, unchanged: what an impact without @shake@ gets.
+defaultShake :: ShakeSettings
+defaultShake = ShakeSettings 1 1 ShakeBoth 1
+
 data Impact = Impact
   { impAt :: Int64 -- ^ microseconds
   , impPreset :: Preset
   , impIntensity :: Double
   , impLength :: Double
   , impCenter :: (Double, Double)
+  , impShake :: ShakeSettings
+  }
+  deriving (Eq, Show)
+
+-- | One source frame shown for longer: the output gets longer by about
+-- 'holdDuration'.
+data Hold = Hold
+  { holdAt :: Int64 -- ^ microseconds; a frame time of the request
+  , holdDuration :: Int64 -- ^ microseconds, 1..1000000
   }
   deriving (Eq, Show)
 
@@ -96,6 +125,7 @@ data Request = Request
   , reqSeed :: Word32
   , reqIntense :: Bool
   , reqImpacts :: [Impact]
+  , reqHolds :: [Hold] -- ^ in order of 'holdAt'; empty for loops
   }
   deriving (Eq, Show)
 
@@ -127,6 +157,8 @@ data FrameParams = FrameParams
   , frameSmear :: SmearParams
   , frameShake :: (Double, Double)
   , frameZoom :: Double
+  , frameSource :: Int -- ^ the index in 'reqFrameTimes' of the picture shown
+  , frameTimeUs :: Int64 -- ^ when the frame starts in the output
   }
   deriving (Eq, Show)
 
@@ -185,6 +217,8 @@ instance ToJSON FrameParams where
       , "smear" .= frameSmear f
       , "shake" .= frameShake f
       , "zoom" .= frameZoom f
+      , "source" .= frameSource f
+      , "timeUs" .= frameTimeUs f
       ]
 
 instance ToJSON Result where

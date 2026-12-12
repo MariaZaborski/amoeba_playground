@@ -1,10 +1,12 @@
 // Clip input: MP4, MOV and WebM through Mediabunny (WebCodecs), GIF through the browser's ImageDecoder.
 // Frames are decoded on demand at the working size, never all held in memory at once (GIFs, which are small,
-// are the exception). Clips longer than MAX_CLIP_US are trimmed to a stretch the user picks.
+// are the exception). Clips longer than MAX_CLIP_US are trimmed to a stretch the user picks; files larger than
+// MAX_CLIP_BYTES are refused.
 import type { AudioCopy } from './export/mp4';
 import { fitWithin } from './still';
 
-export const MAX_CLIP_US = 10_000_000;
+export const MAX_CLIP_US = 60_000_000;
+export const MAX_CLIP_BYTES = 500 * 1024 * 1024;
 
 const VIDEO_TYPES = new Set(['video/mp4', 'video/quicktime', 'video/webm']);
 
@@ -12,8 +14,13 @@ export function acceptClip(mimeType: string): boolean {
   return VIDEO_TYPES.has(mimeType) || mimeType === 'image/gif';
 }
 
+/** True when a clip file is too large to open (MAX_CLIP_BYTES). */
+export function clipTooLarge(bytes: number): boolean {
+  return bytes > MAX_CLIP_BYTES;
+}
+
 export class ClipError extends Error {
-  constructor(readonly reason: 'unsupported' | 'empty') {
+  constructor(readonly reason: 'unsupported' | 'empty' | 'tooLarge') {
     super(reason);
   }
 }

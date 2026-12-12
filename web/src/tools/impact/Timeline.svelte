@@ -1,93 +1,189 @@
 <script lang="ts">
-  // The frame scrubber: every frame of the loop or clip, with its light / shadow frames marked and the impacts
-  // shown as markers that can be selected.
+  // The transport and the timeline under the preview: play, step, where we are; then a ruler with one cell per
+  // frame, the light / shadow frames marked on it, held frames underlined, a playhead, and the impacts as numbered
+  // pins. Everything is in output frames: a held frame takes as many cells as it is shown for.
   import type { FrameParams } from '../../core/contract';
   import { t } from '../../core/i18n';
-  import { frameIndexAt } from '../../core/loop';
-  import type { ImpactMarker } from './project';
 
-  let { frames, frameTimes, index, impacts, selected, disabled = false, onseek, onselect }: {
+  let { frames, frameTimes, durationUs, index, pins, selected, playing, disabled = false, onplay, onseek, onselect }: {
     frames: FrameParams[] | null;
     frameTimes: number[];
+    durationUs: number;
     index: number;
-    impacts: ImpactMarker[];
+    /** The output frame each impact sits on, in impact order. */
+    pins: number[];
     selected: number;
+    playing: boolean;
     disabled?: boolean;
+    onplay: () => void;
     onseek: (index: number) => void;
     onselect: (k: number) => void;
   } = $props();
 
-  const last = $derived(Math.max(1, frameTimes.length - 1));
-  const pos = (i: number) => `${(i / last) * 100}%`;
+  const count = $derived(Math.max(1, frameTimes.length));
+  /** The center of frame i's cell. */
+  const pos = (i: number) => `${((i + 0.5) / count) * 100}%`;
+  /** Ruler ticks every frame for short timelines, every 10 frames past 150. */
+  const tickEvery = $derived(count > 150 ? 10 : 1);
+  /** Runs of repeated frames, as [first repeat, length]. */
+  const held = $derived.by(() => {
+    const runs: [number, number][] = [];
+    (frames ?? []).forEach((f, i) => {
+      if (i === 0 || f.source !== frames![i - 1].source) return;
+      const last = runs[runs.length - 1];
+      if (last && last[0] + last[1] === i) last[1]++;
+      else runs.push([i, 1]);
+    });
+    return runs;
+  });
+
+  function clock(us: number) {
+    const s = Math.max(0, us) / 1e6;
+    const m = Math.floor(s / 60);
+    return `${m}:${(s - m * 60).toFixed(2).padStart(5, '0')}`;
+  }
 </script>
 
-<div class="timeline">
-  <div class="track">
+<div class="timeline" style:--count={count} style:--tick={tickEvery}>
+  <div class="transport">
+    <button type="button" class="play" {disabled} onclick={onplay}>{playing ? t('impact.pause') : t('impact.play')}</button>
+    <button type="button" class="step" {disabled} onclick={() => onseek(Math.max(0, index - 1))} aria-label={t('impact.prevFrame')}>◀</button>
+    <button type="button" class="step" {disabled} onclick={() => onseek(Math.min(count - 1, index + 1))} aria-label={t('impact.nextFrame')}>▶</button>
+    <span class="count">{t('impact.frameOf').replace('{n}', String(index + 1)).replace('{total}', String(count))}</span>
+    <span class="clock">{clock(frameTimes[index] ?? 0)} / {clock(durationUs)}</span>
+    <span class="legend" aria-hidden="true"><i class="cell light"></i>{t('impact.legendLight')} <i class="cell shadow"></i>{t('impact.legendShadow')} <i class="cell other"></i>{t('impact.legendOther')}{#if held.length} <i class="cell held"></i>{t('impact.legendHeld')}{/if}</span>
+  </div>
+
+  <div class="ruler">
+    <div class="cells" aria-hidden="true">
+      {#each frames ?? [] as f, i (i)}
+        {#if f.flash !== 'none'}
+          <span class="cell {f.flash === 'light' ? 'light' : f.flash === 'shadow' ? 'shadow' : 'other'}" style:left={`${(i / count) * 100}%`}></span>
+        {/if}
+      {/each}
+      {#each held as [first, length] (first)}
+        <span class="held" style:left={`${(first / count) * 100}%`} style:width={`${(length / count) * 100}%`}></span>
+      {/each}
+    </div>
     <input
+      class="scrub"
       type="range"
       min="0"
-      max={frameTimes.length - 1}
+      max={count - 1}
       step="1"
       value={index}
       aria-label={t('impact.scrubLabel')}
       {disabled}
       oninput={(e) => onseek(Number((e.currentTarget as HTMLInputElement).value))}
     />
-    <div class="marks" aria-hidden="true">
-      {#each frames ?? [] as f, i (i)}
-        {#if f.flash !== 'none'}
-          <span class="mark {f.flash === 'light' ? 'light' : f.flash === 'shadow' ? 'shadow' : 'other'}" style:left={pos(i)}></span>
-        {/if}
-      {/each}
-    </div>
   </div>
-  <div class="impacts">
-    {#each impacts as imp, k (k)}
+
+  <div class="pins">
+    {#each pins as at, k (k)}
       <button
         type="button"
         class="pin"
         class:selected={k === selected}
-        style:left={pos(frameIndexAt(frameTimes, imp.at))}
+        style:left={pos(at)}
         {disabled}
         onclick={() => onselect(k)}
         aria-label={t('impact.impactN').replace('{n}', String(k + 1))}
       >{k + 1}</button>
     {/each}
   </div>
-  <div class="row">
-    <button type="button" {disabled} onclick={() => onseek(Math.max(0, index - 1))} aria-label={t('impact.prevFrame')}>◀</button>
-    <button type="button" {disabled} onclick={() => onseek(Math.min(frameTimes.length - 1, index + 1))} aria-label={t('impact.nextFrame')}>▶</button>
-    <span class="count">{t('impact.frameOf').replace('{n}', String(index + 1)).replace('{total}', String(frameTimes.length))}</span>
-    <span class="legend"><i class="mark light"></i>{t('impact.legendLight')} <i class="mark shadow"></i>{t('impact.legendShadow')} <i class="mark other"></i>{t('impact.legendOther')}</span>
-  </div>
 </div>
 
 <style>
-  .timeline { display: grid; gap: 0.35rem; margin-top: 0.75rem; }
-  .track { position: relative; }
-  .track input { width: 100%; accent-color: var(--accent); margin: 0; }
-  .marks { position: relative; height: 0.6rem; margin: 0 0.5rem; }
-  .impacts { position: relative; height: 1.6rem; margin: 0 0.5rem; }
-  .mark { position: absolute; top: 0; width: 4px; height: 0.6rem; transform: translateX(-2px); border: 1px solid var(--ink); }
-  .mark.light { background: var(--paper); }
-  .mark.shadow { background: var(--ink); }
-  .mark.other { background: var(--tone); }
-  .legend .mark { position: static; display: inline-block; transform: none; vertical-align: middle; margin: 0 0.2rem 0 0.5rem; }
+  .timeline { --head: 4px; display: grid; gap: 0.4rem; min-width: 0; }
+
+  .transport { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; font-size: 0.9rem; }
+  .transport .play { min-width: 5.5rem; }
+  .transport .step { padding-inline: 0.6rem; }
+  .count, .clock { font-variant-numeric: tabular-nums; font-weight: 700; }
+  .clock { color: var(--muted); font-weight: 400; }
+  .legend { margin-left: auto; color: var(--muted); font-size: 0.85rem; }
+  .legend .cell { position: static; display: inline-block; width: 0.7rem; height: 0.7rem; vertical-align: -0.05rem; margin: 0 0.25rem 0 0.6rem; }
+
+  /* The ruler: a hatched strip with a tick at every frame (or every tenth), like a sheet of animation paper. */
+  .ruler {
+    position: relative;
+    height: 2.6rem;
+    border: 2px solid var(--ink);
+    background:
+      repeating-linear-gradient(to right, var(--ink) 0 1px, transparent 1px calc(100% / var(--count) * var(--tick))) top left / 100% 0.45rem no-repeat,
+      repeating-linear-gradient(-45deg, var(--tone) 0 1px, transparent 1px 6px),
+      var(--paper);
+  }
+
+  .cells { position: absolute; inset: 0.45rem 0 0; pointer-events: none; }
+  .cell {
+    position: absolute;
+    top: 0.25rem;
+    bottom: 0.35rem;
+    width: calc(100% / var(--count));
+    min-width: 3px;
+    border: 1px solid var(--ink);
+  }
+  .cell.light { background: var(--paper); }
+  .cell.shadow { background: var(--ink); }
+  .cell.other { background: var(--tone); }
+  /* Held frames: a dense cross-hatch along the bottom of the ruler, like a hold line on a timesheet. */
+  .held, .cell.held {
+    background:
+      repeating-linear-gradient(45deg, var(--ink) 0 1px, transparent 1px 3px),
+      repeating-linear-gradient(-45deg, var(--ink) 0 1px, transparent 1px 3px),
+      var(--paper);
+  }
+  .held { position: absolute; bottom: 0; height: 0.3rem; border-top: 1px solid var(--ink); }
+
+  /* The scrubber sits over the ruler: its thumb is the playhead, centred on the frame's cell. */
+  .scrub {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: calc(100% / var(--count) / 2 - var(--head) / 2);
+    width: calc(100% - 100% / var(--count) + var(--head));
+    height: 100%;
+    margin: 0;
+    appearance: none;
+    background: transparent;
+    cursor: ew-resize;
+  }
+  .scrub::-webkit-slider-runnable-track { height: 100%; background: transparent; }
+  .scrub::-moz-range-track { height: 100%; background: transparent; }
+  .scrub::-webkit-slider-thumb {
+    appearance: none;
+    width: var(--head);
+    height: 2.6rem;
+    margin-top: -0.1rem;
+    background: var(--accent);
+    box-shadow: 0 0 0 1px var(--paper);
+    border: 0;
+  }
+  .scrub::-moz-range-thumb {
+    width: var(--head);
+    height: 2.6rem;
+    background: var(--accent);
+    box-shadow: 0 0 0 1px var(--paper);
+    border: 0;
+    border-radius: 0;
+  }
+
+  .pins { position: relative; height: 1.7rem; }
   .pin {
     position: absolute;
+    top: 0;
     transform: translateX(-50%);
-    min-width: 1.6rem;
-    padding: 0.05rem 0.3rem;
-    font: inherit;
-    font-weight: 700;
+    min-width: 1.7rem;
+    padding: 0.05rem 0.35rem;
     font-size: 0.8rem;
-    border: 2px solid var(--ink);
-    background: var(--paper);
-    cursor: pointer;
   }
-  .pin.selected { background: var(--ink); color: var(--paper); }
-  .row { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; font-size: 0.85rem; }
-  .row button { font: inherit; font-weight: 700; padding: 0.2rem 0.6rem; border: 2px solid var(--ink); background: var(--paper); cursor: pointer; }
-  .count { font-variant-numeric: tabular-nums; font-weight: 700; }
-  .legend { color: var(--muted); }
+  .pin::before {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: -0.55rem;
+    height: 0.45rem;
+    border-left: 2px solid var(--ink);
+  }
 </style>

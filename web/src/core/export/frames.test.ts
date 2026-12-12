@@ -26,3 +26,10 @@ test('exportFrames reports cancelled when the signal is already aborted', async 
   const r = await exportFrames({ canvas, frameCount: 1, draw: () => {}, signal: AbortSignal.abort() });
   expect(r).toEqual({ ok: false, reason: 'cancelled' });
 });
+
+test('estimateZipBytes scales the first PNG by the frame count; past 2 GB is too large', async () => {
+  const { estimateZipBytes, MAX_ZIP_BYTES } = await import('./frames');
+  expect(estimateZipBytes(1000, 10)).toBe(11000 + 22 + 1000);
+  expect(estimateZipBytes(2_000_000, 1800) > MAX_ZIP_BYTES).toBe(true);
+  expect(estimateZipBytes(300_000, 240) > MAX_ZIP_BYTES).toBe(false);
+});

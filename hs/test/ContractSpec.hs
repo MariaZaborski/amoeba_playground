@@ -58,6 +58,34 @@ spec = do
       editedStillPunch (setFrameTimes []) `shouldFailWith` (BadValue, "frameTimes")
     it "rejects 65 impacts at impacts" $
       editedStillPunch (repeatImpact 65) `shouldFailWith` (BadValue, "impacts")
+    it "rejects holds on a loop at holds" $
+      editedStillPunch (setHolds [(0, 100000)]) `shouldFailWith` (BadValue, "holds")
+    it "rejects 4 holds at holds" $
+      editedStillPunch (asClip . setHolds [(0, 1), (41667, 1), (83333, 1), (125000, 1)]) `shouldFailWith` (BadValue, "holds")
+    it "rejects a hold off the frame times at holds[0].at" $
+      editedStillPunch (asClip . setHolds [(5, 100000)]) `shouldFailWith` (BadValue, "holds[0].at")
+    it "rejects holds out of order at holds[1].at" $
+      editedStillPunch (asClip . setHolds [(83333, 1), (41667, 1)]) `shouldFailWith` (BadValue, "holds[1].at")
+    it "rejects a hold of 0 us at holds[0].durationUs" $
+      editedStillPunch (asClip . setHolds [(0, 0)]) `shouldFailWith` (BadValue, "holds[0].durationUs")
+    it "accepts two holds on a clip" $
+      fmap (fmap (length . reqHolds)) (editedStillPunch (asClip . setHolds [(0, 500000), (83333, 1000000)])) `shouldReturn` Right 2
+    it "rejects a shake strength of 3 at impacts[0].shake.strength" $
+      editedStillPunch (setShake (shakeObject 3 1 "both" 1)) `shouldFailWith` (BadValue, "impacts[0].shake.strength")
+    it "rejects a shake axis \"z\" at impacts[0].shake.axis" $
+      editedStillPunch (setShake (shakeObject 1 1 "z" 1)) `shouldFailWith` (BadValue, "impacts[0].shake.axis")
+    it "rejects a shake rate of 5 at impacts[0].shake.rate" $
+      editedStillPunch (setShake (shakeObject 1 1 "x" 5)) `shouldFailWith` (BadValue, "impacts[0].shake.rate")
+    it "reads a shake, and gives the preset's shake when there is none" $ do
+      withShake <- editedStillPunch (setShake (shakeObject 1.5 0.5 "y" 2))
+      plain <- editedStillPunch id
+      (fmap (map impShake . reqImpacts) withShake, fmap (map impShake . reqImpacts) plain)
+        `shouldBe` (Right [ShakeSettings 1.5 0.5 ShakeY 2], Right [defaultShake])
+    it "accepts a 60 s clip at 60 fps (3600 frames), and rejects 4001 frames" $ do
+      let times :: Int64 -> Int64 -> [Int64]
+          times fps n = map (\i -> (i * 1000000) `div` fps) [0 .. n - 1]
+      fmap (fmap frameCount) (editedStillPunch (setFrameTimes (times 60 3600) . setDuration 60000000)) `shouldReturn` Right 3600
+      editedStillPunch (setFrameTimes (times 100 4001) . setDuration 41000000) `shouldFailWith` (BadValue, "frameTimes")
 
 -- Helpers ------------------------------------------------------------------
 
@@ -112,6 +140,21 @@ setFrameTimes ts = overKey "frameTimes" (const (toJSON ts))
 
 setDuration :: Int64 -> Value -> Value
 setDuration d = overKey "duration" (const (toJSON d))
+
+setHolds :: [(Int64, Int64)] -> Value -> Value
+setHolds hs (Object o) = Object (KM.insert "holds" (toJSON [object ["at" .= at, "durationUs" .= d] | (at, d) <- hs]) o)
+setHolds _ v = v
+
+asClip :: Value -> Value
+asClip = overKey "loops" (const (toJSON False))
+
+shakeObject :: Double -> Double -> Text -> Int -> Value
+shakeObject strength len axis rate = object ["strength" .= strength, "length" .= len, "axis" .= axis, "rate" .= rate]
+
+setShake :: Value -> Value -> Value
+setShake shake = overKey "impacts" $ \v -> case fromJSON v of
+  Success (Object i : rest) -> toJSON (Object (KM.insert "shake" shake i) : rest)
+  _ -> v
 
 repeatImpact :: Int -> Value -> Value
 repeatImpact n = overKey "impacts" $ \v -> case fromJSON v of

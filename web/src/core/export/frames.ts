@@ -3,6 +3,14 @@
 import type { ExportOptions, ExportResult } from './mp4';
 import { zipStore } from './zip';
 
+/** The largest ZIP of frames made in the browser's memory. */
+export const MAX_ZIP_BYTES = 2 * 1024 ** 3;
+
+/** The ZIP's size guessed from its first frame's PNG, a little over to be safe. */
+export function estimateZipBytes(firstPngBytes: number, frameCount: number): number {
+  return Math.round(firstPngBytes * frameCount * 1.1) + 22 + frameCount * 100;
+}
+
 export function frameFileName(index: number, total: number): string {
   const digits = Math.max(4, String(total).length);
   return `frame-${String(index + 1).padStart(digits, '0')}.png`;
@@ -27,7 +35,9 @@ export async function exportFrames(
     for (let i = 0; i < frameCount; i++) {
       if (signal?.aborted) return { ok: false, reason: 'cancelled' };
       await draw(i);
-      entries.push({ name: frameFileName(i, frameCount), data: await canvasToPng(canvas) });
+      const png = await canvasToPng(canvas);
+      if (i === 0 && estimateZipBytes(png.size, frameCount) > MAX_ZIP_BYTES) return { ok: false, reason: 'tooLarge' };
+      entries.push({ name: frameFileName(i, frameCount), data: png });
       onProgress?.(i + 1, frameCount);
     }
     if (signal?.aborted) return { ok: false, reason: 'cancelled' };

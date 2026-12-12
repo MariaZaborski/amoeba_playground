@@ -10,6 +10,7 @@ module Gen
   ) where
 
 import Amoeba.Contract
+import Data.Int (Int64)
 import Data.List (nub, sort)
 import Test.QuickCheck
 
@@ -39,7 +40,8 @@ genPreset = do
     <*> choose (0, 1)
 
 -- | 1 to 120 frames, 8000 to 100000 us apart; the duration is the last time
--- plus one more gap; 0 to 12 impacts placed on frame times.
+-- plus one more gap; 0 to 12 impacts placed on frame times, some with their
+-- own shake; for clips, 0 to 3 holds.
 genRequest :: [Preset] -> Gen Request
 genRequest presets = do
   frameCount <- choose (1, 120)
@@ -53,10 +55,23 @@ genRequest presets = do
     intensity <- choose (0, 1)
     len <- choose (0, 1)
     center <- (,) <$> choose (0, 1) <*> choose (0, 1)
-    pure (Impact at preset intensity len center)
+    shake <- oneof [pure defaultShake, genShake]
+    pure (Impact at preset intensity len center shake)
   loops <- arbitrary
   seed <- arbitrary
-  pure (Request times duration loops seed False impacts)
+  holds <- if loops then pure [] else genHolds times
+  pure (Request times duration loops seed False impacts holds)
+
+genShake :: Gen ShakeSettings
+genShake =
+  ShakeSettings <$> choose (0, 2) <*> choose (0, 1) <*> elements [ShakeBoth, ShakeX, ShakeY] <*> choose (1, 4)
+
+-- | 0 to 3 holds on distinct frame times, in order, 1 to 1000000 us each.
+genHolds :: [Int64] -> Gen [Hold]
+genHolds times = do
+  count <- choose (0, min 3 (length times))
+  ats <- take count . nub <$> shuffle times
+  mapM (\at -> Hold at <$> choose (1, 1000000)) (sort ats)
 
 -- | A property over 1 to 3 generated presets and a request that uses them.
 forAllRequests :: Testable prop => ([Preset] -> Request -> prop) -> Property

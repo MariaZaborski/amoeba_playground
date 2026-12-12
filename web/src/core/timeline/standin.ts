@@ -1,13 +1,15 @@
 // TODO(hs-port): replaced by the Haskell core module; delete after the swap.
 // A TypeScript copy of the timeline described in contract/README.md (Contract v1).
 // The golden files in contract/examples, written by the Haskell side, keep the two in step.
-import type { Curve, ErrorCode, FlashStyle, FrameParams, Impact, LinesParams, Preset, SmearParams, TimelineRequest, TimelineResult } from '../contract';
+import type { Curve, ErrorCode, FlashStyle, FrameParams, Impact, LinesParams, Preset, ShakeSettings, SmearParams, TimelineRequest, TimelineResult } from '../contract';
 import { hash32, signed } from '../hash';
 
-const MAX_FRAMES = 1200;
-const MAX_DURATION_US = 20_000_000;
+const MAX_FRAMES = 4000;
+const MAX_DURATION_US = 61_000_000;
 const MAX_IMPACTS = 64;
 const MAX_SEED = 4294967295;
+const MAX_HOLDS = 3;
+const DEFAULT_SHAKE: ShakeSettings = { strength: 1, length: 1, axis: 'both', rate: 1 };
 const SECOND_US = 1_000_000;
 
 class ContractFailure {
@@ -37,6 +39,8 @@ function hasContractShape(v: unknown): v is TimelineRequest {
   if (typeof loops !== 'boolean' || typeof intense !== 'boolean') return false;
   if (!Array.isArray(frameTimes) || !frameTimes.every(isInt)) return false;
   if (!Array.isArray(impacts)) return false;
+  const holds = v.holds;
+  if (holds !== undefined && !(Array.isArray(holds) && holds.every((h) => isObject(h) && isInt(h.at) && isInt(h.durationUs)))) return false;
   return impacts.every(
     (i) =>
       isObject(i) &&
@@ -46,7 +50,9 @@ function hasContractShape(v: unknown): v is TimelineRequest {
       isNum(i.sliders.intensity) &&
       isNum(i.sliders.length) &&
       Array.isArray(i.center) &&
-      i.center.every(isNum),
+      i.center.every(isNum) &&
+      (i.shake === undefined ||
+        (isObject(i.shake) && isNum(i.shake.strength) && isNum(i.shake.length) && typeof i.shake.axis === 'string' && isInt(i.shake.rate))),
   );
 }
 
@@ -64,7 +70,7 @@ function validate(presets: Preset[], v: unknown): TimelineRequest {
   for (let i = 1; i < t.length; i++) if (t[i] <= t[i - 1]) badValue(`frameTimes[${i}]`, 'frame times must increase');
   const last = t[t.length - 1];
 
-  if (v.duration <= last || v.duration > MAX_DURATION_US) badValue('duration', 'duration must exceed the last frame time and be at most 20 s');
+  if (v.duration <= last || v.duration > MAX_DURATION_US) badValue('duration', 'duration must exceed the last frame time and be at most 61 s');
   if (v.seed < 0 || v.seed > MAX_SEED) badValue('seed', 'seed must fit in 32 bits');
   if (v.impacts.length > MAX_IMPACTS) badValue('impacts', `at most ${MAX_IMPACTS} impacts`);
 
@@ -76,6 +82,22 @@ function validate(presets: Preset[], v: unknown): TimelineRequest {
     if (!inUnit(imp.sliders.intensity)) badValue(`${p}.sliders.intensity`, 'expected 0 to 1');
     if (!inUnit(imp.sliders.length)) badValue(`${p}.sliders.length`, 'expected 0 to 1');
     if (imp.center.length !== 2 || !imp.center.every(inUnit)) badValue(`${p}.center`, 'expected two numbers from 0 to 1');
+    const s = imp.shake;
+    if (s) {
+      if (!(s.strength >= 0 && s.strength <= 2)) badValue(`${p}.shake.strength`, 'expected 0 to 2');
+      if (!inUnit(s.length)) badValue(`${p}.shake.length`, 'expected 0 to 1');
+      if (!['both', 'x', 'y'].includes(s.axis)) badValue(`${p}.shake.axis`, 'expected "both", "x" or "y"');
+      if (!(s.rate >= 1 && s.rate <= 4)) badValue(`${p}.shake.rate`, 'expected 1 to 4');
+    }
+  });
+
+  const holds = v.holds ?? [];
+  if (v.loops && holds.length > 0) badValue('holds', 'holds are for clips, not loops');
+  if (holds.length > MAX_HOLDS) badValue('holds', `at most ${MAX_HOLDS} holds`);
+  const times = new Set(t);
+  holds.forEach((h, k) => {
+    if (!times.has(h.at) || (k > 0 && h.at <= holds[k - 1].at)) badValue(`holds[${k}].at`, 'a hold starts on a frame time, after the hold before it');
+    if (h.durationUs < 1 || h.durationUs > 1_000_000) badValue(`holds[${k}].durationUs`, 'expected 1 to 1000000');
   });
   return v;
 }
@@ -115,7 +137,52 @@ interface Raw {
   zoom: number;
 }
 
-function evaluate(presets: Preset[], req: TimelineRequest): TimelineResult {
+/** Time added by each hold, keyed by its frame time: whole repeats of that frame's own length. */
+function holdsAdded(req: TimelineRequest): Map<number, number> {
+  const t = req.frameTimes;
+  const added = new Map<number, number>();
+  for (const h of req.holds ?? []) {
+    const i = t.indexOf(h.at);
+    const d = (i + 1 < t.length ? t[i + 1] : req.duration) - t[i];
+    if (d > 0) added.set(h.at, Math.max(1, Math.floor((h.durationUs + Math.floor(d / 2)) / d)) * d);
+  }
+  return added;
+}
+
+/** The output frames (holds included) as time and source index, and the output duration (contract README). */
+export function outputFrames(req: TimelineRequest): { times: number[]; sources: number[]; duration: number } {
+  const t = req.frameTimes;
+  const added = holdsAdded(req);
+  const times: number[] = [];
+  const sources: number[] = [];
+  let shift = 0;
+  t.forEach((time, i) => {
+    const d = (i + 1 < t.length ? t[i + 1] : req.duration) - time;
+    const extra = added.get(time) ?? 0;
+    const repeats = d > 0 ? Math.floor(extra / d) : 0;
+    for (let j = 0; j <= repeats; j++) {
+      times.push(time + shift + j * d);
+      sources.push(i);
+    }
+    shift += extra;
+  });
+  let total = 0;
+  for (const v of added.values()) total += v;
+  return { times, sources, duration: req.duration + total };
+}
+
+function evaluate(presets: Preset[], source: TimelineRequest): TimelineResult {
+  // Evaluation runs on the output frames: holds lengthen the timeline and move later impacts.
+  const out = outputFrames(source);
+  const added = holdsAdded(source);
+  const shiftBefore = (at: number) => [...added].reduce((sum, [h, v]) => (h < at ? sum + v : sum), 0);
+  const req: TimelineRequest = {
+    ...source,
+    frameTimes: out.times,
+    duration: out.duration,
+    impacts: source.impacts.map((imp) => ({ ...imp, at: imp.at + shiftBefore(imp.at) })),
+    holds: [],
+  };
   const t = req.frameTimes;
   const n = t.length;
   const D = req.duration;
@@ -139,8 +206,14 @@ function evaluate(presets: Preset[], req: TimelineRequest): TimelineResult {
       }
       const smear = (p.smear?.max ?? 0) * evalCurve(p.smear?.amount ?? NO_SMEAR_CURVE, u) * I;
       if (f.smear === null || smear > f.smear.amount) f.smear = { center: [imp.center[0], imp.center[1]], amount: smear };
-      const s = p.shake.amplitude * evalCurve(p.shake.amount, u) * I;
-      f.shake = [f.shake[0] + s * signed(hash32(req.seed, k, i, 1)), f.shake[1] + s * signed(hash32(req.seed, k, i, 2))];
+      const sh = imp.shake ?? DEFAULT_SHAKE;
+      if (sh.length > 0 && u / sh.length < 1) {
+        const s = p.shake.amplitude * sh.strength * evalCurve(p.shake.amount, u / sh.length) * I;
+        const at = Math.floor(i / sh.rate);
+        const dx = sh.axis === 'y' ? 0 : s * signed(hash32(req.seed, k, at, 1));
+        const dy = sh.axis === 'x' ? 0 : s * signed(hash32(req.seed, k, at, 2));
+        f.shake = [f.shake[0] + dx, f.shake[1] + dy];
+      }
       f.zoom *= 1 + p.zoom.max * evalCurve(p.zoom.amount, u) * I;
     }
 
@@ -159,13 +232,15 @@ function evaluate(presets: Preset[], req: TimelineRequest): TimelineResult {
   });
 
   const limited = req.intense ? [] : limitFlashes(t, D, raw);
-  const frames: FrameParams[] = raw.map((f) => ({
+  const frames: FrameParams[] = raw.map((f, i) => ({
     flash: f.flash,
     impact: f.flash === 'none' ? -1 : f.owner,
     lines: f.lines === null || f.lines.amount === 0 ? { ...NO_LINES, center: [0.5, 0.5] } : f.lines,
     smear: f.smear === null || f.smear.amount === 0 ? { center: [0.5, 0.5], amount: 0 } : f.smear,
     shake: f.shake,
     zoom: f.zoom,
+    source: out.sources[i],
+    timeUs: t[i],
   }));
   return { ok: true, version: 1, frames, limited: limited.map((impact) => ({ impact, reason: 'flashLimit' as const })) };
 }

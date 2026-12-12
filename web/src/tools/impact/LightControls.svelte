@@ -81,6 +81,6 @@
     <label class="inline"><input type="color" bind:value={look.light} oninput={onchange} /> {t('impact.toneLight')}</label>
   </div>
   {#if onapplyall}
-    <button type="button" class="link" onclick={onapplyall}>{t('impact.lookToAll')}</button>
+    <button type="button" class="small" onclick={onapplyall}>{t('impact.lookToAll')}</button>
   {/if}
 </fieldset>

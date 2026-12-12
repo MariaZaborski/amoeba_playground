@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { acceptClip, closingDurationUs, keptFrameTimes } from './clip';
+import { acceptClip, clipTooLarge, closingDurationUs, keptFrameTimes, MAX_CLIP_US } from './clip';
 
 test('acceptClip takes MP4, MOV, WebM and GIF only', () => {
   expect(['video/mp4', 'video/quicktime', 'video/webm', 'image/gif'].every(acceptClip)).toBe(true);
@@ -7,10 +7,16 @@ test('acceptClip takes MP4, MOV, WebM and GIF only', () => {
   expect(acceptClip('video/x-matroska')).toBe(false);
 });
 
-test('keptFrameTimes sorts, shifts to 0 and keeps 10 seconds from the start', () => {
-  const starts = [0.08, 0, 0.04, 10.0, 10.04];
+test('keptFrameTimes sorts, shifts to 0 and keeps 60 seconds from the start', () => {
+  expect(MAX_CLIP_US).toBe(60_000_000);
+  const starts = [0.08, 0, 0.04, 60.0, 60.04];
   expect(keptFrameTimes(starts, 0)).toEqual({ times: [0, 40000, 80000], first: 0 });
-  expect(keptFrameTimes(starts, 40000)).toEqual({ times: [0, 40000, 9960000], first: 0.04 });
+  expect(keptFrameTimes(starts, 40000)).toEqual({ times: [0, 40000, 59960000], first: 0.04 });
+});
+
+test('clips up to 500 MB open; larger files are refused', () => {
+  expect(clipTooLarge(500 * 1024 * 1024)).toBe(false);
+  expect(clipTooLarge(500 * 1024 * 1024 + 1)).toBe(true);
 });
 
 test('keptFrameTimes drops repeated times so they strictly increase', () => {

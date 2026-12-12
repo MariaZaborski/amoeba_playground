@@ -1,11 +1,15 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
-  import { acceptClip, clipLengthUs, ClipError, MAX_CLIP_US, openClip, type Clip } from '../../core/clip';
+  import { onMount, untrack } from 'svelte';
+  import { acceptClip, clipLengthUs, ClipError, clipTooLarge, MAX_CLIP_US, openClip, type Clip } from '../../core/clip';
+  import { createLru } from '../../core/lru';
   import type { FrameParams, TimelineClient } from '../../core/contract';
   import { t } from '../../core/i18n';
   import { LOOP_DURATION_US, LOOP_FPS, frameIndexAt, loopFrameTimes } from '../../core/loop';
-  import { exportFrames, framesZipName } from '../../core/export/frames';
-  import { exportMp4, type AudioCopy, type ExportResult } from '../../core/export/mp4';
+  import { exportFrames, estimateZipBytes, framesZipName } from '../../core/export/frames';
+  import { encodableCodecs, exportMp4, type AudioCopy, type ExportResult, type VideoCodecChoice } from '../../core/export/mp4';
+  import { exportAnimated, measureAnimated } from '../../core/export/animated';
+  import { animatedBytes, defaultSettings, mp4Bytes, type ExportSettings } from '../../core/export/estimate';
+  import ExportDialog from './ExportDialog.svelte';
   import { PRESETS } from '../../core/presets';
   import { acceptStill, decodeStill, fileFromEvent } from '../../core/still';
   import { createTimelineClient, timelineBackend } from '../../core/timeline';
@@ -13,10 +17,11 @@
   import MaskControls from './MaskControls.svelte';
   import Timeline from './Timeline.svelte';
   import { DEFAULT_LOOK } from './look';
+  import { changedRect, createHistory, readRect, undoKey, writeRect, type Rect } from './history';
   import { computeMask, maskSize } from './mask';
   import { createImageOpener } from './open-image';
   import { createPaint, type Brush, type Paint } from './paint';
-  import { centerFromPointer, impactFor, newImpact, newProject, requestFor, type Project, type Timing } from './project';
+  import { audioGapsFor, centerFromPointer, impactFor, MAX_HOLDS, newImpact, newProject, outputDurationUs, outputIndexAt, requestFor, type Project, type Timing } from './project';
   import { createRenderer, type DrawOptions, type Renderer } from './renderer';
 
   type Source = { kind: 'still'; image: ImageBitmap } | { kind: 'clip'; clip: Clip };
@@ -54,7 +59,7 @@
   let exportAbort: AbortController | null = null;
   let paint: Paint | null = null;
   let stillMask: Uint8Array | null = null;
-  const clipMasks = new Map<number, Uint8Array>();
+  const clipMasks = createLru<number, Uint8Array>(240); // masks of the clip frames seen most recently
   let clipImage: CanvasImageSource | null = null; // the clip frame on screen
   let dirty = true;
   let dragging = false;
@@ -65,7 +70,21 @@
   let playStart = 0;
   const openImage = createImageOpener(decodeStill, () => !progress);
 
+  // Undo history: the project as JSON (with the impact selected at the time), and brush strokes.
+  type Saved = { project: string; selected: number };
+  const history = createHistory<Saved>();
+  let committed = ''; // set when a file opens
+  let strokeBefore: Uint8Array | null = null;
+  let canUndo = $state(false);
+  let canRedo = $state(false);
+
   const current = $derived(project.impacts[selected] ?? null);
+  // The output timeline: holds make it longer than the source. Until the timeline answers, the source's own.
+  const outTimes = $derived(frames ? frames.map((f) => f.timeUs) : timing.frameTimes);
+  const outDuration = $derived(outputDurationUs(frames, timing));
+  /** The source frame shown at output frame i. */
+  const sourceOf = (i: number) => frames?.[i]?.source ?? i;
+  let shownSource = -1; // the source frame clipImage holds
 
   onMount(() => {
     try {
@@ -82,7 +101,7 @@
     let raf = requestAnimationFrame(function tick(now) {
       if (frames && renderer && source && !progress) {
         if (source.kind === 'still' && playing) {
-          const i = frameIndexAt(timing.frameTimes, ((now - playStart) * 1000) % timing.durationUs);
+          const i = frameIndexAt(outTimes, ((now - playStart) * 1000) % outDuration);
           if (i !== index) {
             index = i;
             dirty = true;
@@ -128,6 +147,8 @@
     if (result.ok) {
       frames = result.frames;
       limited = result.limited.map((l) => l.impact);
+      if (index >= frames.length) index = frames.length - 1;
+      if (source?.kind === 'clip' && !playing && sourceOf(index) !== shownSource) seek(index);
       dirty = true;
     } else {
       frames = null;
@@ -158,10 +179,11 @@
       stillMask ??= readMask(image).mask;
       return { mask: stillMask, ...m };
     }
-    let mask = clipMasks.get(i);
+    const key = sourceOf(i); // masks belong to source frames; a held frame reuses its mask
+    let mask = clipMasks.get(key);
     if (!mask) {
       mask = readMask(image).mask;
-      clipMasks.set(i, mask);
+      clipMasks.set(key, mask);
     }
     return { mask, ...m };
   }
@@ -176,7 +198,7 @@
 
   function optionsFor(i: number, overlay: boolean): DrawOptions {
     const f = frames![i];
-    const imp = impactFor(project, f, timing.frameTimes[i]);
+    const imp = impactFor(project, f, timing.frameTimes[f.source] ?? 0);
     return { look: imp?.look ?? DEFAULT_LOOK, lightCenter: imp?.center ?? f.smear.center, showMask: overlay };
   }
 
@@ -207,6 +229,8 @@
 
   function startOver(next: Source, width: number, height: number, nextTiming: Timing, nextProject: Project) {
     size = { width, height };
+    exportSettings = defaultSettings(width, height);
+    soundBytes = undefined;
     const m = maskSize(width, height);
     paint = createPaint(m.width, m.height);
     renderer!.setPaint(paint);
@@ -215,6 +239,9 @@
     timing = nextTiming;
     project = nextProject;
     selected = 0;
+    history.clear();
+    committed = JSON.stringify(nextProject);
+    syncHistory();
     index = 0;
     frames = null;
     hasSource = true;
@@ -252,6 +279,10 @@
   }
 
   async function openClipFile(file: File) {
+    if (clipTooLarge(file.size)) {
+      message = t('impact.clipTooLarge');
+      return;
+    }
     opening = true;
     message = null;
     try {
@@ -311,20 +342,37 @@
   async function playClip(token: number) {
     if (source?.kind !== 'clip') return;
     const clip = source.clip;
-    while (token === playToken) {
-      const from = index >= timing.frameTimes.length - 1 ? 0 : index;
-      const start = performance.now() - timing.frameTimes[from] / 1000;
-      for await (const { index: i, image } of clip.frames(from)) {
-        if (token !== playToken) return;
-        const wait = start + timing.frameTimes[i] / 1000 - performance.now();
-        if (wait > 0) await sleep(wait);
-        if (token !== playToken) return;
-        clipImage = image;
-        index = i;
-        dirty = true;
+    while (token === playToken && frames) {
+      // Output frames in order; a held frame shows the same source picture again.
+      const out = frames;
+      const times = outTimes;
+      const from = index >= out.length - 1 ? 0 : index;
+      const start = performance.now() - times[from] / 1000;
+      const pictures = clip.frames(out[from].source)[Symbol.asyncIterator]();
+      let at = -1;
+      let image: CanvasImageSource | null = null;
+      try {
+        for (let i = from; i < out.length; i++) {
+          while (at < out[i].source) {
+            const next = await pictures.next();
+            if (next.done) break;
+            at = next.value.index;
+            image = next.value.image;
+          }
+          if (token !== playToken || out !== frames) return;
+          const wait = start + times[i] / 1000 - performance.now();
+          if (wait > 0) await sleep(wait);
+          if (token !== playToken || out !== frames) return;
+          clipImage = image;
+          shownSource = at;
+          index = i;
+          dirty = true;
+        }
+      } finally {
+        void pictures.return?.(undefined);
       }
       if (token !== playToken) return;
-      index = timing.frameTimes.length - 1;
+      index = out.length - 1;
     }
   }
 
@@ -333,7 +381,7 @@
     playToken++;
     if (!on) return;
     if (source?.kind === 'clip') playClip(playToken);
-    else playStart = performance.now() - timing.frameTimes[index] / 1000;
+    else playStart = performance.now() - outTimes[index] / 1000;
   }
 
   async function seek(i: number) {
@@ -342,24 +390,56 @@
     dirty = true;
     if (source?.kind !== 'clip') return;
     const token = ++seekToken;
-    const image = await source.clip.frame(i);
+    const wanted = sourceOf(i);
+    const image = await source.clip.frame(wanted);
     if (token !== seekToken || !image) return;
     clipImage = image;
+    shownSource = wanted;
     dirty = true;
   }
 
   // ---------- impacts ----------
 
   function addImpact(center?: [number, number]) {
-    const at = timing.frameTimes[index];
+    const at = timing.frameTimes[sourceOf(index)];
     const base = current;
+    const before = selected;
     project.impacts.push(newImpact(at, center ?? base?.center ?? [0.5, 0.5], base ? $state.snapshot(base.look) : DEFAULT_LOOK));
     selected = project.impacts.length - 1;
+    commit(before);
   }
 
   function removeImpact() {
+    const before = selected;
     project.impacts.splice(selected, 1);
     selected = Math.max(0, Math.min(selected, project.impacts.length - 1));
+    commit(before);
+  }
+
+  // ---------- holds ----------
+
+  const holdAt = $derived(timing.frameTimes[sourceOf(index)] ?? 0);
+  const sortedHolds = $derived([...project.holds].sort((a, b) => a.at - b.at));
+  const canHold = $derived(isClip && project.holds.length < MAX_HOLDS && !project.holds.some((h) => h.at === holdAt));
+
+  function addHold() {
+    if (!canHold) return;
+    project.holds.push({ at: holdAt, durationUs: 500_000 });
+    commit();
+  }
+
+  function removeHold(at: number) {
+    project.holds = project.holds.filter((h) => h.at !== at);
+    commit();
+  }
+
+  function setHoldLength(at: number, seconds: number) {
+    const hold = project.holds.find((h) => h.at === at);
+    if (hold) hold.durationUs = Math.round(seconds * 1e6);
+  }
+
+  function goToHold(at: number) {
+    if (frames) seek(outputIndexAt(frames, timing, at));
   }
 
   function selectImpact(k: number) {
@@ -368,13 +448,78 @@
   }
 
   function goToImpact() {
-    if (current) seek(frameIndexAt(timing.frameTimes, current.at));
+    if (current) seek(frames ? outputIndexAt(frames, timing, current.at) : frameIndexAt(timing.frameTimes, current.at));
   }
 
   function lookToAll() {
     if (!current) return;
     const look = $state.snapshot(current.look);
     for (const imp of project.impacts) imp.look = { ...look };
+    commit();
+  }
+
+  // ---------- undo and redo ----------
+
+  function syncHistory() {
+    canUndo = history.canUndo;
+    canRedo = history.canRedo;
+  }
+
+  /** Records the project as one step if it changed since the last step. Called when a gesture ends. */
+  function commit(selectedBefore = selected) {
+    const now = JSON.stringify(project);
+    if (now === committed) return;
+    history.push({ kind: 'project', before: { project: committed, selected: selectedBefore }, after: { project: now, selected } });
+    committed = now;
+    syncHistory();
+  }
+
+  function recordPaint(before: Uint8Array) {
+    if (!paint) return;
+    const rect = changedRect(before, paint.rgba, paint.width, paint.height);
+    if (!rect) return;
+    history.push({ kind: 'paint', rect, before: readRect(before, paint.width, rect), after: readRect(paint.rgba, paint.width, rect) });
+    syncHistory();
+  }
+
+  function restoreProject(saved: Saved) {
+    const mask = JSON.stringify(project.mask);
+    project = JSON.parse(saved.project);
+    committed = saved.project;
+    selected = Math.max(0, Math.min(saved.selected, project.impacts.length - 1));
+    if (JSON.stringify(project.mask) !== mask) onMaskChange();
+    dirty = true;
+  }
+
+  function restorePaint(rect: Rect, data: Uint8Array) {
+    if (!paint) return;
+    writeRect(paint.rgba, paint.width, rect, data);
+    renderer?.setPaint(paint);
+    dirty = true;
+  }
+
+  function undo() {
+    if (dragging || progress) return;
+    const step = history.undo();
+    if (step?.kind === 'project') restoreProject(step.before);
+    else if (step) restorePaint(step.rect, step.before);
+    syncHistory();
+  }
+
+  function redo() {
+    if (dragging || progress) return;
+    const step = history.redo();
+    if (step?.kind === 'project') restoreProject(step.after);
+    else if (step) restorePaint(step.rect, step.after);
+    syncHistory();
+  }
+
+  function onKey(e: KeyboardEvent) {
+    const action = undoKey(e);
+    if (!action || !hasSource) return;
+    e.preventDefault();
+    if (action === 'undo') undo();
+    else redo();
   }
 
   // ---------- pointer: impact point or brush ----------
@@ -397,8 +542,21 @@
     dirty = true;
   }
 
+  function endPointer() {
+    if (!dragging) return;
+    dragging = false;
+    lastPaint = null;
+    if (strokeBefore) recordPaint(strokeBefore);
+    strokeBefore = null;
+    commit();
+  }
+
   function clearPaint() {
-    paint?.clear();
+    if (paint) {
+      const before = paint.rgba.slice();
+      paint.clear();
+      recordPaint(before);
+    }
     if (paint) renderer?.setPaint(paint);
     dirty = true;
   }
@@ -412,53 +570,132 @@
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
   }
 
-  type ExportRun = (canvas: OffscreenCanvas, draw: (i: number) => Promise<void>, audio: AudioCopy | null, signal: AbortSignal) => Promise<ExportResult>;
+  /** An offscreen copy of the preview for exports and estimates: draws frames in order, or any frame on request. */
+  interface ExportSurface {
+    surface: OffscreenCanvas;
+    draw: (i: number) => Promise<void>;
+    drawAny: (i: number) => Promise<void>;
+    audio: () => Promise<AudioCopy | null>;
+    close: () => void;
+  }
 
-  /** Exports render on their own hidden canvas, so the preview never plays frames at encoding speed. */
-  async function runExport(run: ExportRun, fileName: string) {
+  async function openSurface(): Promise<ExportSurface> {
+    const out = frames!;
+    const surface = new OffscreenCanvas(size.width, size.height);
+    const r = createRenderer(surface);
+    r.setPaint(paint!);
+    if (source!.kind === 'still') {
+      const image = source!.image;
+      r.setImage(image);
+      const draw = async (i: number) => drawWith(r, i, image, false);
+      return { surface, draw, drawAny: draw, audio: async () => null, close: () => r.dispose() };
+    }
+    const clip = source!.clip;
+    const first = await clip.frame(0);
+    r.setImage(first as unknown as TexImageSource & { width: number; height: number });
+    let it: AsyncIterator<{ index: number; image: CanvasImageSource }> | null = null;
+    let at = -1;
+    let image: CanvasImageSource | null = first;
+    return {
+      surface,
+      draw: async (i) => {
+        it ??= clip.frames(0)[Symbol.asyncIterator]();
+        while (at < out[i].source) {
+          const next = await it.next();
+          if (next.done) break;
+          at = next.value.index;
+          image = next.value.image;
+        }
+        drawWith(r, i, image!, false);
+      },
+      drawAny: async (i) => {
+        const picture = await clip.frame(out[i].source);
+        if (picture) drawWith(r, i, picture, false);
+      },
+      audio: () => clip.audio(),
+      close: () => {
+        void it?.return?.(undefined);
+        r.dispose();
+      },
+    };
+  }
+
+  // ---------- export ----------
+
+  let exportOpen = $state(false);
+  let exportSettings = $state<ExportSettings>(defaultSettings(1, 1));
+  let codecs = $state<VideoCodecChoice[]>([]);
+  /** The clip's sound in bytes, or null without sound; undefined until looked up. */
+  let soundBytes = $state<number | null | undefined>(undefined);
+  let estimate = $state<{ busy: boolean; bytes: number | null }>({ busy: false, bytes: null });
+  let estimateToken = 0;
+
+  async function openExport() {
+    if (!frames || progress) return;
+    exportOpen = true;
+    codecs = await encodableCodecs(size.width, size.height);
+    if (soundBytes === undefined) soundBytes = await measureSound();
+  }
+
+  async function measureSound(): Promise<number | null> {
+    if (source?.kind !== 'clip') return null;
+    const audio = await source.clip.audio();
+    if (!audio) return null;
+    let bytes = 0;
+    for await (const packet of audio.packets()) bytes += packet.data.byteLength;
+    return bytes;
+  }
+
+  // The estimate follows the settings, a moment after they stop changing.
+  $effect(() => {
+    if (!exportOpen || !frames) return;
+    const settings = $state.snapshot(exportSettings);
+    void soundBytes;
+    const token = ++estimateToken;
+    estimate = { busy: true, bytes: untrack(() => estimate.bytes) };
+    const timer = setTimeout(async () => {
+      const bytes = await estimateBytes(settings).catch(() => null);
+      if (token === estimateToken) estimate = { busy: false, bytes };
+    }, 250);
+    return () => clearTimeout(timer);
+  });
+
+  async function estimateBytes(settings: ExportSettings): Promise<number | null> {
+    const count = frames!.length;
+    if (settings.format === 'mp4') {
+      const sound = settings.mp4.sound && soundBytes ? soundBytes : 0;
+      return mp4Bytes({ codec: settings.mp4.codec, quality: settings.mp4.quality, width: size.width, height: size.height, durationUs: outDuration, soundBytes: sound });
+    }
+    const s = await openSurface();
+    try {
+      if (settings.format === 'zip') {
+        await s.drawAny(0);
+        return estimateZipBytes((await s.surface.convertToBlob({ type: 'image/png' })).size, count);
+      }
+      const o = settings.format === 'gif' ? { ...settings.gif, colors: settings.gif.colors } : { ...settings.apng, colors: settings.apng.lossless ? 0 : settings.apng.colors };
+      const samples = await measureAnimated({ canvas: s.surface, frameCount: count, drawAny: s.drawAny, format: settings.format, ...o });
+      return samples ? animatedBytes(samples, count) + 1000 : null;
+    } finally {
+      s.close();
+    }
+  }
+
+  async function runExport(run: (s: ExportSurface, signal: AbortSignal) => Promise<ExportResult>, fileName: string) {
     if (!frames || !renderer || !source || progress) return;
     setPlaying(false);
+    exportOpen = false;
     exportAbort = new AbortController();
     progress = { done: 0, total: frames.length };
     message = null;
     let result: ExportResult;
-    const surface = new OffscreenCanvas(size.width, size.height);
-    let exportRenderer: Renderer | null = null;
-    let closeFrames: (() => void) | null = null;
+    let s: ExportSurface | null = null;
     try {
-      const r = (exportRenderer = createRenderer(surface));
-      r.setPaint(paint!);
-      let draw: (i: number) => Promise<void>;
-      let audio: AudioCopy | null = null;
-      if (source.kind === 'still') {
-        const image = source.image;
-        r.setImage(image);
-        draw = async (i) => drawWith(r, i, image, false);
-      } else {
-        const clip = source.clip;
-        const first = await clip.frame(0);
-        r.setImage(first as unknown as TexImageSource & { width: number; height: number });
-        const it = clip.frames(0)[Symbol.asyncIterator]();
-        closeFrames = () => void it.return?.(undefined);
-        let at = -1;
-        let image: CanvasImageSource | null = first;
-        draw = async (i) => {
-          while (at < i) {
-            const next = await it.next();
-            if (next.done) break;
-            at = next.value.index;
-            image = next.value.image;
-          }
-          drawWith(r, i, image!, false);
-        };
-        audio = await clip.audio();
-      }
-      result = await run(surface, draw, audio, exportAbort.signal);
+      s = await openSurface();
+      result = await run(s, exportAbort.signal);
     } catch (e) {
       result = { ok: false, reason: 'failed', detail: String(e) };
     } finally {
-      closeFrames?.();
-      exportRenderer?.dispose();
+      s?.close();
     }
     progress = null;
     exportAbort = null;
@@ -468,24 +705,34 @@
       if (result.audioDropped) message = t('impact.audioDropped');
     } else if (result.reason === 'unsupported') message = t('impact.exportUnsupported');
     else if (result.reason === 'failed') message = t('impact.exportFailed');
+    else if (result.reason === 'tooLarge') message = t('impact.tooLarge');
   }
 
   const onProgress = (done: number, total: number) => (progress = { done, total });
 
-  function exportVideo() {
-    const { frameTimes, durationUs } = timing;
-    runExport(
-      (surface, draw, audio, signal) =>
-        exportMp4({ canvas: surface, frameCount: frames!.length, frameTimes, durationUs, draw, audio, onProgress, signal }),
-      'impact-frames.mp4',
-    );
-  }
-
-  function exportPngFrames() {
-    runExport(
-      (surface, draw, _audio, signal) => exportFrames({ canvas: surface, frameCount: frames!.length, draw, onProgress, signal }),
-      framesZipName(isClip ? undefined : LOOP_FPS),
-    );
+  function startExport() {
+    const settings = $state.snapshot(exportSettings);
+    const frameCount = frames!.length;
+    const frameTimes = outTimes;
+    const durationUs = outDuration;
+    if (settings.format === 'mp4') {
+      const audioGaps = isClip && frames ? audioGapsFor(frames, timing) : [];
+      const { codec, quality, sound } = settings.mp4;
+      runExport(
+        async (s, signal) =>
+          exportMp4({ canvas: s.surface, frameCount, frameTimes, durationUs, draw: s.draw, audio: sound ? await s.audio() : null, audioGaps, codec, quality, onProgress, signal }),
+        'impact-frames.mp4',
+      );
+    } else if (settings.format === 'zip') {
+      runExport((s, signal) => exportFrames({ canvas: s.surface, frameCount, draw: s.draw, onProgress, signal }), framesZipName(isClip ? undefined : LOOP_FPS));
+    } else {
+      const format = settings.format;
+      const o = format === 'gif' ? settings.gif : { ...settings.apng, colors: settings.apng.lossless ? 0 : settings.apng.colors };
+      runExport(
+        (s, signal) => exportAnimated({ canvas: s.surface, frameCount, frameTimes, durationUs, draw: s.draw, drawAny: s.drawAny, format, ...o, onProgress, signal }),
+        format === 'gif' ? 'impact-frames.gif' : 'impact-frames.png',
+      );
+    }
   }
 
   // ---------- overlay geometry, in canvas pixels ----------
@@ -501,12 +748,20 @@
   });
 </script>
 
-<svelte:window ondragover={(e) => e.preventDefault()} ondrop={onDrop} onpaste={onPaste} />
+<svelte:window ondragover={(e) => e.preventDefault()} ondrop={onDrop} onpaste={onPaste} onkeydown={onKey} />
 
-<main>
-  <h1>{t('impact.title')}</h1>
+<main class="impact" class:editing={hasSource}>
+  <header class="topbar">
+    <h1>{t('impact.title')}</h1>
+    {#if hasSource}
+      <div class="tools">
+        <button type="button" onclick={undo} disabled={!canUndo || !!progress} title={t('impact.undoKeys')}>{t('impact.undo')}</button>
+        <button type="button" onclick={redo} disabled={!canRedo || !!progress} title={t('impact.redoKeys')}>{t('impact.redo')}</button>
+        <button type="button" onclick={() => fileInput.click()} disabled={!!progress}>{t('impact.chooseAnother')}</button>
+      </div>
+    {/if}
+  </header>
 
-  <div class="layout">
     <div class="stage">
       <div class="panel" class:empty={!hasSource}>
         <div class="frame" hidden={!hasSource}>
@@ -522,6 +777,7 @@
               } catch {
                 // Capture only keeps the drag going outside the canvas; nothing depends on it.
               }
+              if (tool !== 'point' && paint) strokeBefore = paint.rgba.slice();
               usePointer(e, true);
             }}
             onpointermove={(e) => {
@@ -529,14 +785,8 @@
               if (dragging) usePointer(e, false);
             }}
             onpointerleave={() => (hover = null)}
-            onpointerup={() => {
-              dragging = false;
-              lastPaint = null;
-            }}
-            onpointercancel={() => {
-              dragging = false;
-              lastPaint = null;
-            }}
+            onpointerup={endPointer}
+            onpointercancel={endPointer}
           ></canvas>
           <svg class="overlay" viewBox="0 0 {size.width} {size.height}" aria-hidden="true">
             {#if conePoints}
@@ -561,7 +811,7 @@
           <div class="drop">
             <p class="drop-title">{t('impact.trimTitle')}</p>
             <label>
-              <span>{t('impact.trimStart').replace('{s}', (trim.startUs / 1e6).toFixed(1))}</span>
+              <span>{t('impact.trimStart').replace('{s}', (trim.startUs / 1e6).toFixed(1)).replace('{end}', ((trim.startUs + MAX_CLIP_US) / 1e6).toFixed(1))}</span>
               <input type="range" min="0" max={trim.lengthUs - MAX_CLIP_US} step="100000" bind:value={trim.startUs} />
             </label>
             <button type="button" class="primary" disabled={opening} onclick={() => trim && useClip(trim.file, trim.startUs)}>{t('impact.trimUse')}</button>
@@ -575,30 +825,31 @@
         {/if}
       </div>
 
-      {#if hasSource}
+    </div>
+
+    {#if hasSource}
+      <div class="time">
         <Timeline
           {frames}
-          frameTimes={timing.frameTimes}
+          frameTimes={outTimes}
+          durationUs={outDuration}
           {index}
-          impacts={project.impacts}
+          pins={project.impacts.map((imp) => (frames ? outputIndexAt(frames, timing, imp.at) : frameIndexAt(outTimes, imp.at)))}
           {selected}
+          {playing}
           disabled={!!progress}
+          onplay={() => setPlaying(!playing)}
           onseek={seek}
           onselect={selectImpact}
         />
-      {/if}
-    </div>
+      </div>
+    {/if}
 
-    <aside class="controls">
+    <aside class="controls" onchange={() => commit()}>
       {#if message}<p class="message" role="alert">{message}</p>{/if}
       {#if opening}<p class="hint" aria-live="polite">{t('impact.opening')}</p>{/if}
 
       {#if hasSource}
-        <div class="row">
-          <button type="button" onclick={() => setPlaying(!playing)} disabled={!!progress}>{playing ? t('impact.pause') : t('impact.play')}</button>
-          <button type="button" class="link" onclick={() => fileInput.click()} disabled={!!progress}>{t('impact.chooseAnother')}</button>
-        </div>
-
         <fieldset class="group" disabled={!!progress}>
           <legend>{t('impact.section.impact')}</legend>
           {#if project.impacts.length > 1}
@@ -625,10 +876,37 @@
               <span>{t('impact.length')}</span>
               <input type="range" min="0" max="1" step="0.01" bind:value={current.length} />
             </label>
+            <div class="sub">
+              <h3>{t('impact.shake')}</h3>
+              <label>
+                <span>{t('impact.shakeStrength')}</span>
+                <input type="range" min="0" max="2" step="0.05" bind:value={current.shake.strength} />
+              </label>
+              <label>
+                <span>{t('impact.shakeLength')}</span>
+                <input type="range" min="0" max="1" step="0.01" bind:value={current.shake.length} />
+              </label>
+              <label>
+                <span>{t('impact.shakeAxis')}</span>
+                <select bind:value={current.shake.axis}>
+                  <option value="both">{t('impact.shakeAxis.both')}</option>
+                  <option value="x">{t('impact.shakeAxis.x')}</option>
+                  <option value="y">{t('impact.shakeAxis.y')}</option>
+                </select>
+              </label>
+              <label>
+                <span>{t('impact.shakeRate')}</span>
+                <select bind:value={current.shake.rate}>
+                  {#each [1, 2, 3, 4] as n (n)}
+                    <option value={n}>{t(n === 1 ? 'impact.shakeRateOne' : 'impact.shakeRateN').replace('{n}', String(n))}</option>
+                  {/each}
+                </select>
+              </label>
+            </div>
             <p class="hint">{t('impact.dragCenter')}</p>
             <div class="row">
-              <button type="button" class="link" onclick={goToImpact}>{t('impact.goToImpact')}</button>
-              <button type="button" class="link" onclick={removeImpact}>{t('impact.removeImpact')}</button>
+              <button type="button" class="small" onclick={goToImpact}>{t('impact.goToImpact')}</button>
+              <button type="button" class="small" onclick={removeImpact}>{t('impact.removeImpact')}</button>
             </div>
           {:else}
             <p class="hint">{t('impact.noImpacts')}</p>
@@ -643,6 +921,33 @@
           </label>
           {#if project.intense}<p class="warning">{t('impact.intenseWarning')}</p>{/if}
         </fieldset>
+
+        {#if isClip}
+          <fieldset class="group" disabled={!!progress}>
+            <legend>{t('impact.section.holds')}</legend>
+            <p class="hint">{t('impact.holdsHint').replace('{max}', String(MAX_HOLDS))}</p>
+            {#each sortedHolds as hold (hold.at)}
+              <div class="hold">
+                <label>
+                  <span>{t('impact.holdFrame').replace('{n}', String(frameIndexAt(timing.frameTimes, hold.at) + 1)).replace('{s}', (hold.durationUs / 1e6).toFixed(2))}</span>
+                  <input
+                    type="range"
+                    min="0.1"
+                    max="1"
+                    step="0.05"
+                    value={hold.durationUs / 1e6}
+                    oninput={(e) => setHoldLength(hold.at, Number((e.currentTarget as HTMLInputElement).value))}
+                  />
+                </label>
+                <div class="row">
+                  <button type="button" class="small" onclick={() => goToHold(hold.at)}>{t('impact.goToHold')}</button>
+                  <button type="button" class="small" onclick={() => removeHold(hold.at)}>{t('impact.removeHold')}</button>
+                </div>
+              </div>
+            {/each}
+            <button type="button" onclick={addHold} disabled={!canHold}>{t('impact.holdThis')}</button>
+          </fieldset>
+        {/if}
 
         {#if current}
           <LightControls
@@ -670,21 +975,19 @@
             <p class="progress" aria-live="polite">
               {t('impact.exporting').replace('{done}', String(progress.done)).replace('{total}', String(progress.total))}
             </p>
+            <div class="bar" aria-hidden="true"><span style:width={`${(progress.done / Math.max(1, progress.total)) * 100}%`}></span></div>
             <button type="button" onclick={() => exportAbort?.abort()}>{t('impact.cancel')}</button>
           {:else}
-            <button type="button" class="primary" onclick={exportVideo} disabled={!frames}>{t('impact.exportMp4')}</button>
-            <button type="button" onclick={exportPngFrames} disabled={!frames}>{t('impact.exportFrames')}</button>
+            <button type="button" class="primary" onclick={openExport} disabled={!frames}>{t('impact.export')}</button>
           {/if}
         </fieldset>
       {/if}
 
       <p class="privacy">{t('impact.privacy')}</p>
+      {#if backend}
+        <p class="backend">{t(backend === 'wasm' ? 'impact.backendWasm' : 'impact.backendStandin')}</p>
+      {/if}
     </aside>
-  </div>
-
-  {#if backend}
-    <p class="backend">{t(backend === 'wasm' ? 'impact.backendWasm' : 'impact.backendStandin')}</p>
-  {/if}
 
   <input
     bind:this={fileInput}
@@ -696,18 +999,41 @@
       fileInput.value = '';
     }}
   />
+  {#if hasSource}
+    <ExportDialog
+      bind:open={exportOpen}
+      bind:settings={exportSettings}
+      {codecs}
+      hasSound={!!soundBytes}
+      width={size.width}
+      height={size.height}
+      {estimate}
+      onexport={startExport}
+    />
+  {/if}
 </main>
 
 <style>
+  /* Editing: the page is the size of the window, like a video editor. The preview fills the middle, settings
+     scroll on the right, and the transport and timeline run across the bottom. */
   main {
-    max-width: 84rem;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 21rem;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-areas: 'top top' 'stage side' 'time time';
+    gap: 0.9rem 1.25rem;
+    max-width: 96rem;
     margin: 0 auto;
-    padding: 1.5rem clamp(1rem, 3vw, 2.5rem) 3rem;
+    padding: 0.9rem clamp(0.75rem, 2vw, 1.5rem) 1rem;
   }
 
+  main.editing { height: 100dvh; }
+
+  .topbar { grid-area: top; display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; min-width: 0; }
+
   h1 {
-    margin: 0 0 1.25rem;
-    font-size: clamp(2rem, 5vw, 3.25rem);
+    margin: 0;
+    font-size: clamp(1.6rem, 3vw, 2.2rem);
     font-weight: 900;
     font-style: italic;
     letter-spacing: -0.03em;
@@ -716,14 +1042,9 @@
     transform-origin: left bottom;
   }
 
-  .layout {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 20rem;
-    gap: 1.5rem;
-    align-items: start;
-  }
+  .tools { display: flex; gap: 0.5rem; margin-left: auto; flex-wrap: wrap; }
 
-  .stage { position: sticky; top: 0.75rem; }
+  .stage { grid-area: stage; min-height: 0; display: grid; }
 
   .panel {
     border: 6px solid var(--ink);
@@ -732,7 +1053,10 @@
     place-items: center;
     min-height: min(70dvh, 34rem);
     padding: 0.75rem;
+    overflow: hidden;
   }
+
+  main.editing .panel { min-height: 0; }
 
   /* Screentone: the empty panel is printed with halftone dots. */
   .panel.empty {
@@ -746,7 +1070,7 @@
   canvas {
     display: block;
     max-width: 100%;
-    max-height: 66dvh;
+    max-height: calc(100dvh - 17rem);
     width: auto;
     height: auto;
     touch-action: none;
@@ -771,18 +1095,27 @@
     max-width: 26rem;
     display: grid;
     gap: 0.75rem;
+    justify-items: start;
   }
 
-  .drop-title {
-    margin: 0;
-    font-size: 1.25rem;
-    font-weight: 700;
-    line-height: 1.25;
-  }
+  .drop-title { margin: 0; font-size: 1.25rem; font-weight: 700; line-height: 1.25; }
+
+  .drop label { display: grid; gap: 0.3rem; font-weight: 700; width: 100%; }
 
   .formats { margin: 0; color: var(--muted); font-size: 0.875rem; }
 
-  .controls { display: grid; gap: 1rem; min-width: 0; }
+  .time { grid-area: time; min-width: 0; }
+
+  .controls {
+    grid-area: side;
+    display: grid;
+    align-content: start;
+    gap: 1rem;
+    min-width: 0;
+    min-height: 0;
+    overflow-y: auto;
+    padding-right: 0.25rem;
+  }
 
   :global(.controls .group) {
     display: grid;
@@ -805,15 +1138,11 @@
 
   :global(.controls output) { font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
 
-  :global(.controls input[type='range']) { width: 100%; accent-color: var(--accent); }
-
   :global(.controls select) { font: inherit; width: 100%; min-width: 0; padding: 0.3rem; border: 2px solid var(--ink); background: var(--paper); }
 
   :global(.controls input[type='color']) { width: 2.2rem; height: 1.6rem; border: 2px solid var(--ink); padding: 0; background: none; }
 
   .chips { display: flex; flex-wrap: wrap; gap: 0.4rem; }
-  .chips button { padding: 0.25rem 0.6rem; font-size: 0.85rem; }
-  .chips button.selected { background: var(--ink); color: var(--paper); }
 
   .hint, .privacy { margin: 0; color: var(--muted); font-size: 0.9rem; }
 
@@ -821,37 +1150,106 @@
 
   .privacy { border-top: 3px solid var(--ink); padding-top: 0.75rem; color: var(--ink); font-weight: 700; }
 
-  .backend { margin: 1.5rem 0 0; color: var(--muted); font-size: 0.8rem; }
+  .backend { margin: 0; color: var(--muted); font-size: 0.8rem; }
 
   .message { margin: 0; padding: 0.75rem; border: 3px solid var(--ink); font-weight: 700; }
 
   .export { justify-items: start; }
 
+  /* Shake sits inside the impact group, under a dashed rule like a panel border in a storyboard. */
+  .sub { display: grid; gap: 0.8rem; border-top: 2px dashed var(--ink); padding-top: 0.6rem; }
+  .sub h3 { margin: 0; font-size: 0.92rem; font-weight: 900; }
+
+  .hold { display: grid; gap: 0.4rem; padding-bottom: 0.6rem; border-bottom: 2px dashed var(--ink); }
+
   .progress { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
 
-  :global(.controls .row), .row { display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap; }
+  :global(.controls .row) { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
 
-  :global(.controls button) {
+  /* Buttons: flat, outlined in ink, filled in ink when pressed. */
+  :global(.impact button) {
     font: inherit;
     font-weight: 700;
-    padding: 0.55rem 1rem;
-    border: 3px solid var(--ink);
+    padding: 0.45rem 0.9rem;
+    border: 2px solid var(--ink);
     background: var(--paper);
     color: var(--ink);
     cursor: pointer;
+    line-height: 1.2;
   }
 
-  :global(.controls button.primary), .drop button.primary { background: var(--ink); color: var(--paper); }
+  :global(.impact button:hover:not(:disabled)), :global(.impact button:active:not(:disabled)),
+  :global(.impact button.selected), :global(.impact button.primary) {
+    background: var(--ink);
+    color: var(--paper);
+  }
 
-  .drop button { font: inherit; font-weight: 700; padding: 0.55rem 1rem; border: 3px solid var(--ink); cursor: pointer; justify-self: start; }
+  :global(.impact button.primary:hover:not(:disabled)) { box-shadow: inset 0 0 0 2px var(--paper); }
 
-  :global(.controls button.link) { border-color: transparent; padding-inline: 0; text-decoration: underline; color: var(--accent); }
+  :global(.impact button.small) { padding: 0.2rem 0.6rem; font-size: 0.85rem; }
 
-  :global(.controls button:disabled) { opacity: 0.45; cursor: default; }
+  :global(.impact button:disabled) { opacity: 0.4; cursor: default; }
+
+  /* Sliders and bars: a hatched track in a thin ink outline, filled solid ink up to the value, with a square
+     ink thumb. The fill is the thumb's shadow, clipped by the track. */
+  :global(.impact input[type='range']:not(.scrub)) {
+    appearance: none;
+    width: 100%;
+    height: 1rem;
+    margin: 0;
+    background: transparent;
+    overflow: hidden;
+    cursor: pointer;
+  }
+
+  :global(.impact input[type='range']:not(.scrub)::-webkit-slider-runnable-track) {
+    height: 1rem;
+    border: 2px solid var(--ink);
+    background: repeating-linear-gradient(-45deg, var(--ink) 0 1px, var(--paper) 1px 5px);
+  }
+
+  :global(.impact input[type='range']:not(.scrub)::-moz-range-track) {
+    height: 0.75rem;
+    border: 2px solid var(--ink);
+    background: repeating-linear-gradient(-45deg, var(--ink) 0 1px, var(--paper) 1px 5px);
+  }
+
+  :global(.impact input[type='range']:not(.scrub)::-webkit-slider-thumb) {
+    appearance: none;
+    width: 0.7rem;
+    height: 0.75rem;
+    background: var(--ink);
+    border: 0;
+    box-shadow: -100vw 0 0 100vw var(--ink), 0 0 0 1px var(--paper);
+  }
+
+  :global(.impact input[type='range']:not(.scrub)::-moz-range-thumb) {
+    width: 0.7rem;
+    height: 0.75rem;
+    background: var(--ink);
+    border: 0;
+    border-radius: 0;
+    box-shadow: -100vw 0 0 100vw var(--ink), 0 0 0 1px var(--paper);
+  }
+
+  .bar {
+    width: 100%;
+    height: 1rem;
+    border: 2px solid var(--ink);
+    background: repeating-linear-gradient(-45deg, var(--ink) 0 1px, var(--paper) 1px 5px);
+  }
+
+  .bar span { display: block; height: 100%; background: var(--ink); }
 
   @media (max-width: 52rem) {
-    .layout { grid-template-columns: minmax(0, 1fr); }
-    .stage { position: static; }
+    main, main.editing {
+      height: auto;
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: none;
+      grid-template-areas: 'top' 'stage' 'time' 'side';
+    }
+    .controls { overflow: visible; padding-right: 0; }
     .panel { min-height: 50dvh; border-width: 4px; padding: 0.5rem; }
+    canvas { max-height: 62dvh; }
   }
 </style>
