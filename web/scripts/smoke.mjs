@@ -4,6 +4,7 @@
 //
 // Checks: the Haskell timeline loads; an image opens; the sliders and impact point drag work; the frames ZIP holds
 // 48 PNGs of which exactly frames 1 to 6 are light or shadow frames; the GIF and APNG start as those formats do;
+// the PNG of the frame on screen is opaque and the lines-only PNG is mostly transparent with some lines;
 // nothing is sent over the network once the page has loaded (fetching the site's own scripts and wasm modules, such
 // as the MP4 encoder or the GIF/APNG writer, is the one allowed exception); no CSP errors.
 //
@@ -156,6 +157,32 @@ try {
   };
   check('the GIF downloads and starts with GIF89a', await startsWith(await exportAs('GIF', 'Download GIF'), [...Buffer.from('GIF89a')]));
   check('the APNG downloads and starts with the PNG signature', await startsWith(await exportAs('APNG', 'Download APNG'), [137, 80, 78, 71, 13, 10, 26, 10]));
+
+  phase = 'single png export';
+  // Count transparent, partly covered and opaque pixels of a downloaded PNG.
+  const alphaOf = async (file) => {
+    const path = join(mkdtempSync(join(tmpdir(), 'amoeba-smoke-')), file.suggestedFilename());
+    await file.saveAs(path);
+    return page.evaluate(async (b64) => {
+      const bytes = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
+      const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }), { premultiplyAlpha: 'none' });
+      const g = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d');
+      g.drawImage(bitmap, 0, 0);
+      const d = g.getImageData(0, 0, bitmap.width, bitmap.height).data;
+      const counts = { width: bitmap.width, height: bitmap.height, clear: 0, partial: 0, opaque: 0 };
+      for (let i = 3; i < d.length; i += 4) counts[d[i] === 0 ? 'clear' : d[i] === 255 ? 'opaque' : 'partial']++;
+      return counts;
+    }, readFileSync(path).toString('base64'));
+  };
+  const shown = await exportAs('This frame (PNG)', 'Download frame (PNG)');
+  const frameAlpha = await alphaOf(shown);
+  check('the PNG of the frame on screen is full size and opaque', frameAlpha.width === 640 && frameAlpha.height === 480 && frameAlpha.opaque === 640 * 480, `${shown.suggestedFilename()}, ${JSON.stringify(frameAlpha)}`);
+  // Opening the dialog paused the loop; frame 1 is a light frame with its burst.
+  await page.getByLabel('Frame', { exact: true }).fill('0');
+  const lines = await exportAs('Lines only (PNG)', 'Download lines (PNG)');
+  const linesAlpha = await alphaOf(lines);
+  const linePixels = linesAlpha.opaque + linesAlpha.partial;
+  check('the lines-only PNG is mostly transparent and holds some lines', linesAlpha.width === 640 && linesAlpha.clear > linePixels && linePixels > 500, `${lines.suggestedFilename()}, ${JSON.stringify(linesAlpha)}`);
 
   phase = 'mp4 export';
   await page.getByRole('button', { name: 'Export…' }).click();

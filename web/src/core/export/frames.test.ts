@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { exportFrames, frameFileName, framesZipName } from './frames';
+import { exportFrames, frameFileName, framesZipName, singleFrameName } from './frames';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -10,6 +10,12 @@ test.each([
 ])('frameFileName(%i, %i) is %s', (i, n, name) => expect(frameFileName(i, n)).toBe(name));
 
 test('framesZipName(24) is impact-frames-24fps.zip', () => expect(framesZipName(24)).toBe('impact-frames-24fps.zip'));
+test.each([
+  ['frame', 6, 48, 'impact-frame-0007.png'],
+  ['lines', 0, 48, 'impact-lines-0001.png'],
+  ['lines', 9999, 12000, 'impact-lines-10000.png'],
+] as const)('singleFrameName(%s, %i, %i) is %s', (kind, i, n, name) => expect(singleFrameName(kind, i, n)).toBe(name));
+
 test('framesZipName() is impact-frames.zip', () => expect(framesZipName()).toBe('impact-frames.zip'));
 
 test('exportFrames works without VideoEncoder and draws every frame once, in order', async () => {

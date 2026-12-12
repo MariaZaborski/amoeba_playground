@@ -13,6 +13,8 @@
     hasSound,
     width,
     height,
+    frameNumber,
+    linesHere,
     estimate,
     onexport,
   }: {
@@ -22,12 +24,17 @@
     hasSound: boolean;
     width: number;
     height: number;
+    /** The frame on screen, 1-based, for the single-frame PNGs. */
+    frameNumber: number;
+    /** Whether the frame on screen draws any lines. */
+    linesHere: boolean;
     estimate: { busy: boolean; bytes: number | null };
     onexport: () => void;
   } = $props();
 
   let dialog: HTMLDialogElement;
-  const formats: ExportFormat[] = ['mp4', 'gif', 'apng', 'zip'];
+  const formats: ExportFormat[] = ['mp4', 'gif', 'apng', 'zip', 'frame', 'lines'];
+  const noLines = $derived(settings.format === 'lines' && !linesHere);
   const codecChoices = $derived<VideoCodecChoice[]>(codecs.length ? codecs : ['avc']);
 
   $effect(() => {
@@ -70,6 +77,9 @@
         {t('impact.estimate').replace('{size}', formatBytes(estimate.bytes))}{#if estimate.busy}<span class="muted"> {t('impact.estimateUpdating')}</span>{/if}
       {/if}
     </p>
+    {#if noLines}
+      <p class="warning" aria-live="polite">{t('impact.exportNoLines').replace('{n}', String(frameNumber))}</p>
+    {/if}
 
     <details class="advanced">
       <summary>{t('impact.advanced')}</summary>
@@ -121,6 +131,10 @@
               {#each SCALES as sc (sc)}<option value={sc}>{sizeLabel(sc)}</option>{/each}
             </select>
           </label>
+        {:else if settings.format === 'frame'}
+          <p class="muted">{t('impact.exportFrameNote').replace('{n}', String(frameNumber))}</p>
+        {:else if settings.format === 'lines'}
+          <p class="muted">{t('impact.exportLinesNote').replace('{n}', String(frameNumber))}</p>
         {:else}
           <p class="muted">{t('impact.exportZipNote')}</p>
         {/if}
@@ -129,7 +143,7 @@
 
     <div class="actions">
       <button type="button" onclick={() => (open = false)}>{t('impact.cancel')}</button>
-      <button type="submit" class="primary">{t(`impact.exportAs.${settings.format}`)}</button>
+      <button type="submit" class="primary" disabled={noLines}>{t(`impact.exportAs.${settings.format}`)}</button>
     </div>
   </form>
 </dialog>
@@ -173,6 +187,7 @@
   .estimate { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
   .muted { color: var(--muted); font-weight: 400; }
   p.muted { margin: 0; font-size: 0.9rem; }
+  .warning { margin: 0; font-size: 0.9rem; font-weight: 700; border-left: 4px solid var(--ink); padding-left: 0.5rem; }
 
   .advanced { border-top: 2px solid var(--ink); padding-top: 0.6rem; }
   .advanced summary { font-weight: 700; cursor: pointer; width: fit-content; }

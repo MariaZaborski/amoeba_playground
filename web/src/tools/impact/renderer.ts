@@ -10,6 +10,8 @@ export interface DrawOptions {
   /** The point the light of a light or shadow frame comes from. */
   lightCenter: [number, number];
   showMask?: boolean;
+  /** Only the lines, on a transparent background, for the lines-only PNG. */
+  linesOnly?: boolean;
 }
 
 export interface Renderer {
@@ -195,6 +197,7 @@ export function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas): Ren
       gl.uniform3f(fu('u_dark'), ...look.dark);
       gl.uniform3f(fu('u_light'), ...look.light);
       gl.uniform1i(fu('u_showMask'), options.showMask ? 1 : 0);
+      gl.uniform1i(fu('u_linesOnly'), options.linesOnly ? 1 : 0);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     },
     dispose() {

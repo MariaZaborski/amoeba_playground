@@ -16,6 +16,11 @@ export function frameFileName(index: number, total: number): string {
   return `frame-${String(index + 1).padStart(digits, '0')}.png`;
 }
 
+/** One frame on its own: the frame as shown, or only its lines on a transparent background. */
+export function singleFrameName(kind: 'frame' | 'lines', index: number, total: number): string {
+  return `impact-${kind}-${frameFileName(index, total).slice('frame-'.length)}`;
+}
+
 /** impact-frames-24fps.zip for a still's loop; impact-frames.zip for a clip, whose frame rate may vary. */
 export function framesZipName(fps?: number): string {
   return fps ? `impact-frames-${fps}fps.zip` : 'impact-frames.zip';

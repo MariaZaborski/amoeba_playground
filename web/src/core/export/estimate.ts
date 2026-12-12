@@ -1,7 +1,8 @@
 // The export dialog's settings and its size estimate.
 import { videoBitrate, type Mp4Quality, type VideoCodecChoice } from './mp4';
 
-export type ExportFormat = 'mp4' | 'gif' | 'apng' | 'zip';
+/** frame and lines are single PNGs of the frame on screen: as shown, or only its lines on a transparent background. */
+export type ExportFormat = 'mp4' | 'gif' | 'apng' | 'zip' | 'frame' | 'lines';
 
 export interface ExportSettings {
   format: ExportFormat;
