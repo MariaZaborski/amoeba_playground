@@ -409,6 +409,20 @@
     commit(before);
   }
 
+  /** Puts impact k on output frame i (the source frame shown there) and shows that frame. */
+  function moveImpact(k: number, i: number) {
+    const imp = project.impacts[k];
+    if (!imp) return;
+    const before = selected;
+    imp.at = timing.frameTimes[sourceOf(i)];
+    selected = k;
+    commit(before);
+    seek(i);
+  }
+
+  /** Whether the selected impact already sits on the frame on screen. */
+  const impactHere = $derived(!!current && current.at === timing.frameTimes[sourceOf(index)]);
+
   function removeImpact() {
     const before = selected;
     project.impacts.splice(selected, 1);
@@ -841,6 +855,7 @@
           onplay={() => setPlaying(!playing)}
           onseek={seek}
           onselect={selectImpact}
+          onmove={moveImpact}
         />
       </div>
     {/if}
@@ -906,6 +921,7 @@
             <p class="hint">{t('impact.dragCenter')}</p>
             <div class="row">
               <button type="button" class="small" onclick={goToImpact}>{t('impact.goToImpact')}</button>
+              <button type="button" class="small" onclick={() => moveImpact(selected, index)} disabled={impactHere}>{t('impact.moveImpact')}</button>
               <button type="button" class="small" onclick={removeImpact}>{t('impact.removeImpact')}</button>
             </div>
           {:else}
