@@ -29,6 +29,8 @@ uniform vec3 u_dark;
 uniform vec3 u_light;
 uniform int u_showMask;
 uniform int u_linesOnly;     // 1: only the lines, alpha = how much of the pixel they cover
+uniform sampler2D u_cutout;  // the picture as loaded: a = its own alpha
+uniform int u_behind;        // 1: a background is set, and the lines pass behind the picture's opaque pixels
 
 in vec2 v_uv;                // 0..1, origin top-left
 out vec4 outColor;
@@ -176,7 +178,9 @@ void main() {
     } else {
       cover = rays(p, r, turns) * coneAt(dir);
     }
-    color = mix(color, lineColor, cover);
+    // In front of the background, behind the character. The lines-only PNG keeps them whole, for layering elsewhere.
+    float front = u_behind == 1 ? 1.0 - texture(u_cutout, src).a : 1.0;
+    color = mix(color, lineColor, cover * front);
   }
 
   if (u_linesOnly == 1) {

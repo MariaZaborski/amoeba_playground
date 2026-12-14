@@ -1,5 +1,6 @@
 // What the Impact Frames screen edits, and how it becomes a timeline request.
 import type { FrameParams, Hold, ShakeSettings, TimelineRequest } from '../../core/contract';
+import { DEFAULT_BACKGROUND, type BackgroundSettings } from './background';
 import { DEFAULT_LOOK, type Look } from './look';
 import { DEFAULT_MASK, type MaskSettings } from './mask';
 
@@ -27,6 +28,8 @@ export interface Project {
   mask: MaskSettings;
   /** Frames of a clip shown for longer; sound pauses meanwhile. Empty for stills. */
   holds: Hold[];
+  /** Behind a transparent still. Its image, if any, is kept outside the project, like the picture itself. */
+  background: BackgroundSettings;
 }
 
 /** The frames a request is evaluated on: a still's generated loop, or a clip's own frame times. */
@@ -46,7 +49,7 @@ export function newImpact(at: number, center: [number, number] = [0.5, 0.5], loo
 
 /** A still opens with one impact at the start of its loop; a clip opens with none. */
 export function newProject(impacts: ImpactMarker[] = [newImpact(0)]): Project {
-  return { impacts, intense: false, mask: { ...DEFAULT_MASK }, holds: [] };
+  return { impacts, intense: false, mask: { ...DEFAULT_MASK }, holds: [], background: { ...DEFAULT_BACKGROUND } };
 }
 
 export function requestFor(project: Project, timing: Timing): TimelineRequest {

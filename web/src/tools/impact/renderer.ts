@@ -15,8 +15,13 @@ export interface DrawOptions {
 }
 
 export interface Renderer {
-  /** A new picture: sizes the canvas to it. Transparent pixels are shown on white. */
+  /** A new picture: sizes the canvas to it. Transparent pixels are shown on white, or on the background. */
   setImage(image: TexImageSource & { width: number; height: number }): void;
+  /**
+   * What to draw behind a transparent picture, or null for white. With a background the lines pass behind the
+   * picture's opaque pixels. For stills: a clip's frames replace the picture without it.
+   */
+  setBackground(paint: ((ctx: OffscreenCanvasRenderingContext2D, width: number, height: number) => void) | null): void;
   /** The next frame of a clip, the same size as the picture given to setImage. */
   setFrame(image: TexImageSource): void;
   /** The subject mask, one byte per pixel (any size; it is stretched over the picture). */
@@ -77,11 +82,12 @@ export function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas): Ren
   const tu = uniforms(toneProgram);
   const fu = uniforms(finalProgram);
 
-  // Texture units: 0 picture, 1 mask, 2 paint, 3 tone (pass 1 output).
+  // Texture units: 0 picture (flattened), 1 mask, 2 paint, 3 tone (pass 1 output), 4 the picture's own alpha.
   const imageTex = texture(gl, gl.MIRRORED_REPEAT);
   const maskTex = texture(gl, gl.CLAMP_TO_EDGE);
   const paintTex = texture(gl, gl.CLAMP_TO_EDGE);
   const toneTex = texture(gl, gl.MIRRORED_REPEAT);
+  const cutoutTex = texture(gl, gl.MIRRORED_REPEAT);
   const toneFbo = gl.createFramebuffer();
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
 
@@ -103,9 +109,26 @@ export function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas): Ren
   gl.uniform1i(fu('u_tone'), 3);
   gl.uniform1i(fu('u_mask'), 1);
   gl.uniform1i(fu('u_paint'), 2);
+  gl.uniform1i(fu('u_cutout'), 4);
 
   let width = 0;
   let height = 0;
+  let picture: (TexImageSource & { width: number; height: number }) | null = null;
+  let background: ((ctx: OffscreenCanvasRenderingContext2D, width: number, height: number) => void) | null = null;
+
+  /** The picture over the background (or white), into the picture texture; compositing here keeps it out of the shader. */
+  function flatten() {
+    if (!picture) return;
+    const flat = new OffscreenCanvas(width, height);
+    const ctx = flat.getContext('2d')!;
+    if (background) background(ctx, width, height);
+    else {
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, width, height);
+    }
+    ctx.drawImage(picture as CanvasImageSource, 0, 0);
+    upload(flat);
+  }
 
   function upload(image: TexImageSource) {
     gl!.activeTexture(gl!.TEXTURE0);
@@ -117,15 +140,13 @@ export function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas): Ren
     setImage(image) {
       const max = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
       if (image.width > max || image.height > max) throw new Error(`image is larger than this GPU's ${max}px texture limit`);
-      // Transparent pictures are shown on white; compositing once here keeps alpha handling out of the shader.
-      const flat = new OffscreenCanvas(image.width, image.height);
-      const ctx = flat.getContext('2d')!;
-      ctx.fillStyle = '#fff';
-      ctx.fillRect(0, 0, image.width, image.height);
-      ctx.drawImage(image as CanvasImageSource, 0, 0);
+      picture = image;
       width = canvas.width = image.width;
       height = canvas.height = image.height;
-      upload(flat);
+      flatten();
+      gl.activeTexture(gl.TEXTURE4);
+      gl.bindTexture(gl.TEXTURE_2D, cutoutTex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
 
       gl.activeTexture(gl.TEXTURE3);
       gl.bindTexture(gl.TEXTURE_2D, toneTex);
@@ -134,6 +155,10 @@ export function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas): Ren
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, toneTex, 0);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.viewport(0, 0, width, height);
+    },
+    setBackground(paint) {
+      background = paint;
+      flatten();
     },
     setFrame(image) {
       upload(image);
@@ -198,10 +223,11 @@ export function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas): Ren
       gl.uniform3f(fu('u_light'), ...look.light);
       gl.uniform1i(fu('u_showMask'), options.showMask ? 1 : 0);
       gl.uniform1i(fu('u_linesOnly'), options.linesOnly ? 1 : 0);
+      gl.uniform1i(fu('u_behind'), background ? 1 : 0);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     },
     dispose() {
-      for (const t of [imageTex, maskTex, paintTex, toneTex]) gl.deleteTexture(t);
+      for (const t of [imageTex, maskTex, paintTex, toneTex, cutoutTex]) gl.deleteTexture(t);
       gl.deleteFramebuffer(toneFbo);
       gl.deleteProgram(toneProgram);
       gl.deleteProgram(finalProgram);
