@@ -4,6 +4,7 @@ module EvalSpec (spec) where
 
 import Amoeba.Contract
 import Amoeba.Contract.Validate (parsePresets, parseRequest)
+import Amoeba.Hash (hash32)
 import Amoeba.Timeline.Eval (RawFrame (..), evaluateRaw)
 import qualified Data.ByteString.Lazy as BL
 import Data.Word (Word32)
@@ -44,6 +45,15 @@ spec = describe "evaluateRaw" $ do
     f0 : _ <- rawWithAll "still-sakuga"
     let m = frameSmear (rawParams f0)
     (smearCenter m, near 0.48 (smearAmount m)) `shouldBe` ((0.5, 0.5), True)
+  it "moves still-sakuga's lines 1.5 picture heights over the impact's span" $ do
+    frames <- rawWithAll "still-sakuga"
+    -- Default length 0.5: a span of 750000 us, 30 frames of the 2 s loop of 48.
+    map linesTravelOf (take 3 frames) `shouldSatisfy` and . zipWith near [0, 1.5 * (41667 / 750000), 1.5 * (83333 / 750000)]
+  it "keeps one steady seed through still-sakuga's impact, hash32(seed, 0, 0, 3)" $ do
+    frames <- rawWithAll "still-sakuga"
+    map linesSteadySeedOf (take 12 frames) `shouldBe` replicate 12 (hash32 20261203 0 0 3)
+  it "gives neutral lines no travel and no steady seed" $ property $ forAllRequests $ \ps r ->
+    all (\f -> let l = frameLines (rawParams f) in linesKind l /= LinesNone || (linesTravel l, linesSteadySeed l) == (0, 0)) (evaluateRaw ps r)
   it "never gives a smear amount outside 0..1" $ property $ forAllRequests $ \ps r ->
     all (\f -> let a = smearAmount (frameSmear (rawParams f)) in a >= 0 && a <= 1) (evaluateRaw ps r)
 
@@ -71,8 +81,12 @@ linesAmountOf, linesPhaseOf :: RawFrame -> Double
 linesAmountOf = linesAmount . frameLines . rawParams
 linesPhaseOf = linesPhase . frameLines . rawParams
 
-linesSeedOf :: RawFrame -> Word32
+linesSeedOf, linesSteadySeedOf :: RawFrame -> Word32
 linesSeedOf = linesSeed . frameLines . rawParams
+linesSteadySeedOf = linesSteadySeed . frameLines . rawParams
+
+linesTravelOf :: RawFrame -> Double
+linesTravelOf = linesTravel . frameLines . rawParams
 
 withoutImpacts :: Request -> Request
 withoutImpacts r = r {reqImpacts = []}

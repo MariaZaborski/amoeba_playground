@@ -72,6 +72,7 @@ data Preset = Preset
   , presetLinesKind :: LinesKind
   , presetLinesAmount :: Curve
   , presetSpinTurns :: Double
+  , presetLinesTravel :: Double -- ^ 0..4 picture heights moved over the span; 0 when absent
   , presetShakeAmount :: Curve
   , presetShakeAmplitude :: Double
   , presetZoomAmount :: Curve
@@ -134,7 +135,9 @@ data LinesParams = LinesParams
   , linesCenter :: (Double, Double)
   , linesAmount :: Double
   , linesPhase :: Double
-  , linesSeed :: Word32
+  , linesSeed :: Word32 -- ^ new every 2 frames: lines redrawn on twos
+  , linesTravel :: Double -- ^ picture heights moving lines (speed lines) have travelled since the impact began
+  , linesSteadySeed :: Word32 -- ^ the same on every frame of an impact: lines that keep their shape while they move
   }
   deriving (Eq, Show)
 
@@ -203,6 +206,8 @@ instance ToJSON LinesParams where
       , "amount" .= linesAmount l
       , "phase" .= linesPhase l
       , "seed" .= linesSeed l
+      , "travel" .= linesTravel l
+      , "steadySeed" .= linesSteadySeed l
       ]
 
 instance ToJSON SmearParams where
