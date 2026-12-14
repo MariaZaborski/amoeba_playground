@@ -1,6 +1,7 @@
 #version 300 es
 // Pass 2 of Impact Frames, in screen space: camera (zoom, shake), the smear pulled outward from the impact point,
-// the lines, then the invert / high-contrast flashes. Every per-frame number arrives as a uniform from the
+// the lines, then the invert / high-contrast flashes. With u_linesOnly it draws only the lines, as they would look on
+// this frame, on a transparent background. Every per-frame number arrives as a uniform from the
 // timeline; the only randomness here is hashing u_linesSeed into the shapes of the lines and the smear.
 precision highp float;
 precision highp int;
@@ -27,6 +28,7 @@ uniform float u_halfSpreadCos;
 uniform vec3 u_dark;
 uniform vec3 u_light;
 uniform int u_showMask;
+uniform int u_linesOnly;     // 1: only the lines, alpha = how much of the pixel they cover
 
 in vec2 v_uv;                // 0..1, origin top-left
 out vec4 outColor;
@@ -110,6 +112,12 @@ float speed(vec2 p, vec2 src) {
   return (1.0 - smoothstep(half_ - aa, half_ + aa, abs(local))) * (1.0 - step(0.5, subject));
 }
 
+vec3 flashed(vec3 c) {
+  if (u_flash == 1) return 1.0 - c;
+  if (u_flash == 2) return vec3(step(0.5, dot(c, vec3(0.2126, 0.7152, 0.0722))));
+  return c;
+}
+
 void main() {
   vec2 src = (v_uv - 0.5) / u_zoom + 0.5 - u_shake;
   vec4 base = toneAt(src);
@@ -150,30 +158,33 @@ void main() {
     }
   }
 
+  vec3 lineColor = mono ? ink : vec3(0.0);
+  float cover = 0.0;
   if (u_linesAmount > 0.0 && u_linesShape > 0 && !protect) {
     vec2 p = (v_uv - u_linesCenter) * vec2(aspect, 1.0);
     float r = length(p);
     vec2 dir = r > 1e-5 ? p / r : vec2(0.0);
     float turns = fract(atan(p.y, p.x) / TAU + u_linesPhase);
     if (u_linesShape == 3) {
-      color = mix(color, mono ? ink : vec3(0.0), speed(p, src));
+      cover = speed(p, src);
     } else if (u_linesShape == 2) {
       // A burst stands out against whatever is under it: light spikes on dark, dark spikes on light.
       vec3 span = u_light - u_dark;
       float toneHere = dot(span, span) > 1e-4 ? dot(color - u_dark, span) / dot(span, span) : 0.0;
-      vec3 against = mono ? (toneHere > 0.5 ? u_dark : u_light) : vec3(0.0);
-      color = mix(color, against, spikes(p, r, turns) * coneAt(dir));
+      lineColor = mono ? (toneHere > 0.5 ? u_dark : u_light) : vec3(0.0);
+      cover = spikes(p, r, turns) * coneAt(dir);
     } else {
-      color = mix(color, mono ? ink : vec3(0.0), rays(p, r, turns) * coneAt(dir));
+      cover = rays(p, r, turns) * coneAt(dir);
     }
+    color = mix(color, lineColor, cover);
   }
 
-  if (u_flash == 1) {
-    color = 1.0 - color;
-  } else if (u_flash == 2) {
-    float lum = dot(color, vec3(0.2126, 0.7152, 0.0722));
-    color = vec3(step(0.5, lum));
+  if (u_linesOnly == 1) {
+    outColor = vec4(flashed(lineColor) * cover, cover); // the canvas takes premultiplied alpha
+    return;
   }
+
+  color = flashed(color);
 
   if (u_showMask == 1) {
     vec3 paint = texture(u_paint, src).rgb;

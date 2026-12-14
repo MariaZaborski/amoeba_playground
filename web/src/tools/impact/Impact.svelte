@@ -5,7 +5,7 @@
   import type { FrameParams, TimelineClient } from '../../core/contract';
   import { t } from '../../core/i18n';
   import { LOOP_DURATION_US, LOOP_FPS, frameIndexAt, loopFrameTimes } from '../../core/loop';
-  import { exportFrames, estimateZipBytes, framesZipName } from '../../core/export/frames';
+  import { exportFrames, estimateZipBytes, framesZipName, singleFrameName } from '../../core/export/frames';
   import { encodableCodecs, exportMp4, type AudioCopy, type ExportResult, type VideoCodecChoice } from '../../core/export/mp4';
   import { exportAnimated, measureAnimated } from '../../core/export/animated';
   import { animatedBytes, defaultSettings, mp4Bytes, type ExportSettings } from '../../core/export/estimate';
@@ -16,7 +16,7 @@
   import LightControls from './LightControls.svelte';
   import MaskControls from './MaskControls.svelte';
   import Timeline from './Timeline.svelte';
-  import { DEFAULT_LOOK } from './look';
+  import { DEFAULT_LOOK, drawsLines } from './look';
   import { changedRect, createHistory, readRect, undoKey, writeRect, type Rect } from './history';
   import { computeMask, maskSize } from './mask';
   import { createImageOpener } from './open-image';
@@ -202,11 +202,11 @@
     return { look: imp?.look ?? DEFAULT_LOOK, lightCenter: imp?.center ?? f.smear.center, showMask: overlay };
   }
 
-  function drawWith(r: Renderer, i: number, image: CanvasImageSource, overlay: boolean) {
+  function drawWith(r: Renderer, i: number, image: CanvasImageSource, overlay: boolean, linesOnly = false) {
     if (source?.kind === 'clip') r.setFrame(image as TexImageSource);
     const m = maskFor(i, image);
     r.setMask(m.mask, m.width, m.height);
-    r.draw(frames![i], optionsFor(i, overlay));
+    r.draw(frames![i], { ...optionsFor(i, overlay), linesOnly });
   }
 
   function drawPreview() {
@@ -574,7 +574,8 @@
   interface ExportSurface {
     surface: OffscreenCanvas;
     draw: (i: number) => Promise<void>;
-    drawAny: (i: number) => Promise<void>;
+    /** Any frame, in any order; with linesOnly, only its lines on a transparent background. */
+    drawAny: (i: number, linesOnly?: boolean) => Promise<void>;
     audio: () => Promise<AudioCopy | null>;
     close: () => void;
   }
@@ -587,8 +588,8 @@
     if (source!.kind === 'still') {
       const image = source!.image;
       r.setImage(image);
-      const draw = async (i: number) => drawWith(r, i, image, false);
-      return { surface, draw, drawAny: draw, audio: async () => null, close: () => r.dispose() };
+      const drawAny = async (i: number, linesOnly = false) => drawWith(r, i, image, false, linesOnly);
+      return { surface, draw: (i) => drawAny(i), drawAny, audio: async () => null, close: () => r.dispose() };
     }
     const clip = source!.clip;
     const first = await clip.frame(0);
@@ -608,9 +609,9 @@
         }
         drawWith(r, i, image!, false);
       },
-      drawAny: async (i) => {
+      drawAny: async (i, linesOnly = false) => {
         const picture = await clip.frame(out[i].source);
-        if (picture) drawWith(r, i, picture, false);
+        if (picture) drawWith(r, i, picture, false, linesOnly);
       },
       audio: () => clip.audio(),
       close: () => {
@@ -632,6 +633,7 @@
 
   async function openExport() {
     if (!frames || progress) return;
+    setPlaying(false); // the single-frame PNGs are of the frame on screen, so it must stay put
     exportOpen = true;
     codecs = await encodableCodecs(size.width, size.height);
     if (soundBytes === undefined) soundBytes = await measureSound();
@@ -668,6 +670,10 @@
     }
     const s = await openSurface();
     try {
+      if (settings.format === 'frame' || settings.format === 'lines') {
+        await s.drawAny(index, settings.format === 'lines');
+        return (await s.surface.convertToBlob({ type: 'image/png' })).size;
+      }
       if (settings.format === 'zip') {
         await s.drawAny(0);
         return estimateZipBytes((await s.surface.convertToBlob({ type: 'image/png' })).size, count);
@@ -680,12 +686,12 @@
     }
   }
 
-  async function runExport(run: (s: ExportSurface, signal: AbortSignal) => Promise<ExportResult>, fileName: string) {
+  async function runExport(run: (s: ExportSurface, signal: AbortSignal) => Promise<ExportResult>, fileName: string, total = frames?.length ?? 0) {
     if (!frames || !renderer || !source || progress) return;
     setPlaying(false);
     exportOpen = false;
     exportAbort = new AbortController();
-    progress = { done: 0, total: frames.length };
+    progress = { done: 0, total };
     message = null;
     let result: ExportResult;
     let s: ExportSurface | null = null;
@@ -723,6 +729,17 @@
           exportMp4({ canvas: s.surface, frameCount, frameTimes, durationUs, draw: s.draw, audio: sound ? await s.audio() : null, audioGaps, codec, quality, onProgress, signal }),
         'impact-frames.mp4',
       );
+    } else if (settings.format === 'frame' || settings.format === 'lines') {
+      const at = index;
+      const linesOnly = settings.format === 'lines';
+      runExport(
+        async (s) => {
+          await s.drawAny(at, linesOnly);
+          return { ok: true, blob: await s.surface.convertToBlob({ type: 'image/png' }) };
+        },
+        singleFrameName(settings.format, at, frameCount),
+        1,
+      );
     } else if (settings.format === 'zip') {
       runExport((s, signal) => exportFrames({ canvas: s.surface, frameCount, draw: s.draw, onProgress, signal }), framesZipName(isClip ? undefined : LOOP_FPS));
     } else {
@@ -734,6 +751,9 @@
       );
     }
   }
+
+  /** Whether the frame on screen draws lines, for the lines-only PNG. */
+  const linesHere = $derived(!!frames?.[index] && drawsLines(frames[index].lines, optionsFor(index, false).look));
 
   // ---------- overlay geometry, in canvas pixels ----------
 
@@ -1007,6 +1027,8 @@
       hasSound={!!soundBytes}
       width={size.width}
       height={size.height}
+      frameNumber={index + 1}
+      linesHere={linesHere}
       {estimate}
       onexport={startExport}
     />
