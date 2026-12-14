@@ -1,11 +1,13 @@
 <script lang="ts">
   // The transport and the timeline under the preview: play, step, where we are; then a ruler with one cell per
   // frame, the light / shadow frames marked on it, held frames underlined, a playhead, and the impacts as numbered
-  // pins. Everything is in output frames: a held frame takes as many cells as it is shown for.
+  // pins. Everything is in output frames: a held frame takes as many cells as it is shown for. A pin is dragged
+  // along the ruler, or moved a frame at a time with the arrow keys, to move its impact.
   import type { FrameParams } from '../../core/contract';
   import { t } from '../../core/i18n';
+  import { frameFromPointer } from './project';
 
-  let { frames, frameTimes, durationUs, index, pins, selected, playing, disabled = false, onplay, onseek, onselect }: {
+  let { frames, frameTimes, durationUs, index, pins, selected, playing, disabled = false, onplay, onseek, onselect, onmove }: {
     frames: FrameParams[] | null;
     frameTimes: number[];
     durationUs: number;
@@ -18,7 +20,57 @@
     onplay: () => void;
     onseek: (index: number) => void;
     onselect: (k: number) => void;
+    /** Move impact k to output frame `to`. */
+    onmove: (k: number, to: number) => void;
   } = $props();
+
+  let pinRow: HTMLDivElement;
+  /** The pin being dragged and the frame it is over; null when no drag has started. */
+  let drag = $state<{ k: number; to: number; startX: number; moved: boolean } | null>(null);
+  /** A drag ends with a click on the pin; that click must not select-and-seek back to where the pin was. */
+  let swallowClick = false;
+
+  function pinDown(e: PointerEvent, k: number) {
+    if (disabled || e.button !== 0) return;
+    drag = { k, to: pins[k], startX: e.clientX, moved: false };
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+  }
+
+  function pinMove(e: PointerEvent) {
+    if (!drag) return;
+    if (!drag.moved && Math.abs(e.clientX - drag.startX) < 4) return;
+    drag.moved = true;
+    const to = frameFromPointer(e.clientX, pinRow.getBoundingClientRect(), count);
+    if (to !== drag.to) {
+      drag.to = to;
+      onseek(to);
+    }
+  }
+
+  function pinUp() {
+    if (!drag) return;
+    const { k, to, moved } = drag;
+    drag = null;
+    if (!moved) return;
+    swallowClick = true;
+    if (to !== pins[k]) onmove(k, to);
+  }
+
+  function pinClick(k: number) {
+    if (swallowClick) {
+      swallowClick = false;
+      return;
+    }
+    onselect(k);
+  }
+
+  function pinKey(e: KeyboardEvent, k: number) {
+    const step = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0;
+    if (!step || disabled) return;
+    e.preventDefault();
+    const to = Math.min(count - 1, Math.max(0, pins[k] + step));
+    if (to !== pins[k]) onmove(k, to);
+  }
 
   const count = $derived(Math.max(1, frameTimes.length));
   /** The center of frame i's cell. */
@@ -78,16 +130,23 @@
     />
   </div>
 
-  <div class="pins">
+  <div class="pins" bind:this={pinRow}>
     {#each pins as at, k (k)}
       <button
         type="button"
         class="pin"
         class:selected={k === selected}
-        style:left={pos(at)}
+        class:dragging={drag?.k === k && drag.moved}
+        style:left={pos(drag?.k === k && drag.moved ? drag.to : at)}
         {disabled}
-        onclick={() => onselect(k)}
+        onpointerdown={(e) => pinDown(e, k)}
+        onpointermove={pinMove}
+        onpointerup={pinUp}
+        onpointercancel={() => (drag = null)}
+        onclick={() => pinClick(k)}
+        onkeydown={(e) => pinKey(e, k)}
         aria-label={t('impact.impactN').replace('{n}', String(k + 1))}
+        title={t('impact.pinHint')}
       >{k + 1}</button>
     {/each}
   </div>
@@ -177,7 +236,10 @@
     min-width: 1.7rem;
     padding: 0.05rem 0.35rem;
     font-size: 0.8rem;
+    touch-action: none;
+    cursor: grab;
   }
+  .pin.dragging { cursor: grabbing; z-index: 1; }
   .pin::before {
     content: '';
     position: absolute;

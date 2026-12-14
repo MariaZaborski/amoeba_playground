@@ -2,7 +2,8 @@
 //
 //   pnpm -C web smoke [URL]        (default: the public demo; use http://localhost:4173/impact/ for a local build)
 //
-// Checks: the Haskell timeline loads; an image opens; the sliders and impact point drag work; the frames ZIP holds
+// Checks: the Haskell timeline loads; an image opens; the sliders and impact point drag work; dragging an impact's pin
+// along the ruler moves its flashes and undo puts them back; the frames ZIP holds
 // 48 PNGs of which exactly frames 1 to 6 are light or shadow frames; the GIF and APNG start as those formats do;
 // the PNG of the frame on screen is opaque and the lines-only PNG is mostly transparent with some lines;
 // nothing is sent over the network once the page has loaded (fetching the site's own scripts and wasm modules, such
@@ -95,6 +96,31 @@ try {
   const redone = await intensity.inputValue();
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   check('undo and redo move the intensity back and forth', undone === '0.9' && redone === '0.2' && (await intensity.inputValue()) === '0.9', `${undone}, ${redone}`);
+
+  phase = 'move an impact';
+  // Where the light and shadow cells sit on the ruler, as frame numbers (0-based).
+  const flashCells = () => page.evaluate(() => {
+    const row = document.querySelector('.cells').getBoundingClientRect();
+    const count = Number(document.querySelector('.scrub').max) + 1;
+    return [...document.querySelectorAll('.cells .cell')].map((el) => Math.round(((el.getBoundingClientRect().left - row.left) / row.width) * count));
+  });
+  const before = await flashCells();
+  const pin = await page.locator('.pin').first().boundingBox();
+  const pinRow = await page.locator('.pins').boundingBox();
+  await page.mouse.move(pin.x + pin.width / 2, pin.y + pin.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(pinRow.x + pinRow.width * ((before[0] + 20.5) / EXPECTED_FRAMES), pin.y + pin.height / 2, { steps: 8 });
+  await page.mouse.up();
+  await page.waitForTimeout(500);
+  const moved = await flashCells();
+  await page.keyboard.press('Control+z');
+  await page.waitForTimeout(500);
+  const back = await flashCells();
+  check(
+    'dragging the pin 20 frames later moves its flashes, and undo puts them back',
+    JSON.stringify(moved) === JSON.stringify(before.map((c) => c + 20)) && JSON.stringify(back) === JSON.stringify(before),
+    `${JSON.stringify(before)} → ${JSON.stringify(moved)} → ${JSON.stringify(back)}`,
+  );
 
   phase = 'frames export';
   const exportAs = async (format, button) => {
