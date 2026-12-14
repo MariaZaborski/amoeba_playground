@@ -19,7 +19,7 @@ test('emission in every direction turns the cone off', () => {
   expect(lookUniforms(DEFAULT_LOOK).cone).toBe(0);
 });
 
-const lines = (kind: LinesParams['kind'], amount: number): LinesParams => ({ kind, center: [0.5, 0.5], amount, phase: 0, seed: 1 });
+const lines = (kind: LinesParams['kind'], amount: number): LinesParams => ({ kind, center: [0.5, 0.5], amount, phase: 0, seed: 1, travel: 0, steadySeed: 0 });
 
 test('drawsLines needs lines from the timeline, a non-zero amount and a line shape', () => {
   expect(drawsLines(lines('focus', 0.5), DEFAULT_LOOK)).toBe(true);

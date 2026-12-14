@@ -21,7 +21,7 @@ test('still-punch frame 30 is neutral', () => {
   expect(r.ok && r.frames[30]).toEqual({
     flash: 'none',
     impact: -1,
-    lines: { kind: 'none', center: [0.5, 0.5], amount: 0, phase: 0, seed: 0 },
+    lines: { kind: 'none', center: [0.5, 0.5], amount: 0, phase: 0, seed: 0, travel: 0, steadySeed: 0 },
     smear: { center: [0.5, 0.5], amount: 0 },
     shake: [0, 0],
     zoom: 1,
