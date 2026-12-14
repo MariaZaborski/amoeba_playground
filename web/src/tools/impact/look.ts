@@ -2,6 +2,8 @@
 // from frame to frame (which frames are light or shadow, how strong the lines and the smear are) comes from the
 // timeline.
 
+import type { LinesParams } from '../../core/contract';
+
 export type Emission = 'all' | 'cone';
 export type LineShape = 'spikes' | 'rays' | 'speed' | 'none';
 
@@ -51,6 +53,11 @@ export const DEFAULT_LOOK: Look = {
   dark: '#000000',
   light: '#ffffff',
 };
+
+/** Whether a frame draws any lines; the same test the shader makes before drawing them. */
+export function drawsLines(lines: LinesParams, look: Look): boolean {
+  return lines.kind !== 'none' && lines.amount > 0 && look.lines !== 'none';
+}
 
 export const LINE_SHAPE_CODE: Record<LineShape, number> = { none: 0, rays: 1, spikes: 2, speed: 3 };
 
