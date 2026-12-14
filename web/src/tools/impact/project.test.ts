@@ -3,7 +3,7 @@ import type { FrameParams } from '../../core/contract';
 import { loopFrameTimes, LOOP_DURATION_US } from '../../core/loop';
 import { load } from '../../core/timeline/test-support';
 import { DEFAULT_LOOK } from './look';
-import { audioGapsFor, centerFromPointer, DEFAULT_SHAKE, impactFor, newImpact, newProject, outputDurationUs, outputIndexAt, requestFor } from './project';
+import { audioGapsFor, centerFromPointer, DEFAULT_SHAKE, frameFromPointer, impactFor, newImpact, newProject, outputDurationUs, outputIndexAt, requestFor } from './project';
 
 const stillTiming = { frameTimes: loopFrameTimes(), durationUs: LOOP_DURATION_US, loops: true };
 
@@ -77,4 +77,14 @@ test('sound stops after the held frame for as long as its repeats', () => {
   expect(audioGapsFor(held, clipTiming)).toEqual([{ atUs: 200_000, lengthUs: 200_000 }]);
   const lastHeld = [...held.slice(0, 2), ...[[2, 200_000], [3, 300_000], [3, 400_000]].map(([source, timeUs]) => ({ source, timeUs }) as FrameParams)];
   expect(audioGapsFor(lastHeld, clipTiming)).toEqual([{ atUs: 400_000, lengthUs: 100_000 }]);
+});
+
+test('frameFromPointer picks the cell under the pointer and clamps to the ruler', () => {
+  const rect = { left: 100, width: 480 };
+  expect(frameFromPointer(100, rect, 48)).toBe(0);
+  expect(frameFromPointer(109.9, rect, 48)).toBe(0);
+  expect(frameFromPointer(110, rect, 48)).toBe(1);
+  expect(frameFromPointer(579, rect, 48)).toBe(47);
+  expect(frameFromPointer(20, rect, 48)).toBe(0);
+  expect(frameFromPointer(900, rect, 48)).toBe(47);
 });

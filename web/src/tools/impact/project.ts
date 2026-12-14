@@ -120,3 +120,8 @@ export function centerFromPointer(
 ): [number, number] {
   return [clamp01((x - rect.left) / rect.width), clamp01((y - rect.top) / rect.height)];
 }
+
+/** Pointer position on the ruler to the frame whose cell it is over, clamped to the first and last frame. */
+export function frameFromPointer(x: number, rect: { left: number; width: number }, count: number): number {
+  return Math.min(count - 1, Math.max(0, Math.floor(((x - rect.left) / rect.width) * count)));
+}

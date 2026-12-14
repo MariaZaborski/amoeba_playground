@@ -100,6 +100,8 @@
   "impact.impactN": "Impact {n}",
   "impact.addImpact": "Add an impact on this frame",
   "impact.removeImpact": "Remove this impact",
+  "impact.moveImpact": "Move it to this frame",
+  "impact.pinHint": "Drag along the ruler to move this impact. Arrow keys move it one frame.",
   "impact.noImpacts": "Scrub to the frame where the hit lands, then add an impact.",
   "impact.frameOf": "Frame {n} of {total}",
   "impact.prevFrame": "Previous frame",
