@@ -5,7 +5,8 @@
 // Checks: the Haskell timeline loads; an image opens; the sliders and impact point drag work; dragging an impact's pin
 // along the ruler moves its flashes and undo puts them back; the frames ZIP holds
 // 48 PNGs of which exactly frames 1 to 6 are light or shadow frames; the GIF and APNG start as those formats do;
-// the PNG of the frame on screen is opaque and the lines-only PNG is mostly transparent with some lines;
+// the PNG of the frame on screen is opaque and the lines-only PNG is mostly transparent with some lines; a transparent
+// picture offers a background, and a colour chosen there fills behind it;
 // nothing is sent over the network once the page has loaded (fetching the site's own scripts and wasm modules, such
 // as the MP4 encoder or the GIF/APNG writer, is the one allowed exception); no CSP errors.
 //
@@ -219,6 +220,35 @@ try {
     page.waitForSelector('[role=alert]', { timeout: 180000 }).then(async (el) => `this browser said: ${(await el.textContent()).trim()}`),
   ]);
   console.log(`INFO  MP4: ${mp4}`);
+
+  phase = 'background';
+  // A transparent picture with an opaque bar down the middle; behind it, the default background colour.
+  const cutout = await page.evaluate(async () => {
+    const c = document.createElement('canvas');
+    c.width = 640;
+    c.height = 400;
+    const g = c.getContext('2d');
+    g.fillStyle = '#2b6f9e';
+    g.fillRect(280, 0, 80, 400);
+    const blob = await new Promise((ok) => c.toBlob(ok, 'image/png'));
+    return Array.from(new Uint8Array(await blob.arrayBuffer()));
+  });
+  await page.setInputFiles('input[type=file]', { name: 'cutout.png', mimeType: 'image/png', buffer: Buffer.from(cutout) });
+  await page.waitForSelector('legend:text-is("Background")', { timeout: 30000 });
+  await page.getByLabel('Color', { exact: true }).check();
+  await page.getByRole('button', { name: 'Pause' }).click();
+  await page.waitForTimeout(500);
+  // Share of pixels within reach of the default colour #f2e6c9 (lines and the bar cover the rest).
+  const filled = await page.evaluate(() => {
+    const canvas = document.querySelector('.frame canvas');
+    const g = new OffscreenCanvas(canvas.width, canvas.height).getContext('2d');
+    g.drawImage(canvas, 0, 0);
+    const d = g.getImageData(0, 0, canvas.width, canvas.height).data;
+    let near = 0;
+    for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] - 0xf2) + Math.abs(d[i + 1] - 0xe6) + Math.abs(d[i + 2] - 0xc9) < 30) near++;
+    return near / (d.length / 4);
+  });
+  check('a transparent picture offers a background, and the chosen colour fills behind it', filled > 0.3, `${Math.round(filled * 100)}% of pixels`);
   const origin = new URL(url).origin;
   const ownCode = (r) => r.method === 'GET' && r.url.startsWith(`${origin}/assets/`) && /\.(js|wasm)$/.test(r.url);
   const stray = requestsAfterLoad.filter((r) => !ownCode(r));

@@ -13,12 +13,14 @@
   import { PRESETS } from '../../core/presets';
   import { acceptStill, decodeStill, fileFromEvent } from '../../core/still';
   import { createTimelineClient, timelineBackend } from '../../core/timeline';
+  import BackgroundControls from './BackgroundControls.svelte';
+  import { backgroundActive, paintBackground } from './background';
   import LightControls from './LightControls.svelte';
   import MaskControls from './MaskControls.svelte';
   import Timeline from './Timeline.svelte';
   import { DEFAULT_LOOK, drawsLines } from './look';
   import { changedRect, createHistory, readRect, undoKey, writeRect, type Rect } from './history';
-  import { computeMask, maskSize } from './mask';
+  import { computeMask, hasTransparency, maskSize } from './mask';
   import { createImageOpener } from './open-image';
   import { createPaint, type Brush, type Paint } from './paint';
   import { audioGapsFor, centerFromPointer, impactFor, MAX_HOLDS, newImpact, newProject, outputDurationUs, outputIndexAt, requestFor, type Project, type Timing } from './project';
@@ -39,6 +41,11 @@
 
   let hasSource = $state(false);
   let isClip = $state(false);
+  /** The still has transparent pixels, so it can be put over a background. */
+  let stillHasAlpha = $state(false);
+  /** The user's background image; like the picture, it is not part of the project or its history. */
+  let bgImage = $state.raw<ImageBitmap | null>(null);
+  let bgImageName = $state<string | null>(null);
   let size = $state({ width: 1, height: 1 });
   let message = $state<string | null>(null);
   let opening = $state(false);
@@ -194,6 +201,48 @@
     dirty = true;
   }
 
+  // ---------- background ----------
+
+  /** Read at mask size: enough to see whether a character was cut out, without reading a large picture whole. */
+  function pictureHasTransparency(image: ImageBitmap): boolean {
+    const m = maskSize(image.width, image.height);
+    const ctx = new OffscreenCanvas(m.width, m.height).getContext('2d', { willReadFrequently: true })!;
+    ctx.drawImage(image, 0, 0, m.width, m.height);
+    return hasTransparency(ctx.getImageData(0, 0, m.width, m.height).data);
+  }
+
+  /** What the renderer draws behind the still, or null for white. */
+  function backgroundPainter(): ((ctx: OffscreenCanvasRenderingContext2D, width: number, height: number) => void) | null {
+    if (isClip || !stillHasAlpha || !backgroundActive(project.background, !!bgImage)) return null;
+    const settings = $state.snapshot(project.background);
+    const image = bgImage;
+    return (ctx, width, height) => paintBackground(ctx, width, height, settings, image);
+  }
+
+  // Undo and redo change the project, so the background follows them like every other setting.
+  $effect(() => {
+    if (!hasSource || isClip || !renderer) return;
+    void JSON.stringify(project.background);
+    void bgImage;
+    renderer.setBackground(backgroundPainter());
+    dirty = true;
+  });
+
+  async function pickBackgroundImage(file: File) {
+    if (!acceptStill(file.type)) {
+      message = t('impact.unsupported');
+      return;
+    }
+    try {
+      const image = await decodeStill(file);
+      bgImage?.close();
+      bgImage = image;
+      bgImageName = file.name;
+    } catch {
+      message = t('impact.decodeFailed');
+    }
+  }
+
   // ---------- drawing ----------
 
   function optionsFor(i: number, overlay: boolean): DrawOptions {
@@ -218,6 +267,10 @@
   // ---------- opening files ----------
 
   function closeSource() {
+    bgImage?.close();
+    bgImage = null;
+    bgImageName = null;
+    stillHasAlpha = false;
     playToken++;
     if (source?.kind === 'still') source.image.close();
     if (source?.kind === 'clip') source.clip.dispose();
@@ -273,6 +326,7 @@
     }
     closeSource();
     trim = null;
+    stillHasAlpha = pictureHasTransparency(image);
     startOver({ kind: 'still', image }, image.width, image.height, stillTiming(), newProject());
     playing = !reduceMotion;
     playStart = performance.now();
@@ -602,6 +656,7 @@
     if (source!.kind === 'still') {
       const image = source!.image;
       r.setImage(image);
+      r.setBackground(backgroundPainter());
       const drawAny = async (i: number, linesOnly = false) => drawWith(r, i, image, false, linesOnly);
       return { surface, draw: (i) => drawAny(i), drawAny, audio: async () => null, close: () => r.dispose() };
     }
@@ -992,6 +1047,10 @@
             onchange={() => (dirty = true)}
             onapplyall={project.impacts.length > 1 ? lookToAll : undefined}
           />
+        {/if}
+
+        {#if !isClip && stillHasAlpha}
+          <BackgroundControls bind:background={project.background} imageName={bgImageName} disabled={!!progress} onpickimage={pickBackgroundImage} />
         {/if}
 
         <MaskControls
