@@ -124,7 +124,7 @@ export function evalCurve(c: Curve, u: number): number {
   return k[k.length - 1][1];
 }
 
-const NO_LINES: LinesParams = { kind: 'none', center: [0.5, 0.5], amount: 0, phase: 0, seed: 0 };
+const NO_LINES: LinesParams = { kind: 'none', center: [0.5, 0.5], amount: 0, phase: 0, seed: 0, travel: 0, steadySeed: 0 };
 const NO_SMEAR_CURVE: Curve = { keys: [[0, 0]], ease: 'linear' };
 
 interface Raw {
@@ -201,7 +201,15 @@ function evaluate(presets: Preset[], source: TimelineRequest): TimelineResult {
 
       const amount = evalCurve(p.lines.amount, u) * I;
       if (f.lines === null || amount > f.lines.amount) {
-        f.lines = { kind: p.lines.kind, center: [imp.center[0], imp.center[1]], amount, phase: p.lines.spinTurns * u, seed: hash32(req.seed, k, Math.floor(i / 2), 0) };
+        f.lines = {
+          kind: p.lines.kind,
+          center: [imp.center[0], imp.center[1]],
+          amount,
+          phase: p.lines.spinTurns * u,
+          seed: hash32(req.seed, k, Math.floor(i / 2), 0),
+          travel: (p.lines.travel ?? 0) * u,
+          steadySeed: hash32(req.seed, k, 0, 3),
+        };
         f.linesOwner = k;
       }
       const smear = (p.smear?.max ?? 0) * evalCurve(p.smear?.amount ?? NO_SMEAR_CURVE, u) * I;

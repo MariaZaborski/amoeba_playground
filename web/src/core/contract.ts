@@ -6,7 +6,8 @@ export interface Preset {
   id: string;
   spanUs: { min: number; max: number };
   flashes: { frame: number; style: Exclude<FlashStyle, 'none'> }[];
-  lines: { kind: 'focus'; amount: Curve; spinTurns: number };
+  /** travel: picture heights speed lines move over the impact's span, 0..4; absent means 0. */
+  lines: { kind: 'focus'; amount: Curve; spinTurns: number; travel?: number };
   shake: { amount: Curve; amplitude: number };
   zoom: { amount: Curve; max: number };
   smear?: { amount: Curve; max: number };
@@ -17,7 +18,11 @@ export interface Impact { at: number; preset: string; sliders: { intensity: numb
 /** One source frame shown for longer (clips only). */
 export interface Hold { at: number; durationUs: number }
 export interface TimelineRequest { version: 1; frameTimes: number[]; duration: number; loops: boolean; seed: number; intense: boolean; impacts: Impact[]; holds?: Hold[] }
-export interface LinesParams { kind: 'none' | 'focus'; center: [number, number]; amount: number; phase: number; seed: number }
+/**
+ * `seed` changes every 2 frames (lines redrawn on twos); `steadySeed` stays the same through an impact, for lines that
+ * keep their shape while they move. `travel`: picture heights those lines have moved since the impact began.
+ */
+export interface LinesParams { kind: 'none' | 'focus'; center: [number, number]; amount: number; phase: number; seed: number; travel: number; steadySeed: number }
 export interface SmearParams { center: [number, number]; amount: number }
 /**
  * One output frame. `impact` is the index of the impact that owns the frame's flash, or -1 when the flash is none.

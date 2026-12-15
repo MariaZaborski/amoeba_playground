@@ -186,6 +186,8 @@ export function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas): Ren
       gl.uniform2f(fu('u_linesCenter'), frame.lines.center[0], frame.lines.center[1]);
       gl.uniform1f(fu('u_linesPhase'), frame.lines.phase);
       gl.uniform1ui(fu('u_linesSeed'), frame.lines.seed >>> 0);
+      gl.uniform1ui(fu('u_linesSteadySeed'), frame.lines.steadySeed >>> 0);
+      gl.uniform1f(fu('u_linesTravel'), frame.lines.travel);
       gl.uniform1i(fu('u_linesShape'), look.lines);
       gl.uniform1f(fu('u_linesLength'), look.lineLength);
       gl.uniform1f(fu('u_smearAmount'), frame.smear.amount);

@@ -41,7 +41,8 @@
       ],
       "ease": "linear"
     },
-    "spinTurns": 0.03
+    "spinTurns": 0.03,
+    "travel": 1.5
   },
   "shake": {
     "amount": {

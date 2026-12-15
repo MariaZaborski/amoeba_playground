@@ -62,14 +62,14 @@ Unknown extra fields are ignored. An impact without `shake` behaves as `{ "stren
   "id": "punch",
   "spanUs": { "min": 400000, "max": 1600000 },
   "flashes": [ { "frame": 0, "style": "invert" }, { "frame": 2, "style": "highContrast" } ],
-  "lines": { "kind": "focus", "amount": { "keys": [[0, 1], [0.7, 1], [1, 0]], "ease": "linear" }, "spinTurns": 0.05 },
+  "lines": { "kind": "focus", "amount": { "keys": [[0, 1], [0.7, 1], [1, 0]], "ease": "linear" }, "spinTurns": 0.05, "travel": 1.5 },
   "shake": { "amount": { "keys": [[0, 1], [0.5, 0]], "ease": "outCubic" }, "amplitude": 0.03 },
   "zoom":  { "amount": { "keys": [[0, 1], [1, 0]], "ease": "outCubic" }, "max": 0.15 },
   "smear": { "amount": { "keys": [[0, 1], [1, 0]], "ease": "outQuad" }, "max": 0.6 }
 }
 ```
 
-Flash styles: `invert`, `highContrast`, and the two monochrome frames lit from the impact point: `light` (light on black: only what faces the point is white) and `shadow` (shadow on white: what faces away is black). `smear` is optional; a preset without it has no smear (as if its curve were `[[0, 0]]` and `max` 0).
+Flash styles: `invert`, `highContrast`, and the two monochrome frames lit from the impact point: `light` (light on black: only what faces the point is white) and `shadow` (shadow on white: what faces away is black). `smear` is optional; a preset without it has no smear (as if its curve were `[[0, 0]]` and `max` 0). `lines.travel` is optional: how many picture heights speed lines move over the impact's span, 0 to 4; absent means 0.
 
 A **curve** has one or more keys `[u, v]` with `u` strictly increasing in 0..1 and `v` in 0..1. Its value at `u`:
 
@@ -78,7 +78,7 @@ A **curve** has one or more keys `[u, v]` with `u` strictly increasing in 0..1 a
 
 Eases: `linear` is `p`; `outQuad` is `1 - (1-p)*(1-p)`; `outCubic` is `1 - (1-p)*(1-p)*(1-p)`. Only `+ - * /` are used, so both runtimes produce the same doubles.
 
-Presets are checked when read. A wrong JSON shape (including a flash style other than `invert`, `highContrast`, `light` or `shadow`, or a lines kind other than `focus`) is a `badJson` at `""`. These are a `badValue`, with paths such as `presets[0].lines.amount`: `spanUs` not `0 <= min <= max`; a flash `frame` below 0; a curve with no keys, a `u` that does not strictly increase, or a `u` or `v` outside 0..1; a `smear.max` outside 0..1.
+Presets are checked when read. A wrong JSON shape (including a flash style other than `invert`, `highContrast`, `light` or `shadow`, or a lines kind other than `focus`) is a `badJson` at `""`. These are a `badValue`, with paths such as `presets[0].lines.amount`: `spanUs` not `0 <= min <= max`; a flash `frame` below 0; a curve with no keys, a `u` that does not strictly increase, or a `u` or `v` outside 0..1; a `smear.max` outside 0..1; a `lines.travel` outside 0..4.
 
 ## Output frames (holds)
 
@@ -99,7 +99,7 @@ For impact `k` with preset `p`, intensity `I`, length `L`:
 - Span `S = p.spanUs.min + (p.spanUs.max - p.spanUs.min) * L`.
 - For frame `i`: `dt = (t[i] - at) mod D` (never negative) when `loops`, else `t[i] - at`. The impact is **active** on frame `i` when `0 <= dt < S`. Then `u = dt / S`.
 - When active:
-  - lines candidate: kind `p.lines.kind`, center the impact's `center`, amount `curve(p.lines.amount, u) * I`, phase `p.lines.spinTurns * u`, seed `hash32(seed, k, i div 2, 0)`;
+  - lines candidate: kind `p.lines.kind`, center the impact's `center`, amount `curve(p.lines.amount, u) * I`, phase `p.lines.spinTurns * u`, seed `hash32(seed, k, i div 2, 0)` (new every 2 frames), travel `p.lines.travel * u`, steadySeed `hash32(seed, k, 0, 3)` (the same on every frame of the impact, for speed lines that keep their shape while they move);
   - shake contribution, with the impact's `shake` (strength `G`, length `Λ`, axis, rate `R`): none when `Λ = 0` or `u / Λ >= 1`; otherwise `x = p.shake.amplitude * G * curve(p.shake.amount, u / Λ) * I * signed(hash32(seed, k, i div R, 1))`, and `y` the same with channel 2; axis `"x"` makes `y` 0, axis `"y"` makes `x` 0;
   - zoom factor: `1 + p.zoom.max * curve(p.zoom.amount, u) * I`;
   - smear candidate: center the impact's `center`, amount `p.smear.max * curve(p.smear.amount, u) * I`.
@@ -107,7 +107,7 @@ For impact `k` with preset `p`, intensity `I`, length `L`:
 
 Combining impacts, processed in list order:
 
-- **lines:** the candidate with the greatest amount; on a tie, the lowest `k`. With no candidate, or amount 0: `{ "kind": "none", "center": [0.5, 0.5], "amount": 0, "phase": 0, "seed": 0 }`.
+- **lines:** the candidate with the greatest amount; on a tie, the lowest `k`. With no candidate, or amount 0: `{ "kind": "none", "center": [0.5, 0.5], "amount": 0, "phase": 0, "seed": 0, "travel": 0, "steadySeed": 0 }`.
 - **shake:** the sum of contributions; `[0, 0]` with none.
 - **zoom:** the product of factors; `1` with none.
 - **smear:** like the lines: the greatest amount; on a tie, the lowest `k`. With no candidate, or amount 0: `{ "center": [0.5, 0.5], "amount": 0 }`.
@@ -127,7 +127,7 @@ Skipped entirely when `intense` is true.
 ```json
 { "ok": true, "version": 1,
   "frames": [ { "flash": "light", "impact": 0,
-                "lines": { "kind": "focus", "center": [0.5, 0.5], "amount": 0.8, "phase": 0, "seed": 2274029318 },
+                "lines": { "kind": "focus", "center": [0.5, 0.5], "amount": 0.8, "phase": 0, "seed": 2274029318, "travel": 0, "steadySeed": 1583779482 },
                 "smear": { "center": [0.5, 0.5], "amount": 0.48 },
                 "shake": [0.0014, -0.0022], "zoom": 1.12, "source": 0, "timeUs": 0 } ],
   "limited": [ { "impact": 2, "reason": "flashLimit" } ] }

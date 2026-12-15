@@ -22,7 +22,7 @@ genCurve = do
   curve (zip us vs) <$> elements [Linear, OutQuad, OutCubic]
 
 -- | Span min 100000 to 500000 us, max from min to 2000000; 0 to 6 flashes of
--- any style at offsets 0 to 10; valid curves; smear max 0 to 1.
+-- any style at offsets 0 to 10; valid curves; lines travel 0 to 4; smear max 0 to 1.
 genPreset :: Gen Preset
 genPreset = do
   spanMin <- choose (100000, 500000)
@@ -32,6 +32,7 @@ genPreset = do
   Preset "generated" spanMin spanMax flashes LinesFocus
     <$> genCurve
     <*> choose (0, 1)
+    <*> choose (0, 4)
     <*> genCurve
     <*> choose (0, 0.1)
     <*> genCurve

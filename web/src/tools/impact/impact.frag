@@ -17,6 +17,8 @@ uniform float u_linesAmount; // 0 = no lines
 uniform vec2 u_linesCenter;  // 0..1, origin top-left
 uniform float u_linesPhase;  // rotation in turns
 uniform uint u_linesSeed;
+uniform uint u_linesSteadySeed; // the same through an impact: speed lines keep their shape while they travel
+uniform float u_linesTravel;    // picture heights speed lines have moved since the impact began
 uniform int u_linesShape;    // 0 none, 1 rays, 2 spikes, 3 speed
 uniform float u_linesLength; // longest line, in picture heights
 uniform float u_smearAmount; // 0..1 from the timeline
@@ -45,6 +47,11 @@ uint hashU(uint x) {
 
 float rand(uint bin, uint channel) {
   return float(hashU(bin * 3u + channel + hashU(u_linesSeed))) / 4294967296.0;
+}
+
+// For speed lines: one value per lane and streak, the same on every frame of the impact.
+float steadyRand(uint lane, uint streak, uint channel) {
+  return float(hashU(hashU(lane * 3u + channel + hashU(u_linesSteadySeed)) + streak)) / 4294967296.0;
 }
 
 // The tone texture was drawn by pass 1 into a framebuffer, whose rows run bottom to top.
@@ -87,29 +94,39 @@ float spikes(vec2 p, float r, float turns) {
   return 1.0 - smoothstep(half_ - aa, half_ + aa, abs(local));
 }
 
-// Speed lines: wavy streaks parallel to u_direction, trailing behind the point (opposite the way it moves),
-// drawn on the background only.
+// Speed lines: wavy streaks parallel to u_direction, behind the point (opposite the way it moves), drawn on the
+// background only. Each lane holds a row of streaks that travels backward by u_linesTravel, so they fly past.
 float speed(vec2 p, vec2 src) {
   const float LANE = 0.016;
-  float along = dot(p, u_direction);
+  float behind = -dot(p, u_direction);
   float across = dot(p, vec2(-u_direction.y, u_direction.x));
+  // How far behind the point streaks reach; they fade in just behind the point and out over the last part.
+  float reach = 0.06 + u_linesAmount * (0.3 + 1.2 * u_linesLength);
+  if (behind < 0.02 || behind > reach) return 0.0;
   float a = across / LANE + 4096.0;
   uint lane = uint(floor(a));
-  float wave = 0.25 * sin(along * 30.0 + TAU * rand(lane, 5u));
+  // Position along the lane in the streaks' own frame, so the waves travel with them.
+  float x = behind - u_linesTravel;
+  float wave = 0.25 * sin(x * 30.0 + TAU * steadyRand(lane, 0u, 5u));
   lane = uint(floor(a + wave));
   float local = fract(a + wave) - 0.5;
   // Lanes thin out away from the point's own line.
   float side = abs(across) / (0.15 + 0.35 * u_linesLength);
-  if (rand(lane, 0u) < 0.45 + 0.55 * side) return 0.0;
-  float start = 0.04 + 0.2 * rand(lane, 1u);
-  float len = (0.3 + 0.7 * rand(lane, 2u)) * u_linesAmount * u_linesLength * 1.6;
-  float s = (-along - start) / max(len, 1e-3);
+  if (steadyRand(lane, 0u, 0u) < 0.45 + 0.55 * side) return 0.0;
+  // One streak per cell along the lane, of random length and place, some cells empty.
+  float cell = 0.12 + 0.5 * u_linesLength;
+  float c = x / cell + 4096.0 + 8.0 * steadyRand(lane, 0u, 1u);
+  uint streak = uint(floor(c));
+  if (steadyRand(lane, streak, 6u) < 0.35) return 0.0;
+  float len = 0.35 + 0.55 * steadyRand(lane, streak, 2u);
+  float s = (fract(c) - (1.0 - len) * steadyRand(lane, streak, 7u)) / len;
   if (s < 0.0 || s > 1.0) return 0.0;
-  float half_ = (0.08 + 0.22 * rand(lane, 4u)) * pow(sin(3.14159265 * s), 0.6);
+  float fade = smoothstep(0.02, 0.08, behind) * (1.0 - smoothstep(0.6 * reach, reach, behind));
+  float half_ = (0.08 + 0.22 * steadyRand(lane, streak, 4u)) * pow(sin(3.14159265 * s), 0.6) * fade;
   float aa = 1.0 / (LANE * u_size.y) + 1e-4;
   vec3 paint = texture(u_paint, src).rgb;
   float subject = clamp(texture(u_mask, src).r + paint.r - paint.g, 0.0, 1.0);
-  return (1.0 - smoothstep(half_ - aa, half_ + aa, abs(local))) * (1.0 - step(0.5, subject));
+  return (1.0 - smoothstep(half_ - aa, half_ + aa, abs(local))) * fade * (1.0 - step(0.5, subject));
 }
 
 vec3 flashed(vec3 c) {
