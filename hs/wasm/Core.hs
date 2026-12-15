@@ -1,8 +1,9 @@
 -- | The browser entry point: JavaScript calls `evaluate` with the presets and the request as JSON
--- text and gets the result as JSON text. Nothing else lives here (docs/setup-wasm.md).
+-- text and gets the result as JSON text, and `readLink` with the presets, the timing and a preset
+-- link to get the link fitted to that timing. Nothing else lives here (docs/setup-wasm.md).
 module Main (main) where
 
-import Amoeba.Api (evaluateJson)
+import Amoeba.Api (evaluateJson, readLinkJson)
 import qualified Data.ByteString.Lazy as BL
 import qualified Data.Text as T
 import qualified Data.Text.Encoding as TE
@@ -18,7 +19,17 @@ foreign export javascript "evaluate sync"
   evaluateJs :: JSString -> JSString -> IO JSString
 
 evaluateJs :: JSString -> JSString -> IO JSString
-evaluateJs presets request = pure (toJSString (T.unpack (decode (evaluateJson (encode presets) (encode request)))))
-  where
-    encode = BL.fromStrict . TE.encodeUtf8 . T.pack . fromJSString
-    decode = TE.decodeUtf8With TE.lenientDecode . BL.toStrict
+evaluateJs presets request = pure (toText (evaluateJson (fromText presets) (fromText request)))
+
+-- Synchronous and total too.
+foreign export javascript "readLink sync"
+  readLinkJs :: JSString -> JSString -> JSString -> IO JSString
+
+readLinkJs :: JSString -> JSString -> JSString -> IO JSString
+readLinkJs presets timing link = pure (toText (readLinkJson (fromText presets) (fromText timing) (fromText link)))
+
+fromText :: JSString -> BL.ByteString
+fromText = BL.fromStrict . TE.encodeUtf8 . T.pack . fromJSString
+
+toText :: BL.ByteString -> JSString
+toText = toJSString . T.unpack . TE.decodeUtf8With TE.lenientDecode . BL.toStrict

@@ -21,6 +21,7 @@ library
                     Amoeba.Export.Png
                     Amoeba.Export.Quantize
                     Amoeba.Hash
+                    Amoeba.Link
                     Amoeba.Timeline
                     Amoeba.Timeline.Curve
                     Amoeba.Timeline.Eval
@@ -40,6 +41,7 @@ test-suite spec
                     FlashSpec
                     Gen
                     HashSpec
+                    LinkSpec
                     TimelineSpec
   build-depends:    amoeba, base, hspec, QuickCheck, aeson, bytestring, text, directory, filepath, containers
 
@@ -60,7 +62,7 @@ executable amoeba-core
   main-is:          Core.hs
   if arch(wasm32)
     build-depends:  amoeba, base, bytestring, text, ghc-experimental
-    ghc-options:    -no-hs-main -optl-mexec-model=reactor "-optl-Wl,--export=evaluate"
+    ghc-options:    -no-hs-main -optl-mexec-model=reactor "-optl-Wl,--export=evaluate" "-optl-Wl,--export=readLink"
   else
     buildable:      False
 

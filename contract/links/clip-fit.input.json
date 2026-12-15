@@ -1,0 +1,84 @@
+{
+  "timing": {
+    "frameTimes": [
+      0,
+      40000,
+      80000,
+      120000,
+      160000
+    ],
+    "duration": 200000,
+    "loops": false
+  },
+  "link": {
+    "version": 1,
+    "intense": false,
+    "impacts": [
+      {
+        "at": 0,
+        "preset": "sakuga",
+        "sliders": {
+          "intensity": 0.8,
+          "length": 0.5
+        },
+        "center": [
+          0.25,
+          0.7
+        ]
+      },
+      {
+        "at": 900000,
+        "preset": "punch",
+        "sliders": {
+          "intensity": 0.8,
+          "length": 0.5
+        },
+        "center": [
+          0.5,
+          0.5
+        ]
+      },
+      {
+        "at": 80000,
+        "preset": "flare",
+        "sliders": {
+          "intensity": 0.8,
+          "length": 0.5
+        },
+        "center": [
+          0.5,
+          0.5
+        ],
+        "shake": {
+          "strength": 1.5,
+          "length": 0.5,
+          "axis": "x",
+          "rate": 2
+        }
+      }
+    ],
+    "holds": [
+      {
+        "at": 30000,
+        "durationUs": 250000
+      },
+      {
+        "at": 35000,
+        "durationUs": 100000
+      },
+      {
+        "at": 900000,
+        "durationUs": 100000
+      }
+    ],
+    "web": {
+      "looks": [
+        {}
+      ],
+      "mask": {},
+      "background": {
+        "kind": "none"
+      }
+    }
+  }
+}

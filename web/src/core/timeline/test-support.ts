@@ -1,5 +1,5 @@
 // Test-only helpers shared by the timeline tests.
-import type { FlashStyle, Preset, TimelineRequest } from '../contract';
+import type { FlashStyle, LinkTiming, Preset, TimelineRequest } from '../contract';
 import { hash32, unit } from '../hash';
 import punchJson from '../../../../contract/presets/punch.json';
 import { PRESETS } from '../presets';
@@ -24,6 +24,27 @@ export function load(name: string): TimelineRequest {
 
 export function loadResult(name: string): unknown {
   const v = examples[`../../../../contract/examples/${name}.result.json`];
+  return v === undefined ? undefined : structuredClone(v);
+}
+
+const links = import.meta.glob('../../../../contract/links/*.json', { eager: true, import: 'default' });
+
+export function linkExampleNames(): string[] {
+  return Object.keys(links)
+    .filter((p) => p.endsWith('.input.json'))
+    .map((p) => p.split('/').pop()!.replace('.input.json', ''))
+    .sort();
+}
+
+/** A links example: the timing, and the link as the text a URL would carry. */
+export function loadLink(name: string): { timing: LinkTiming; linkJson: string } {
+  const v = links[`../../../../contract/links/${name}.input.json`] as { timing: LinkTiming; link: unknown } | undefined;
+  if (v === undefined) throw new Error(`no links example ${name}`);
+  return { timing: structuredClone(v.timing), linkJson: JSON.stringify(v.link) };
+}
+
+export function loadLinkResult(name: string): unknown {
+  const v = links[`../../../../contract/links/${name}.result.json`];
   return v === undefined ? undefined : structuredClone(v);
 }
 

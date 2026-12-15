@@ -1,0 +1,17 @@
+{
+  "timing": {
+    "frameTimes": [
+      0,
+      40000,
+      80000,
+      120000,
+      160000
+    ],
+    "duration": 200000,
+    "loops": false
+  },
+  "link": {
+    "version": 2,
+    "timeline": {}
+  }
+}

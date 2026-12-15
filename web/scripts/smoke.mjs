@@ -249,6 +249,35 @@ try {
     return near / (d.length / 4);
   });
   check('a transparent picture offers a background, and the chosen colour fills behind it', filled > 0.3, `${Math.round(filled * 100)}% of pixels`);
+
+  phase = 'link';
+  // Copy a preset link, open it in a new tab, open the same picture there: the settings come back, intense mode waits
+  // for a yes, and the link leaves the address bar.
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(url).origin });
+  await page.getByLabel('Intensity', { exact: true }).fill('0.35');
+  await page.getByLabel(/Intense mode:/).check();
+  await page.getByRole('button', { name: 'Copy link' }).click();
+  await page.waitForSelector('text=Link copied.', { timeout: 10000 });
+  const link = await page.evaluate(() => navigator.clipboard.readText());
+  const tab = await context.newPage();
+  tab.on('pageerror', (e) => consoleErrors.push(String(e)));
+  await tab.goto(link, { waitUntil: 'networkidle' });
+  await tab.waitForSelector('text=Open a picture or clip to use them', { timeout: 30000 });
+  await tab.setInputFiles('input[type=file]', { name: 'cutout.png', mimeType: 'image/png', buffer: Buffer.from(cutout) });
+  await tab.waitForSelector('text=Settings from the link are in', { timeout: 30000 });
+  const got = {
+    intensity: await tab.getByLabel('Intensity', { exact: true }).inputValue(),
+    color: await tab.getByLabel('Color', { exact: true }).isChecked(),
+    intense: await tab.getByLabel(/Intense mode:/).isChecked(),
+    asked: await tab.isVisible('text=Turn on intense mode'),
+    hash: await tab.evaluate(() => location.hash),
+  };
+  check(
+    'a copied link brings the settings to a new tab, asks before intense mode and leaves the address',
+    got.intensity === '0.35' && got.color && !got.intense && got.asked && got.hash === '',
+    `${JSON.stringify(got)}, link of ${link.length} characters`,
+  );
+  await tab.close();
   const origin = new URL(url).origin;
   const ownCode = (r) => r.method === 'GET' && r.url.startsWith(`${origin}/assets/`) && /\.(js|wasm)$/.test(r.url);
   const stray = requestsAfterLoad.filter((r) => !ownCode(r));

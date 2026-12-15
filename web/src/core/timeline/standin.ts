@@ -1,7 +1,22 @@
 // TODO(hs-port): replaced by the Haskell core module; delete after the swap.
 // A TypeScript copy of the timeline described in contract/README.md (Contract v1).
 // The golden files in contract/examples, written by the Haskell side, keep the two in step.
-import type { Curve, ErrorCode, FlashStyle, FrameParams, Impact, LinesParams, Preset, ShakeSettings, SmearParams, TimelineRequest, TimelineResult } from '../contract';
+import type {
+  Curve,
+  ErrorCode,
+  FlashStyle,
+  FrameParams,
+  Hold,
+  Impact,
+  LinesParams,
+  LinkResult,
+  LinkTiming,
+  Preset,
+  ShakeSettings,
+  SmearParams,
+  TimelineRequest,
+  TimelineResult,
+} from '../contract';
 import { hash32, signed } from '../hash';
 
 const MAX_FRAMES = 4000;
@@ -32,6 +47,19 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v);
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
+const isHoldShape = (h: unknown): h is Hold => isObject(h) && isInt(h.at) && isInt(h.durationUs);
+const isImpactShape = (i: unknown): i is Impact =>
+  isObject(i) &&
+  isInt(i.at) &&
+  typeof i.preset === 'string' &&
+  isObject(i.sliders) &&
+  isNum(i.sliders.intensity) &&
+  isNum(i.sliders.length) &&
+  Array.isArray(i.center) &&
+  i.center.every(isNum) &&
+  (i.shake === undefined ||
+    (isObject(i.shake) && isNum(i.shake.strength) && isNum(i.shake.length) && typeof i.shake.axis === 'string' && isInt(i.shake.rate)));
+
 function hasContractShape(v: unknown): v is TimelineRequest {
   if (!isObject(v)) return false;
   const { version, frameTimes, duration, loops, seed, intense, impacts } = v;
@@ -40,20 +68,8 @@ function hasContractShape(v: unknown): v is TimelineRequest {
   if (!Array.isArray(frameTimes) || !frameTimes.every(isInt)) return false;
   if (!Array.isArray(impacts)) return false;
   const holds = v.holds;
-  if (holds !== undefined && !(Array.isArray(holds) && holds.every((h) => isObject(h) && isInt(h.at) && isInt(h.durationUs)))) return false;
-  return impacts.every(
-    (i) =>
-      isObject(i) &&
-      isInt(i.at) &&
-      typeof i.preset === 'string' &&
-      isObject(i.sliders) &&
-      isNum(i.sliders.intensity) &&
-      isNum(i.sliders.length) &&
-      Array.isArray(i.center) &&
-      i.center.every(isNum) &&
-      (i.shake === undefined ||
-        (isObject(i.shake) && isNum(i.shake.strength) && isNum(i.shake.length) && typeof i.shake.axis === 'string' && isInt(i.shake.rate))),
-  );
+  if (holds !== undefined && !(Array.isArray(holds) && holds.every(isHoldShape))) return false;
+  return impacts.every(isImpactShape);
 }
 
 function badValue(path: string, message: string): never {
@@ -64,17 +80,28 @@ function validate(presets: Preset[], v: unknown): TimelineRequest {
   if (!hasContractShape(v)) throw new ContractFailure('badJson', '', 'request is not a Contract v1 object');
   if (v.version !== 1) throw new ContractFailure('badVersion', 'version', 'expected version 1');
 
-  const t = v.frameTimes;
+  const last = checkFrameTimes(v.frameTimes);
+  if (v.duration <= last || v.duration > MAX_DURATION_US) badValue('duration', 'duration must exceed the last frame time and be at most 61 s');
+  if (v.seed < 0 || v.seed > MAX_SEED) badValue('seed', 'seed must fit in 32 bits');
+  checkImpacts(presets, v.impacts, last);
+  const holds = v.holds ?? [];
+  if (v.loops && holds.length > 0) badValue('holds', 'holds are for clips, not loops');
+  const times = new Set(v.frameTimes);
+  checkHolds(holds, (at) => times.has(at), 'a hold starts on a frame time, after the hold before it');
+  return v;
+}
+
+/** Checks the frame times and returns the last one. */
+function checkFrameTimes(t: number[]): number {
   if (t.length < 1 || t.length > MAX_FRAMES) badValue('frameTimes', `expected 1 to ${MAX_FRAMES} frame times`);
   if (t[0] !== 0) badValue('frameTimes[0]', 'the first frame time must be 0');
   for (let i = 1; i < t.length; i++) if (t[i] <= t[i - 1]) badValue(`frameTimes[${i}]`, 'frame times must increase');
-  const last = t[t.length - 1];
+  return t[t.length - 1];
+}
 
-  if (v.duration <= last || v.duration > MAX_DURATION_US) badValue('duration', 'duration must exceed the last frame time and be at most 61 s');
-  if (v.seed < 0 || v.seed > MAX_SEED) badValue('seed', 'seed must fit in 32 bits');
-  if (v.impacts.length > MAX_IMPACTS) badValue('impacts', `at most ${MAX_IMPACTS} impacts`);
-
-  v.impacts.forEach((imp, k) => {
+function checkImpacts(presets: Preset[], impacts: Impact[], last: number): void {
+  if (impacts.length > MAX_IMPACTS) badValue('impacts', `at most ${MAX_IMPACTS} impacts`);
+  impacts.forEach((imp, k) => {
     const p = `impacts[${k}]`;
     if (imp.at < 0 || imp.at > last) badValue(`${p}.at`, 'impact must fall within the frames');
     if (!presets.some((pr) => pr.id === imp.preset)) throw new ContractFailure('unknownPreset', `${p}.preset`, `no preset "${imp.preset}"`);
@@ -90,16 +117,88 @@ function validate(presets: Preset[], v: unknown): TimelineRequest {
       if (!(s.rate >= 1 && s.rate <= 4)) badValue(`${p}.shake.rate`, 'expected 1 to 4');
     }
   });
+}
 
-  const holds = v.holds ?? [];
-  if (v.loops && holds.length > 0) badValue('holds', 'holds are for clips, not loops');
+/** At most MAX_HOLDS, each starting where `allowed` says, in order, lasting 1 to 1000000 us. */
+function checkHolds(holds: Hold[], allowed: (at: number) => boolean, atMessage: string): void {
   if (holds.length > MAX_HOLDS) badValue('holds', `at most ${MAX_HOLDS} holds`);
-  const times = new Set(t);
   holds.forEach((h, k) => {
-    if (!times.has(h.at) || (k > 0 && h.at <= holds[k - 1].at)) badValue(`holds[${k}].at`, 'a hold starts on a frame time, after the hold before it');
+    if (!allowed(h.at) || (k > 0 && h.at <= holds[k - 1].at)) badValue(`holds[${k}].at`, atMessage);
     if (h.durationUs < 1 || h.durationUs > 1_000_000) badValue(`holds[${k}].durationUs`, 'expected 1 to 1000000');
   });
-  return v;
+}
+
+// ---------- preset links ----------
+
+/** Reads a preset link's timeline part and fits it to `timing`, as Amoeba.Link does (contract/README.md, "Preset links"). */
+export function readLinkStandin(presets: Preset[], timing: LinkTiming, linkJson: string): LinkResult {
+  try {
+    return fitLink(checkTiming(timing), checkLink(presets, linkJson));
+  } catch (e) {
+    if (e instanceof ContractFailure) return { ok: false, error: { code: e.code, path: e.path, message: e.message } };
+    throw e;
+  }
+}
+
+function checkTiming(timing: LinkTiming): LinkTiming {
+  try {
+    const last = checkFrameTimes(timing.frameTimes);
+    if (timing.duration <= last || timing.duration > MAX_DURATION_US) badValue('duration', 'duration must exceed the last frame time and be at most 61 s');
+    return timing;
+  } catch (e) {
+    if (e instanceof ContractFailure) throw new ContractFailure(e.code, e.path ? `timing.${e.path}` : 'timing', e.message);
+    throw e;
+  }
+}
+
+interface Link { intense: boolean; impacts: Impact[]; holds: Hold[] }
+
+function checkLink(presets: Preset[], text: string): Link {
+  let v: unknown;
+  try {
+    v = JSON.parse(text);
+  } catch {
+    throw new ContractFailure('badJson', '', 'a link is JSON');
+  }
+  if (!isObject(v) || !isInt(v.version)) throw new ContractFailure('badJson', '', 'a link has a version');
+  if (v.version !== 1) throw new ContractFailure('badVersion', 'version', 'this link was made by a different version of the tool');
+  const { intense, impacts, holds } = v;
+  if (typeof intense !== 'boolean' || !Array.isArray(impacts) || !impacts.every(isImpactShape)) throw new ContractFailure('badJson', '', 'not a v1 link');
+  if (holds !== undefined && !(Array.isArray(holds) && holds.every(isHoldShape))) throw new ContractFailure('badJson', '', 'not a v1 link');
+  checkImpacts(presets, impacts, MAX_DURATION_US);
+  checkHolds(holds ?? [], (at) => at >= 0 && at <= MAX_DURATION_US, 'a hold starts within 61 s, after the hold before it');
+  return { intense, impacts, holds: holds ?? [] };
+}
+
+function fitLink(timing: LinkTiming, link: Link): LinkResult {
+  const last = timing.frameTimes[timing.frameTimes.length - 1];
+  const keptImpacts = link.impacts.flatMap((imp, k) => (imp.at <= last ? [k] : []));
+  const holds: Hold[] = [];
+  const droppedHolds: number[] = [];
+  link.holds.forEach((h, k) => {
+    const at = timing.loops ? undefined : timing.frameTimes.find((t) => t >= h.at);
+    const previous = holds[holds.length - 1];
+    if (at === undefined || (previous && previous.at >= at)) droppedHolds.push(k);
+    else holds.push({ at, durationUs: h.durationUs });
+  });
+  return {
+    ok: true,
+    version: 1,
+    intense: link.intense,
+    impacts: keptImpacts.map((k) => {
+      const imp = link.impacts[k];
+      return {
+        at: imp.at,
+        preset: imp.preset,
+        sliders: { intensity: imp.sliders.intensity, length: imp.sliders.length },
+        center: [imp.center[0], imp.center[1]],
+        shake: { ...(imp.shake ?? DEFAULT_SHAKE) },
+      };
+    }),
+    keptImpacts,
+    holds,
+    droppedHolds,
+  };
 }
 
 // ---------- evaluation ----------

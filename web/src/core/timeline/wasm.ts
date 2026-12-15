@@ -1,9 +1,12 @@
 // The Haskell timeline core, compiled to WebAssembly by hs/build-wasm.sh. Loading follows docs/setup-wasm.md.
-import type { Preset, TimelineClient, TimelineResult } from '../contract';
+import type { LinkResult, Preset, TimelineClient, TimelineResult } from '../contract';
 import { instantiateGhcWasm, type BuildOutput } from '../ghcWasm';
 
 /** The `evaluate` export of amoeba-core.wasm: presets JSON and request JSON in, result JSON out. */
 export type EvaluateExport = (presetsJson: string, requestJson: string) => string;
+/** The `readLink` export: presets JSON, timing JSON and the link's text in, the fitted link JSON out. */
+export type ReadLinkExport = (presetsJson: string, timingJson: string, linkJson: string) => string;
+export interface CoreExports { evaluate: EvaluateExport; readLink: ReadLinkExport }
 
 export type { BuildOutput };
 
@@ -13,7 +16,7 @@ const built: BuildOutput = {
   jsffi: Object.values(import.meta.glob('../../wasm-out/amoeba-core.jsffi.js', { import: 'default' }))[0],
 };
 
-const loaded = new WeakMap<BuildOutput, Promise<EvaluateExport | null>>();
+const loaded = new WeakMap<BuildOutput, Promise<CoreExports | null>>();
 
 /** The wasm timeline client, or null when the build output is absent or fails to load (the page then uses the stand-in). */
 export async function loadWasmTimeline(presets: Preset[], output: BuildOutput = built): Promise<TimelineClient | null> {
@@ -22,19 +25,24 @@ export async function loadWasmTimeline(presets: Preset[], output: BuildOutput = 
     core = instantiate(output); // once per build output, so a failure is logged once
     loaded.set(output, core);
   }
-  const evaluate = await core;
-  return evaluate ? clientFor(evaluate, presets) : null;
+  const exports = await core;
+  return exports ? clientFor(exports, presets) : null;
 }
 
-export function clientFor(evaluate: EvaluateExport, presets: Preset[]): TimelineClient {
+export function clientFor(core: CoreExports, presets: Preset[]): TimelineClient {
   const presetsJson = JSON.stringify(presets);
-  return { evaluate: async (request) => JSON.parse(evaluate(presetsJson, JSON.stringify(request))) as TimelineResult };
+  return {
+    evaluate: async (request) => JSON.parse(core.evaluate(presetsJson, JSON.stringify(request))) as TimelineResult,
+    readLink: async (linkJson, timing) => JSON.parse(core.readLink(presetsJson, JSON.stringify(timing), linkJson)) as LinkResult,
+  };
 }
 
-async function instantiate(output: BuildOutput): Promise<EvaluateExport | null> {
+async function instantiate(output: BuildOutput): Promise<CoreExports | null> {
   if (!output.wasmUrl || !output.jsffi) return null;
   try {
-    return (await instantiateGhcWasm(output)).evaluate as EvaluateExport;
+    const { evaluate, readLink } = await instantiateGhcWasm(output);
+    if (typeof evaluate !== 'function' || typeof readLink !== 'function') throw new Error('amoeba-core.wasm lacks evaluate or readLink; rebuild it');
+    return { evaluate: evaluate as EvaluateExport, readLink: readLink as ReadLinkExport };
   } catch (e) {
     console.warn('The Haskell timeline could not load; using the TypeScript stand-in.', e);
     return null;

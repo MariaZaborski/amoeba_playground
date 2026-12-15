@@ -7,6 +7,7 @@ import qualified EvalSpec
 import qualified ExportSpec
 import qualified FlashSpec
 import qualified HashSpec
+import qualified LinkSpec
 import qualified TimelineSpec
 import Test.Hspec (hspec)
 
@@ -20,4 +21,5 @@ main = hspec $ do
   FlashSpec.spec
   TimelineSpec.spec
   ApiSpec.spec
+  LinkSpec.spec
   ExportSpec.spec
