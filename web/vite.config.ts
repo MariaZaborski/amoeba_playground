@@ -4,7 +4,7 @@ import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
-import { precacheUrls, serviceWorkerSource } from './src/pwa/precache';
+import { precacheUrls, serviceWorkerSource } from './src/pwa/precache.ts';
 
 /** Writes /sw.js (service-worker/sw.js) listing every file the build wrote, versioned by their contents. */
 function serviceWorker(): Plugin {
