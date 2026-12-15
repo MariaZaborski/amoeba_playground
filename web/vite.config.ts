@@ -1,9 +1,34 @@
 import { svelte } from '@sveltejs/vite-plugin-svelte';
-import { resolve } from 'node:path';
+import { createHash } from 'node:crypto';
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { join, relative, resolve, sep } from 'node:path';
+import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
+import { precacheUrls, serviceWorkerSource } from './src/pwa/precache.ts';
+
+/** Writes /sw.js (service-worker/sw.js) listing every file the build wrote, versioned by their contents. */
+function serviceWorker(): Plugin {
+  return {
+    name: 'amoeba-service-worker',
+    apply: 'build',
+    // After every file is on disk, HTML pages included (they are written after the bundle hooks of other plugins).
+    writeBundle(options) {
+      const outDir = options.dir!;
+      const walk = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)]));
+      const names = walk(outDir)
+        .map((path) => relative(outDir, path).split(sep).join('/'))
+        .filter((name) => name !== 'sw.js')
+        .sort();
+      const hash = createHash('sha256');
+      for (const name of names) hash.update(name).update(readFileSync(join(outDir, name)));
+      const template = readFileSync(resolve(import.meta.dirname, 'service-worker/sw.js'), 'utf8');
+      writeFileSync(join(outDir, 'sw.js'), serviceWorkerSource(template, precacheUrls(names), hash.digest('hex').slice(0, 16)));
+    },
+  };
+}
 
 export default defineConfig({
-  plugins: [svelte()],
+  plugins: [svelte(), serviceWorker()],
   // So the golden test can read the wasm build as a data: URL (`?inline`); the app loads it with `?url`.
   assetsInclude: ['**/*.wasm'],
   server: {

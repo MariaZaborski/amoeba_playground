@@ -13,6 +13,7 @@
   import { PRESETS } from '../../core/presets';
   import { acceptStill, decodeStill, fileFromEvent } from '../../core/still';
   import { createTimelineClient, timelineBackend } from '../../core/timeline';
+  import { takeSharedFile } from '../../pwa/shared';
   import BackgroundControls from './BackgroundControls.svelte';
   import { backgroundActive, paintBackground } from './background';
   import LightControls from './LightControls.svelte';
@@ -112,6 +113,7 @@
       message = t('impact.gpuLost');
     });
     createTimelineClient(PRESETS).then(useClient);
+    takeSharedFile().then((file) => file && openFile(file));
     readHashLink();
     window.addEventListener('hashchange', readHashLink);
 

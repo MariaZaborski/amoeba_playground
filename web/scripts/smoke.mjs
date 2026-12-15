@@ -283,6 +283,32 @@ try {
   const stray = requestsAfterLoad.filter((r) => !ownCode(r));
   check('nothing was sent over the network after the page loaded, beyond fetching this site\'s own code', stray.length === 0, stray.map((r) => `${r.phase}: ${r.method} ${r.url}`).join(', '));
 
+  phase = 'app';
+  // The installable app: a manifest with a share target, a service worker that receives a shared file without sending
+  // it anywhere, and a tool that opens offline. Checked after the network check, since a share is a POST.
+  const manifest = await page.evaluate(async () => {
+    const m = await (await fetch(document.querySelector('link[rel=manifest]').href)).json();
+    return { share: m.share_target?.action, icons: m.icons?.length ?? 0, start: m.start_url };
+  });
+  check('the app has a manifest with icons and a share target', manifest.share === '/share-target' && manifest.icons >= 2, JSON.stringify(manifest));
+  await page.waitForFunction(() => navigator.serviceWorker?.controller, null, { timeout: 30000 });
+  const share = await page.evaluate(async (bytes) => {
+    const form = new FormData();
+    form.append('file', new File([new Uint8Array(bytes)], 'shared.png', { type: 'image/png' }));
+    const r = await fetch('/share-target', { method: 'POST', body: form, redirect: 'manual' });
+    return r.type;
+  }, cutout);
+  await page.goto(new URL('/impact/?shared', url).href, { waitUntil: 'networkidle' });
+  await page.waitForSelector('text=Export…', { timeout: 30000 });
+  check('a file shared to the app opens in Impact Frames, and the address drops ?shared', share === 'opaqueredirect' && new URL(page.url()).search === '', `${share}, ${page.url()}`);
+  await context.setOffline(true);
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForSelector('.backend', { timeout: 30000 });
+  await page.setInputFiles('input[type=file]', { name: 'offline.png', mimeType: 'image/png', buffer: Buffer.from(cutout) });
+  await page.waitForSelector('text=Export…', { timeout: 30000 });
+  check('offline, the tool still opens and runs the Haskell timeline', (await page.textContent('.backend')).includes('Haskell'), (await page.textContent('.backend')).trim());
+  await context.setOffline(false);
+
   const csp = consoleErrors.filter((m) => /content security policy|refused to/i.test(m));
   check('no Content-Security-Policy errors', csp.length === 0, csp.join(' | '));
   const other = consoleErrors.filter((m) => !csp.includes(m));
