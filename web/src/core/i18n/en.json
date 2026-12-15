@@ -183,5 +183,18 @@
   "impact.holdThis": "Hold this frame",
   "impact.goToHold": "Go to the hold",
   "impact.removeHold": "Remove the hold",
-  "impact.legendHeld": "held"
+  "impact.legendHeld": "held",
+  "impact.link.copy": "Copy link",
+  "impact.link.copyHint": "The link holds your settings, not your picture. Anyone who opens it gets the same impacts on their own art.",
+  "impact.link.copied": "Link copied.",
+  "impact.link.copyFailed": "The browser didn't allow copying. Select the link below and copy it.",
+  "impact.link.waiting": "This link holds impact settings. Open a picture or clip to use them.",
+  "impact.link.applied": "Settings from the link are in. Undo puts the defaults back.",
+  "impact.link.droppedImpacts": "{n} impact(s) came after the end of this clip and were left out.",
+  "impact.link.droppedHolds": "{n} hold(s) didn't fit here and were left out.",
+  "impact.link.broken": "This link can't be read. It may have been cut short; ask for it again.",
+  "impact.link.otherVersion": "This link was made by a different version of Impact Frames and can't be read here.",
+  "impact.link.askIntense": "The link uses intense mode, which allows more than 3 flashes a second. Turn it on?",
+  "impact.link.keepOff": "Keep it off",
+  "impact.link.turnOn": "Turn on intense mode"
 }

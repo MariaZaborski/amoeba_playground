@@ -19,6 +19,7 @@
   import MaskControls from './MaskControls.svelte';
   import Timeline from './Timeline.svelte';
   import { DEFAULT_LOOK, drawsLines } from './look';
+  import { LINK_PREFIX, decodeLink, encodeLink, linkImpactCount, linkJson, projectFromLink, readWebPart } from './link';
   import { changedRect, createHistory, readRect, undoKey, writeRect, type Rect } from './history';
   import { computeMask, hasTransparency, maskSize } from './mask';
   import { createImageOpener } from './open-image';
@@ -62,6 +63,13 @@
   let showMask = $state(false);
   let hover = $state<[number, number] | null>(null);
   let progress = $state<{ done: number; total: number } | null>(null);
+  /** A preset link's JSON text, waiting for a picture or clip to be applied to. */
+  let pendingLink: string | null = null;
+  let linkNote = $state<string | null>(null);
+  /** The link that was copied, shown for copying by hand when the clipboard refused it. */
+  let linkToCopy = $state<string | null>(null);
+  /** The applied link asked for intense mode; the user decides. */
+  let askIntense = $state(false);
 
   let exportAbort: AbortController | null = null;
   let paint: Paint | null = null;
@@ -104,6 +112,8 @@
       message = t('impact.gpuLost');
     });
     createTimelineClient(PRESETS).then(useClient);
+    readHashLink();
+    window.addEventListener('hashchange', readHashLink);
 
     let raf = requestAnimationFrame(function tick(now) {
       if (frames && renderer && source && !progress) {
@@ -122,6 +132,7 @@
       raf = requestAnimationFrame(tick);
     });
     return () => {
+      window.removeEventListener('hashchange', readHashLink);
       cancelAnimationFrame(raf);
       playToken++;
       renderer?.dispose();
@@ -299,7 +310,10 @@
     frames = null;
     hasSource = true;
     message = null;
+    linkNote = null;
+    askIntense = false;
     dirty = true;
+    applyPendingLink();
   }
 
   async function openFile(file: File | null) {
@@ -524,6 +538,72 @@
     const look = $state.snapshot(current.look);
     for (const imp of project.impacts) imp.look = { ...look };
     commit();
+  }
+
+  // ---------- preset links ----------
+
+  async function readHashLink() {
+    if (!location.hash.startsWith(LINK_PREFIX)) return;
+    const text = await decodeLink(location.hash);
+    if (!text) {
+      clearHash();
+      linkNote = t('impact.link.broken');
+      return;
+    }
+    pendingLink = text;
+    if (hasSource) applyPendingLink();
+    else linkNote = t('impact.link.waiting');
+  }
+
+  function clearHash() {
+    window.history.replaceState(null, '', location.pathname + location.search);
+  }
+
+  /** Puts the pending link's settings on the open picture or clip, as one undo step. */
+  async function applyPendingLink() {
+    const text = pendingLink;
+    if (!text || !hasSource) return;
+    pendingLink = null;
+    clearHash();
+    const on = timing;
+    const c = client ?? useClient(await createTimelineClient(PRESETS));
+    const fit = await c.readLink(text, { frameTimes: on.frameTimes, duration: on.durationUs, loops: on.loops });
+    if (timing !== on) return; // another file opened meanwhile
+    if (!fit.ok) {
+      linkNote = t(fit.error.code === 'badVersion' ? 'impact.link.otherVersion' : 'impact.link.broken');
+      return;
+    }
+    const total = linkImpactCount(text);
+    const before = selected;
+    const mask = JSON.stringify(project.mask);
+    project = projectFromLink(fit, readWebPart(text, total));
+    selected = 0;
+    if (JSON.stringify(project.mask) !== mask) onMaskChange();
+    commit(before);
+    dirty = true;
+    const notes = [t('impact.link.applied')];
+    if (fit.impacts.length < total) notes.push(t('impact.link.droppedImpacts').replace('{n}', String(total - fit.impacts.length)));
+    if (fit.droppedHolds.length > 0) notes.push(t('impact.link.droppedHolds').replace('{n}', String(fit.droppedHolds.length)));
+    linkNote = notes.join(' ');
+    askIntense = fit.intense;
+  }
+
+  function turnOnIntense() {
+    project.intense = true;
+    askIntense = false;
+    commit();
+  }
+
+  async function copyLink() {
+    const url = `${location.origin}${location.pathname}${LINK_PREFIX}${await encodeLink(linkJson(project))}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      linkToCopy = null;
+      linkNote = t('impact.link.copied');
+    } catch {
+      linkToCopy = url;
+      linkNote = t('impact.link.copyFailed');
+    }
   }
 
   // ---------- undo and redo ----------
@@ -938,6 +1018,17 @@
     <aside class="controls" onchange={() => commit()}>
       {#if message}<p class="message" role="alert">{message}</p>{/if}
       {#if opening}<p class="hint" aria-live="polite">{t('impact.opening')}</p>{/if}
+      {#if linkNote}<p class="hint" aria-live="polite">{linkNote}</p>{/if}
+      {#if askIntense}
+        <div class="ask" role="group" aria-labelledby="ask-intense">
+          <p id="ask-intense">{t('impact.link.askIntense')}</p>
+          <p class="warning">{t('impact.intenseWarning')}</p>
+          <div class="row">
+            <button type="button" class="small" onclick={() => (askIntense = false)}>{t('impact.link.keepOff')}</button>
+            <button type="button" class="small" onclick={turnOnIntense}>{t('impact.link.turnOn')}</button>
+          </div>
+        </div>
+      {/if}
 
       {#if hasSource}
         <fieldset class="group" disabled={!!progress}>
@@ -1074,6 +1165,11 @@
             <button type="button" onclick={() => exportAbort?.abort()}>{t('impact.cancel')}</button>
           {:else}
             <button type="button" class="primary" onclick={openExport} disabled={!frames}>{t('impact.export')}</button>
+            <button type="button" onclick={copyLink}>{t('impact.link.copy')}</button>
+            <p class="hint">{t('impact.link.copyHint')}</p>
+            {#if linkToCopy}
+              <input class="link" type="text" readonly value={linkToCopy} aria-label={t('impact.link.copy')} onfocus={(e) => e.currentTarget.select()} />
+            {/if}
           {/if}
         </fieldset>
       {/if}
@@ -1243,6 +1339,9 @@
 
   .hint, .privacy { margin: 0; color: var(--muted); font-size: 0.9rem; }
 
+  .ask { display: grid; gap: 0.5rem; border: 2px solid var(--ink); padding: 0.6rem; }
+  .ask p { margin: 0; }
+  .link { width: 100%; font: inherit; font-size: 0.8rem; }
   .warning { margin: 0; font-size: 0.9rem; font-weight: 700; border-left: 4px solid var(--ink); padding-left: 0.5rem; }
 
   .privacy { border-top: 3px solid var(--ink); padding-top: 0.75rem; color: var(--ink); font-weight: 700; }
