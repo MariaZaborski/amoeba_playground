@@ -169,9 +169,33 @@ Test vectors (`contract/hash-vectors.json`):
 | 20261203 | 0 | 5 | 2 | 3444227619 |
 | 4294967295 | 63 | 1199 | 2 | 1896982189 |
 
+## Preset links
+
+```
+readLink(presets, timing, link) -> linkResult
+```
+
+A preset link carries a project's settings in the page's URL hash, never the picture. The page writes it; this call reads its timeline part and fits it to the frames open now. `timing` is `{frameTimes, duration, loops}`, checked like the same fields of a request; its error paths start with `timing.`. `link` is the link's JSON text:
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `version` | integer | `1`. Read first: any other value is `badVersion`, whatever the rest holds. |
+| `intense` | boolean | What the link was made with. The page asks before turning intense mode on; a link never turns it on by itself. |
+| `impacts` | array | Impacts as in a request (at most 64), but `at` may be anywhere in 0 to 61 000 000 us. |
+| `holds` | array, optional | At most 3 holds as in a request, `at` in 0 to 61 000 000 us and increasing. |
+| `web` | any | The page's own part (looks, mask, background). Not read here. |
+
+Fitting never fails: impacts after the last frame time are dropped; on loops every hold is dropped; on clips each hold moves to the first frame time at or after its `at`, and is dropped when there is none or when it lands at or before the hold kept before it. The result is
+
+```
+{ "ok": true, "version": 1, "intense": bool, "impacts": [...], "keptImpacts": [int], "holds": [...], "droppedHolds": [int] }
+```
+
+with every kept impact written in full (`shake` included), `keptImpacts[j]` the link index of `impacts[j]`, and `droppedHolds` link indices. Errors have the same shape as in `evaluate`. The page encodes the link text with raw deflate and base64url after `#p=` and refuses links that inflate past 64 KiB.
+
 ## Golden files
 
-`contract/examples/NAME.request.json` is written by hand. `contract/examples/NAME.result.json` is written by the Haskell `golden` command and never by hand. Both test suites load every pair. Integers and strings must match exactly; other numbers within `1e-9`.
+`contract/examples/NAME.request.json` is written by hand. `contract/examples/NAME.result.json` is written by the Haskell `golden` command and never by hand. Both test suites load every pair. Integers and strings must match exactly; other numbers within `1e-9`. `contract/links/NAME.input.json` (`{timing, link}`) and `NAME.result.json` work the same way for `readLink`.
 
 ## GIF and APNG export
 
