@@ -15,12 +15,13 @@ module Amoeba.Contract.Validate
 import Amoeba.Contract
 import Control.Monad (forM_, unless, when)
 import Data.Aeson (Object, Value, eitherDecode, parseJSON, withObject, withText, (.:), (.:?))
-import Data.Aeson.Types (Parser, explicitParseField, parseEither)
+import Data.Aeson.Types (Parser, explicitParseField, explicitParseFieldMaybe, parseEither)
 import qualified Data.ByteString.Lazy as BL
 import Data.Int (Int64)
 import Data.List (find)
 import Data.List.NonEmpty (NonEmpty (..))
 import qualified Data.List.NonEmpty as NE
+import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import qualified Data.Text as T
 
@@ -64,6 +65,7 @@ presetParser = withObject "Preset" $ \o -> do
     <*> explicitParseField linesKindParser lines' "kind"
     <*> explicitParseField curveParser lines' "amount"
     <*> explicitParseField finiteNumber lines' "spinTurns"
+    <*> (fromMaybe 0 <$> explicitParseFieldMaybe finiteNumber lines' "travel")
     <*> explicitParseField curveParser shake "amount"
     <*> explicitParseField finiteNumber shake "amplitude"
     <*> explicitParseField curveParser zoom "amount"
@@ -114,6 +116,8 @@ checkPreset (i, p) = do
     when (flashFrame fl < 0) $
       badValue (field ("flashes" <> index j <> ".frame")) "expected a frame offset of 0 or more"
   checkCurve (field "lines.amount") (presetLinesAmount p)
+  unless (presetLinesTravel p >= 0 && presetLinesTravel p <= 4) $
+    badValue (field "lines.travel") "expected 0 to 4"
   checkCurve (field "shake.amount") (presetShakeAmount p)
   checkCurve (field "zoom.amount") (presetZoomAmount p)
   checkCurve (field "smear.amount") (presetSmearAmount p)

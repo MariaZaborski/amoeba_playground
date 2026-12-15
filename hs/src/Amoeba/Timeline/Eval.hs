@@ -65,7 +65,7 @@ spanUs imp =
 combineLines :: Request -> Int -> [(Int, Impact, Double)] -> LinesParams
 combineLines request i active = case foldl pick Nothing active of
   Just best | linesAmount best /= 0 -> best
-  _ -> LinesParams LinesNone (0.5, 0.5) 0 0 0
+  _ -> LinesParams LinesNone (0.5, 0.5) 0 0 0 0 0
   where
     pick current (k, imp, u) =
       let p = impPreset imp
@@ -76,6 +76,8 @@ combineLines request i active = case foldl pick Nothing active of
               , linesAmount = evalCurve (presetLinesAmount p) u * impIntensity imp
               , linesPhase = presetSpinTurns p * u
               , linesSeed = hash32 (reqSeed request) (fromIntegral k) (fromIntegral (i `div` 2)) 0
+              , linesTravel = presetLinesTravel p * u
+              , linesSteadySeed = hash32 (reqSeed request) (fromIntegral k) 0 3
               }
       in case current of
            Just best | linesAmount candidate <= linesAmount best -> current

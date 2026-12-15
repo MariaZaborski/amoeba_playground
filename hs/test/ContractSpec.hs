@@ -32,6 +32,16 @@ spec = do
       Just v <- decode <$> BL.readFile "../contract/presets/sakuga.json"
       codeAndPath (parsePresets (encode [overKey "smear" (overKey "max" (const (toJSON (1.5 :: Double)))) v]))
         `shouldBe` Left (BadValue, "presets[0].smear.max")
+    it "gives a preset without lines.travel a travel of 0" $ do
+      Just v <- decode <$> BL.readFile "../contract/presets/punch.json"
+      fmap (map presetLinesTravel) (parsePresets (encode [overKey "lines" (dropKey "travel") v])) `shouldBe` Right [0]
+    it "reads sakuga.json's lines.travel" $ do
+      Right [p] <- parsePresets . wrapInArray <$> BL.readFile "../contract/presets/sakuga.json"
+      presetLinesTravel p `shouldBe` 1.5
+    it "rejects a lines.travel outside 0..4 at presets[0].lines.travel" $ do
+      Just v <- decode <$> BL.readFile "../contract/presets/sakuga.json"
+      let with x = codeAndPath (parsePresets (encode [overKey "lines" (overKey "travel" (const (toJSON (x :: Double)))) v]))
+      (with (-0.1), with 4.5) `shouldBe` (Left (BadValue, "presets[0].lines.travel"), Left (BadValue, "presets[0].lines.travel"))
     it "rejects a flash style it does not know with badJson" $ do
       Just v <- decode <$> BL.readFile "../contract/presets/punch.json"
       codeAndPath (parsePresets (encode [overKey "flashes" (const (toJSON [object ["frame" .= (0 :: Int), "style" .= ("glow" :: Text)]])) v]))
@@ -123,6 +133,10 @@ editedStillPunch edit = withPunch $ \ps -> do
 overKey :: Key -> (Value -> Value) -> Value -> Value
 overKey k f (Object o) = maybe (Object o) (\x -> Object (KM.insert k (f x) o)) (KM.lookup k o)
 overKey _ _ v = v
+
+dropKey :: Key -> Value -> Value
+dropKey k (Object o) = Object (KM.delete k o)
+dropKey _ v = v
 
 overFirst :: (Value -> Value) -> Value -> Value
 overFirst f v = case fromJSON v of
