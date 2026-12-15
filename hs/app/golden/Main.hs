@@ -2,16 +2,18 @@
 
 -- | Writes or checks the golden results of the contract examples.
 --
--- > golden write DIR   -- DIR/examples/NAME.result.json for every NAME.request.json
+-- > golden write DIR   -- DIR/examples/NAME.result.json for every NAME.request.json,
+-- >                    -- DIR/links/NAME.result.json for every NAME.input.json
 -- > golden check DIR   -- exit 1, naming the files, if any result differs or is missing
 --
 -- DIR is the contract folder. The presets are every DIR/presets/*.json,
--- sorted by file name.
+-- sorted by file name. A links input is an object with @timing@ and @link@.
 module Main (main) where
 
-import Amoeba.Api (evaluateJson)
+import Amoeba.Api (evaluateJson, readLinkJson)
 import Control.Monad (filterM, forM, unless)
-import Data.Aeson (Value, decode)
+import Data.Aeson (Value (..), decode, encode)
+import qualified Data.Aeson.KeyMap as KM
 import qualified Data.ByteString.Lazy as BL
 import Data.List (intersperse, isSuffixOf, sort)
 import System.Directory (doesFileExist, listDirectory)
@@ -29,34 +31,46 @@ main = do
       putStrLn "usage: golden write DIR | golden check DIR"
       exitFailure
 
+-- | A folder of inputs, the suffix they end with, and how one becomes its result.
+data Kind = Kind FilePath String (BL.ByteString -> BL.ByteString -> BL.ByteString)
+
+kinds :: [Kind]
+kinds = [Kind "examples" ".request.json" evaluateJson, Kind "links" ".input.json" readLink]
+  where
+    readLink presets input = case decode input of
+      Just (Object o) -> readLinkJson presets (part "timing" o) (part "link" o)
+      _ -> "{\"ok\":false,\"error\":{\"code\":\"badJson\",\"path\":\"\",\"message\":\"not an input\"}}"
+    part k o = maybe "null" encode (KM.lookup k o)
+
 write :: FilePath -> IO ()
 write dir = do
   presets <- readPresets dir
-  requests <- requestFiles dir
-  mapM_ (writeOne presets) requests
-  putStrLn ("wrote " <> show (length requests) <> " results")
-  where
-    writeOne presets request = do
-      result <- evaluateJson presets <$> BL.readFile request
-      BL.writeFile (resultPath request) (result <> "\n")
+  counts <- forM kinds $ \kind@(Kind _ suffix run) -> do
+    inputs <- inputFiles dir kind
+    mapM_ (\input -> BL.readFile input >>= \bytes -> BL.writeFile (resultPath suffix input) (run presets bytes <> "\n")) inputs
+    pure (length inputs)
+  putStrLn ("wrote " <> show (sum counts) <> " results")
 
 check :: FilePath -> IO ()
 check dir = do
   presets <- readPresets dir
-  requests <- requestFiles dir
-  failures <- filterM (fmap not . matches presets) requests
+  results <- forM kinds $ \kind@(Kind _ suffix run) -> do
+    inputs <- inputFiles dir kind
+    failures <- filterM (fmap not . matches presets suffix run) inputs
+    pure (length inputs, map (resultPath suffix) failures)
+  let failures = concatMap snd results
   unless (null failures) $ do
-    mapM_ (\f -> putStrLn ("differs or missing: " <> resultPath f)) failures
+    mapM_ (\f -> putStrLn ("differs or missing: " <> f)) failures
     exitFailure
-  putStrLn ("checked " <> show (length requests) <> " results")
+  putStrLn ("checked " <> show (sum (map fst results)) <> " results")
   where
-    matches presets request = do
-      exists <- doesFileExist (resultPath request)
+    matches presets suffix run input = do
+      exists <- doesFileExist (resultPath suffix input)
       if not exists
         then pure False
         else do
-          expected <- decode <$> BL.readFile (resultPath request) :: IO (Maybe Value)
-          actual <- decode . evaluateJson presets <$> BL.readFile request
+          expected <- decode <$> BL.readFile (resultPath suffix input) :: IO (Maybe Value)
+          actual <- decode . run presets <$> BL.readFile input
           pure (expected /= Nothing && expected == actual)
 
 -- | Every DIR/presets/*.json, sorted by file name, as one JSON array.
@@ -67,16 +81,11 @@ readPresets dir = do
   bodies <- forM names (BL.readFile . (folder </>))
   pure ("[" <> mconcat (intersperse "," bodies) <> "]")
 
-requestFiles :: FilePath -> IO [FilePath]
-requestFiles dir = do
-  let folder = dir </> "examples"
-  names <- sort . filter (requestSuffix `isSuffixOf`) <$> listDirectory folder
-  pure (map (folder </>) names)
+inputFiles :: FilePath -> Kind -> IO [FilePath]
+inputFiles dir (Kind folder suffix _) = do
+  names <- sort . filter (suffix `isSuffixOf`) <$> listDirectory (dir </> folder)
+  pure (map ((dir </> folder) </>) names)
 
--- | Typed, so OverloadedStrings knows this text is a String.
-requestSuffix :: String
-requestSuffix = ".request.json"
-
--- | NAME.request.json becomes NAME.result.json.
-resultPath :: FilePath -> FilePath
-resultPath request = take (length request - length requestSuffix) request <> ".result.json"
+-- | NAME.request.json (or NAME.input.json) becomes NAME.result.json.
+resultPath :: String -> FilePath -> FilePath
+resultPath suffix input = take (length input - length suffix) input <> ".result.json"

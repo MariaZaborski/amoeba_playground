@@ -6,6 +6,8 @@
 module Amoeba.Contract.Validate
   ( parsePresets
   , parseRequest
+  , parseTiming
+  , parseLink
   , errorCodeText
   , ContractError
   , errCode
@@ -236,11 +238,17 @@ checkHolds :: Bool -> [Int64] -> [(Int64, Int64)] -> Either ContractError [Hold]
 checkHolds loops times raw = do
   when (loops && not (null raw)) $
     badValue "holds" "holds are for clips, not loops"
+  checkHoldList (`elem` times) "a hold starts on a frame time, after the hold before it" raw
+
+-- | At most 'maxHolds', each starting where @allowed@ says, in order, lasting
+-- 1 to 1000000 us.
+checkHoldList :: (Int64 -> Bool) -> Text -> [(Int64, Int64)] -> Either ContractError [Hold]
+checkHoldList allowed atMessage raw = do
   when (length raw > maxHolds) $
     badValue "holds" ("at most " <> showText maxHolds <> " holds")
   forM_ (zip3 [0 :: Int ..] raw (Nothing : map (Just . fst) raw)) $ \(k, (at, duration), previous) -> do
-    unless (at `elem` times && maybe True (< at) previous) $
-      badValue ("holds" <> index k <> ".at") "a hold starts on a frame time, after the hold before it"
+    unless (allowed at && maybe True (< at) previous) $
+      badValue ("holds" <> index k <> ".at") atMessage
     when (duration < 1 || duration > 1000000) $
       badValue ("holds" <> index k <> ".durationUs") "expected 1 to 1000000"
   pure [Hold at duration | (at, duration) <- raw]
@@ -288,6 +296,44 @@ checkImpact presets lastTime (k, raw) = do
         badValue (field "shake.rate") "expected 1 to 4"
       pure (ShakeSettings (rawStrength s) (rawShakeLength s) axis (fromIntegral (rawRate s)))
     field name = "impacts" <> index k <> "." <> name
+
+-- Links --------------------------------------------------------------------
+
+-- | The frames a link is read for. Errors carry paths under @timing.@: a bad
+-- timing is a bug in the page, not in the link.
+parseTiming :: BL.ByteString -> Either ContractError Timing
+parseTiming bytes = either (Left . underTiming) Right $ do
+  (times, duration, loops) <- decodeWith timingParser bytes
+  lastTime <- checkFrameTimes times
+  when (duration <= lastTime || duration > maxDurationUs) $
+    badValue "duration" "duration must exceed the last frame time and be at most 61 s"
+  pure (Timing times duration loops)
+  where
+    timingParser = withObject "Timing" $ \o ->
+      (,,) <$> (o .: "frameTimes" >>= mapM safeInt) <*> explicitParseField safeInt o "duration" <*> o .: "loops"
+    underTiming e = e {errPath = if T.null (errPath e) then "timing" else "timing." <> errPath e}
+
+-- | Validates the timeline part of a link (contract/README.md, "Preset
+-- links"). Other fields, such as @web@, are left to the page. The version is
+-- read first, so a link from a later version is a badVersion even when the
+-- rest of it would not parse.
+parseLink :: [Preset] -> BL.ByteString -> Either ContractError Link
+parseLink presets bytes = do
+  version <- decodeWith (withObject "Link" (\o -> explicitParseField safeInt o "version")) bytes
+  when (version /= 1) $
+    Left (ContractError BadVersion "version" "this link was made by a different version of the tool")
+  (intense, rawImpacts', rawHolds') <- decodeWith linkParser bytes
+  when (length rawImpacts' > maxImpacts) $
+    badValue "impacts" ("at most " <> showText maxImpacts <> " impacts")
+  impacts <- traverse (checkImpact presets maxDurationUs) (zip [0 ..] rawImpacts')
+  holds <- checkHoldList (\at -> at >= 0 && at <= maxDurationUs) "a hold starts within 61 s, after the hold before it" rawHolds'
+  pure (Link intense impacts holds)
+  where
+    linkParser = withObject "Link" $ \o ->
+      (,,)
+        <$> o .: "intense"
+        <*> (o .: "impacts" >>= mapM rawImpactParser)
+        <*> (o .:? "holds" >>= maybe (pure []) (mapM rawHoldParser))
 
 -- Shared helpers -----------------------------------------------------------
 

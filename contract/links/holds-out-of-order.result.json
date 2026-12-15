@@ -1,0 +1,1 @@
+{"error":{"code":"badValue","message":"a hold starts within 61 s, after the hold before it","path":"holds[1].at"},"ok":false}

@@ -3,10 +3,12 @@
 -- exception.
 module Amoeba.Api
   ( evaluateJson
+  , readLinkJson
   ) where
 
 import Amoeba.Contract (Result (..))
-import Amoeba.Contract.Validate (parsePresets, parseRequest)
+import Amoeba.Contract.Validate (parseLink, parsePresets, parseRequest, parseTiming)
+import Amoeba.Link (fitLink)
 import Amoeba.Timeline (evaluate)
 import Data.Aeson (encode)
 import qualified Data.ByteString.Lazy as BL
@@ -19,3 +21,14 @@ evaluateJson presetsText requestText = encode (either ResultError id outcome)
       presets <- parsePresets presetsText
       request <- parseRequest presets requestText
       pure (evaluate presets request)
+
+-- | Presets array text, timing text and link text give the link fitted to
+-- that timing, or an error in the same shape as 'evaluateJson' gives.
+readLinkJson :: BL.ByteString -> BL.ByteString -> BL.ByteString -> BL.ByteString
+readLinkJson presetsText timingText linkText = either (encode . ResultError) encode outcome
+  where
+    outcome = do
+      presets <- parsePresets presetsText
+      timing <- parseTiming timingText
+      link <- parseLink presets linkText
+      pure (fitLink timing link)

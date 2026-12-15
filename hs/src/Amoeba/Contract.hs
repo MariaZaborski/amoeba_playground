@@ -2,7 +2,7 @@
 
 -- | The types of Contract v1 (contract/README.md). Reading JSON lives in
 -- "Amoeba.Contract.Validate"; this module only defines the values and how a
--- 'Result' is written back out.
+-- 'Result' or a 'LinkFit' is written back out.
 module Amoeba.Contract
   ( -- * Presets
     FlashStyle (..)
@@ -19,6 +19,10 @@ module Amoeba.Contract
   , Impact (..)
   , Hold (..)
   , Request (..)
+    -- * Links
+  , Timing (..)
+  , Link (..)
+  , LinkFit (..)
     -- * Results
   , LinesParams (..)
   , SmearParams (..)
@@ -130,6 +134,35 @@ data Request = Request
   }
   deriving (Eq, Show)
 
+-- | The frames a link is read for: those of the picture or clip open now.
+data Timing = Timing
+  { timingFrameTimes :: [Int64] -- ^ microseconds, strictly increasing, first is 0
+  , timingDuration :: Int64
+  , timingLoops :: Bool
+  }
+  deriving (Eq, Show)
+
+-- | The timeline part of a shared preset link, validated on its own: impacts
+-- may lie anywhere in 0..61 s and holds anywhere in order, because the link
+-- does not know the frames it will be opened on.
+data Link = Link
+  { linkIntense :: Bool -- ^ what the link asks for; the page decides whether to turn it on
+  , linkImpacts :: [Impact]
+  , linkHolds :: [Hold] -- ^ in order of 'holdAt'
+  }
+  deriving (Eq, Show)
+
+-- | A link fitted to a 'Timing': what is kept, and the link indices of what
+-- did not fit.
+data LinkFit = LinkFit
+  { fitIntense :: Bool
+  , fitImpacts :: [Impact]
+  , fitKeptImpacts :: [Int] -- ^ the link index of each impact in 'fitImpacts'
+  , fitHolds :: [Hold]
+  , fitDroppedHolds :: [Int]
+  }
+  deriving (Eq, Show)
+
 data LinesParams = LinesParams
   { linesKind :: LinesKind
   , linesCenter :: (Double, Double)
@@ -238,4 +271,37 @@ instance ToJSON Result where
     object
       [ "ok" .= False
       , "error" .= object ["code" .= errorCodeText (errCode e), "path" .= errPath e, "message" .= errMessage e]
+      ]
+
+instance ToJSON ShakeAxis where
+  toJSON ShakeBoth = "both"
+  toJSON ShakeX = "x"
+  toJSON ShakeY = "y"
+
+-- | The same fields as an impact of a request, with @shake@ always present.
+instance ToJSON Impact where
+  toJSON i =
+    object
+      [ "at" .= impAt i
+      , "preset" .= presetId (impPreset i)
+      , "sliders" .= object ["intensity" .= impIntensity i, "length" .= impLength i]
+      , "center" .= impCenter i
+      , "shake" .= object ["strength" .= shakeStrength s, "length" .= shakeLength s, "axis" .= shakeAxis s, "rate" .= shakeRate s]
+      ]
+    where
+      s = impShake i
+
+instance ToJSON Hold where
+  toJSON h = object ["at" .= holdAt h, "durationUs" .= holdDuration h]
+
+instance ToJSON LinkFit where
+  toJSON f =
+    object
+      [ "ok" .= True
+      , "version" .= (1 :: Int)
+      , "intense" .= fitIntense f
+      , "impacts" .= fitImpacts f
+      , "keptImpacts" .= fitKeptImpacts f
+      , "holds" .= fitHolds f
+      , "droppedHolds" .= fitDroppedHolds f
       ]

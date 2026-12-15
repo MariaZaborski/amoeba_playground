@@ -1,0 +1,28 @@
+{
+  "timing": {
+    "frameTimes": [
+      0,
+      40000,
+      80000,
+      120000,
+      160000
+    ],
+    "duration": 200000,
+    "loops": false
+  },
+  "link": {
+    "version": 1,
+    "intense": false,
+    "impacts": [],
+    "holds": [
+      {
+        "at": 80000,
+        "durationUs": 100000
+      },
+      {
+        "at": 40000,
+        "durationUs": 100000
+      }
+    ]
+  }
+}
