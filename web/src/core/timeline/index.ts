@@ -1,5 +1,5 @@
 import type { Preset, TimelineClient } from '../contract';
-import { evaluateStandin } from './standin';
+import { evaluateStandin, readLinkStandin } from './standin';
 import { loadWasmTimeline } from './wasm';
 
 let backend: 'wasm' | 'standin' = 'standin';
@@ -8,7 +8,12 @@ let backend: 'wasm' | 'standin' = 'standin';
 export async function createTimelineClient(presets: Preset[]): Promise<TimelineClient> {
   const wasm = await loadWasmTimeline(presets);
   backend = wasm ? 'wasm' : 'standin';
-  return wasm ?? { evaluate: async (request) => evaluateStandin(presets, request) };
+  return (
+    wasm ?? {
+      evaluate: async (request) => evaluateStandin(presets, request),
+      readLink: async (linkJson, timing) => readLinkStandin(presets, timing, linkJson),
+    }
+  );
 }
 
 /** Which backend the last `createTimelineClient` chose; valid once it has resolved. */

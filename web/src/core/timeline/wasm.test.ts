@@ -23,7 +23,15 @@ test('the client sends presets and request as JSON and parses the reply', async 
   const presets: Preset[] = [punch];
   const request = load('still-punch');
   const evaluate = vi.fn((_p: string, _r: string) => '{"ok":true,"version":1,"frames":[],"limited":[]}');
-  const result = await clientFor(evaluate, presets).evaluate(request);
+  const result = await clientFor({ evaluate, readLink: () => '' }, presets).evaluate(request);
   expect(evaluate).toHaveBeenCalledWith(JSON.stringify(presets), JSON.stringify(request));
   expect(result).toEqual({ ok: true, version: 1, frames: [], limited: [] });
+});
+
+test('readLink sends presets, timing and the link text as it came', async () => {
+  const timing = { frameTimes: [0], duration: 40000, loops: false };
+  const readLink = vi.fn((_p: string, _t: string, _l: string) => '{"ok":false,"error":{"code":"badJson","path":"","message":""}}');
+  const result = await clientFor({ evaluate: () => '', readLink }, [punch]).readLink('{"version":1}', timing);
+  expect(readLink).toHaveBeenCalledWith(JSON.stringify([punch]), JSON.stringify(timing), '{"version":1}');
+  expect(result.ok).toBe(false);
 });

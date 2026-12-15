@@ -33,4 +33,17 @@ export type ErrorCode = 'badJson' | 'badVersion' | 'badValue' | 'unknownPreset';
 export type TimelineResult =
   | { ok: true; version: 1; frames: FrameParams[]; limited: { impact: number; reason: 'flashLimit' }[] }
   | { ok: false; error: { code: ErrorCode; path: string; message: string } };
-export interface TimelineClient { evaluate(request: TimelineRequest): Promise<TimelineResult> }
+/** The frames a preset link is read for: those of the picture or clip open now. */
+export interface LinkTiming { frameTimes: number[]; duration: number; loops: boolean }
+/**
+ * A preset link's timeline part fitted to a timing. `keptImpacts[j]` is the link index of `impacts[j]`; impacts after the
+ * last frame are dropped. `droppedHolds` are link indices. Every kept impact has `shake`.
+ */
+export type LinkResult =
+  | { ok: true; version: 1; intense: boolean; impacts: (Impact & { shake: ShakeSettings })[]; keptImpacts: number[]; holds: Hold[]; droppedHolds: number[] }
+  | { ok: false; error: { code: ErrorCode; path: string; message: string } };
+export interface TimelineClient {
+  evaluate(request: TimelineRequest): Promise<TimelineResult>;
+  /** `linkJson` is the link's text as it came out of the URL. */
+  readLink(linkJson: string, timing: LinkTiming): Promise<LinkResult>;
+}
