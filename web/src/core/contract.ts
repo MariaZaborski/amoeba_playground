@@ -47,3 +47,14 @@ export interface TimelineClient {
   /** `linkJson` is the link's text as it came out of the URL. */
   readLink(linkJson: string, timing: LinkTiming): Promise<LinkResult>;
 }
+
+/** A request for the riso frames: see "Riso frames" in contract/README.md. Distances are reference pixels (long side 1200). */
+export interface RisoRequest { version: 1; seed: number; wearSeed: number; frames: number; misregistration: number; folds: number; tears: number; inks: number; linePlate: number }
+/** One ink in one frame: drift (y-down reference pixels), rotation (radians) and stretch about the page centre, and its grain seed. */
+export interface PlateParams { offset: [number, number]; rotation: number; stretch: number; grainSeed: number }
+/** A fold line through `point` (page fractions, y-down), across `normal`, with `weight` 0..1. */
+export interface Crease { point: [number, number]; normal: [number, number]; weight: number }
+export type RisoResult =
+  | { ok: true; version: 1; frames: { plates: PlateParams[] }[]; creases: Crease[]; tornCorner: { corner: number; size: number } | null }
+  | { ok: false; error: { code: ErrorCode; path: string; message: string } };
+export interface RisoClient { risoFrames(request: RisoRequest): Promise<RisoResult> }
