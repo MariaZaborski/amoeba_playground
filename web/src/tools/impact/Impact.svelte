@@ -10,7 +10,7 @@
   import { encodableCodecs, exportMp4, type AudioCopy, type ExportResult, type VideoCodecChoice } from '../../core/export/mp4';
   import { exportAnimated, measureAnimated } from '../../core/export/animated';
   import { animatedBytes, defaultSettings, mp4Bytes, type ExportSettings } from '../../core/export/estimate';
-  import ExportDialog from './ExportDialog.svelte';
+  import ExportDialog from '../../core/export/ExportDialog.svelte';
   import { PRESETS } from '../../core/presets';
   import { acceptStill, decodeStill, fileFromEvent } from '../../core/still';
   import { createTimelineClient, timelineBackend } from '../../core/timeline';
@@ -21,8 +21,9 @@
   import MaskControls from './MaskControls.svelte';
   import Timeline from './Timeline.svelte';
   import { DEFAULT_LOOK, drawsLines } from './look';
-  import { LINK_PREFIX, decodeLink, encodeLink, linkImpactCount, linkJson, projectFromLink, readWebPart } from './link';
-  import { changedRect, createHistory, readRect, undoKey, writeRect, type Rect } from './history';
+  import { LINK_PREFIX, decodeLink, encodeLink } from '../../core/link';
+  import { linkImpactCount, linkJson, projectFromLink, readWebPart } from './link';
+  import { changedRect, createHistory, readRect, undoKey, writeRect, type Rect } from '../../core/history';
   import { computeMask, hasTransparency, maskSize } from './mask';
   import { createImageOpener } from './open-image';
   import { createPaint, type Brush, type Paint } from './paint';

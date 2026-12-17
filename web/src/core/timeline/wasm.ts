@@ -1,12 +1,14 @@
 // The Haskell timeline core, compiled to WebAssembly by hs/build-wasm.sh. Loading follows docs/setup-wasm.md.
-import type { LinkResult, Preset, TimelineClient, TimelineResult } from '../contract';
+import type { LinkResult, Preset, RisoClient, RisoResult, TimelineClient, TimelineResult } from '../contract';
 import { instantiateGhcWasm, type BuildOutput } from '../ghcWasm';
 
 /** The `evaluate` export of amoeba-core.wasm: presets JSON and request JSON in, result JSON out. */
 export type EvaluateExport = (presetsJson: string, requestJson: string) => string;
 /** The `readLink` export: presets JSON, timing JSON and the link's text in, the fitted link JSON out. */
 export type ReadLinkExport = (presetsJson: string, timingJson: string, linkJson: string) => string;
-export interface CoreExports { evaluate: EvaluateExport; readLink: ReadLinkExport }
+/** The `risoFrames` export: riso request JSON in, result JSON out. Builds before the riso tool lack it. */
+export type RisoFramesExport = (requestJson: string) => string;
+export interface CoreExports { evaluate: EvaluateExport; readLink: ReadLinkExport; risoFrames?: RisoFramesExport }
 
 export type { BuildOutput };
 
@@ -20,13 +22,27 @@ const loaded = new WeakMap<BuildOutput, Promise<CoreExports | null>>();
 
 /** The wasm timeline client, or null when the build output is absent or fails to load (the page then uses the stand-in). */
 export async function loadWasmTimeline(presets: Preset[], output: BuildOutput = built): Promise<TimelineClient | null> {
+  const exports = await load(output);
+  return exports ? clientFor(exports, presets) : null;
+}
+
+/** The wasm riso client, or null when the build output is absent, fails to load or predates `risoFrames`. */
+export async function loadWasmRiso(output: BuildOutput = built): Promise<RisoClient | null> {
+  const risoFrames = (await load(output))?.risoFrames;
+  return risoFrames ? risoClientFor(risoFrames) : null;
+}
+
+export function risoClientFor(risoFrames: RisoFramesExport): RisoClient {
+  return { risoFrames: async (request) => JSON.parse(risoFrames(JSON.stringify(request))) as RisoResult };
+}
+
+function load(output: BuildOutput): Promise<CoreExports | null> {
   let core = loaded.get(output);
   if (!core) {
     core = instantiate(output); // once per build output, so a failure is logged once
     loaded.set(output, core);
   }
-  const exports = await core;
-  return exports ? clientFor(exports, presets) : null;
+  return core;
 }
 
 export function clientFor(core: CoreExports, presets: Preset[]): TimelineClient {
@@ -40,9 +56,13 @@ export function clientFor(core: CoreExports, presets: Preset[]): TimelineClient 
 async function instantiate(output: BuildOutput): Promise<CoreExports | null> {
   if (!output.wasmUrl || !output.jsffi) return null;
   try {
-    const { evaluate, readLink } = await instantiateGhcWasm(output);
+    const { evaluate, readLink, risoFrames } = await instantiateGhcWasm(output);
     if (typeof evaluate !== 'function' || typeof readLink !== 'function') throw new Error('amoeba-core.wasm lacks evaluate or readLink; rebuild it');
-    return { evaluate: evaluate as EvaluateExport, readLink: readLink as ReadLinkExport };
+    return {
+      evaluate: evaluate as EvaluateExport,
+      readLink: readLink as ReadLinkExport,
+      ...(typeof risoFrames === 'function' ? { risoFrames: risoFrames as RisoFramesExport } : {}),
+    };
   } catch (e) {
     console.warn('The Haskell timeline could not load; using the TypeScript stand-in.', e);
     return null;

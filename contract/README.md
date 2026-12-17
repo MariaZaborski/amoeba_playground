@@ -193,9 +193,69 @@ Fitting never fails: impacts after the last frame time are dropped; on loops eve
 
 with every kept impact written in full (`shake` included), `keptImpacts[j]` the link index of `impacts[j]`, and `droppedHolds` link indices. Errors have the same shape as in `evaluate`. The page encodes the link text with raw deflate and base64url after `#p=` and refuses links that inflate past 64 KiB.
 
+## Riso frames
+
+```
+risoFrames(request) -> result
+```
+
+The Manga / Riso tool draws the print in shaders. Its random and geometric values come from here, so the same project always gives the same frames: each ink's drift for every frame of the boil, the seeds of its grain, the fold lines and the torn corner. No presets are involved.
+
+```json
+{ "version": 1, "seed": 7, "wearSeed": 3, "frames": 4, "misregistration": 5, "folds": 0.3, "tears": 0, "inks": 2, "linePlate": 1 }
+```
+
+Validation, checked in this order; the first failure is reported. As in `evaluate`, text that does not parse as a JSON object with these fields and types is `badJson` at `""`; a value out of range is `badValue` at the field's name. Unknown extra fields are ignored.
+
+| Field | Rule | Error code |
+|---|---|---|
+| `version` | equals 1 | `badVersion` |
+| `seed`, `wearSeed` | integer, 0 to 4294967295 | `badValue` |
+| `frames` | integer, 1 to 8: the frames of the boil loop, 1 when it is off | `badValue` |
+| `misregistration` | number, 0 to 16, in reference pixels | `badValue` |
+| `folds`, `tears` | number, 0 to 1 | `badValue` |
+| `inks` | integer, 1 to 3 | `badValue` |
+| `linePlate` | integer, -1 to `inks - 1`: the ink that carries line art, -1 for none | `badValue` |
+
+**Reference pixels** are pixels of a picture whose long side is 1200 px; the page scales them by `longSide / 1200`. Offsets are y-down, like the picture. Crease points are fractions of the page, y-down.
+
+With `h(s, a, b, c) = hash32(s, a, b, c)`, `unit` and `signed` as in "hash32", and `m = misregistration`:
+
+```
+anchor = linePlate if linePlate >= 0 else 0
+drift  = 2π · unit(h(seed, 1, 0, 0))
+for ink i in 0 .. inks-1, frame f in 0 .. frames-1:
+  if i == anchor: offset = [0, 0], rotation = 0, stretch = 1
+  else:
+    a      = drift + 0.55 · signed(h(seed, 2, i, 0))
+    mag    = m · (0.6 + 0.4 · unit(h(seed, 3, i, 0)))
+    jx, jy = if frames == 1 then 0, 0 else m · 0.09 · signed(h(seed, 6, i, f)), m · 0.09 · signed(h(seed, 7, i, f))
+    offset   = [cos a · mag + jx, sin a · mag + jy]
+    rotation = 0.0004 · m · signed(h(seed, 4, i, 0))          (radians)
+    stretch  = 1 + 0.00025 · m · signed(h(seed, 5, i, 0))
+  grainSeed = h(seed, 8, i, f)
+creases: for k in 0..3 with th = [0, 0.35, 0.6, 0.8], kept only when folds > th[k]:
+  k = 0: point [0.5 + 0.03·signed(h(wearSeed,10,0,0)), 0.5],   angle 0.015·signed(h(wearSeed,11,0,0))
+  k = 1: point [0.5, 0.5 + 0.04·signed(h(wearSeed,10,1,0))],   angle π/2 + 0.02·signed(h(wearSeed,11,1,0))
+  k ≥ 2: point [0.15 + 0.7·unit(h(wearSeed,10,k,0)), 0.15 + 0.7·unit(h(wearSeed,12,k,0))], angle π·unit(h(wearSeed,11,k,0))
+  normal = [cos angle, sin angle];  weight = min(1, (folds − th[k])·3 + 0.25) · sqrt(folds)
+tornCorner = if tears > 0.45 then { corner: h(wearSeed,13,0,0) mod 4, size: (tears − 0.45) · 0.22 } else null
+```
+
+Corners are 0 top-left, 1 top-right, 2 bottom-right, 3 bottom-left; `size` is a fraction of the page's short side. Ink indices are the order of the inks in use.
+
+```
+{ "ok": true, "version": 1,
+  "frames": [ { "plates": [ { "offset": [x, y], "rotation": r, "stretch": s, "grainSeed": n } ] } ],
+  "creases": [ { "point": [x, y], "normal": [x, y], "weight": w } ],
+  "tornCorner": { "corner": c, "size": s } }
+```
+
+`frames` has `frames` entries, each with `inks` plates in ink order; `creases` is in `k` order; `tornCorner` is `null` when there is none. Errors have the same shape as in `evaluate`.
+
 ## Golden files
 
-`contract/examples/NAME.request.json` is written by hand. `contract/examples/NAME.result.json` is written by the Haskell `golden` command and never by hand. Both test suites load every pair. Integers and strings must match exactly; other numbers within `1e-9`. `contract/links/NAME.input.json` (`{timing, link}`) and `NAME.result.json` work the same way for `readLink`.
+`contract/examples/NAME.request.json` is written by hand. `contract/examples/NAME.result.json` is written by the Haskell `golden` command and never by hand. Both test suites load every pair. Integers and strings must match exactly; other numbers within `1e-9`. `contract/links/NAME.input.json` (`{timing, link}`) and `NAME.result.json` work the same way for `readLink`. `contract/riso/NAME.request.json` and `NAME.result.json` work the same way for `risoFrames`.
 
 ## GIF and APNG export
 

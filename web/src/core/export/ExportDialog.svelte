@@ -1,10 +1,10 @@
 <script lang="ts">
   // The export dialog: pick a format, see roughly how big the file will be, and change the details under
   // Advanced, which starts closed with the defaults the app has always used.
-  import { t } from '../../core/i18n';
-  import { scaledSize } from '../../core/export/animated';
-  import { formatBytes, SCALES, type ExportFormat, type ExportSettings } from '../../core/export/estimate';
-  import { MP4_QUALITIES, type VideoCodecChoice } from '../../core/export/mp4';
+  import { t } from '../i18n';
+  import { scaledSize } from './animated';
+  import { formatBytes, SCALES, type ExportFormat, type ExportSettings } from './estimate';
+  import { MP4_QUALITIES, type VideoCodecChoice } from './mp4';
 
   let {
     open = $bindable(),
@@ -17,6 +17,7 @@
     linesHere,
     estimate,
     onexport,
+    formats = ['mp4', 'gif', 'apng', 'zip', 'frame', 'lines'],
   }: {
     open: boolean;
     settings: ExportSettings;
@@ -30,10 +31,11 @@
     linesHere: boolean;
     estimate: { busy: boolean; bytes: number | null };
     onexport: () => void;
+    /** The formats this tool offers, in the order shown. */
+    formats?: ExportFormat[];
   } = $props();
 
   let dialog: HTMLDialogElement;
-  const formats: ExportFormat[] = ['mp4', 'gif', 'apng', 'zip', 'frame', 'lines'];
   const noLines = $derived(settings.format === 'lines' && !linesHere);
   const codecChoices = $derived<VideoCodecChoice[]>(codecs.length ? codecs : ['avc']);
 

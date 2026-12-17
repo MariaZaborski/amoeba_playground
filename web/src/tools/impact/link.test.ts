@@ -2,7 +2,8 @@ import { expect, test } from 'vitest';
 import { PRESETS } from '../../core/presets';
 import { readLinkStandin } from '../../core/timeline/standin';
 import { DEFAULT_LOOK } from './look';
-import { LINK_PREFIX, decodeLink, encodeLink, linkImpactCount, linkJson, projectFromLink, readWebPart } from './link';
+import { LINK_PREFIX, decodeLink, encodeLink } from '../../core/link';
+import { linkImpactCount, linkJson, projectFromLink, readWebPart } from './link';
 import { newImpact, newProject, type Project } from './project';
 
 const clip = { frameTimes: [0, 40000, 80000, 120000], duration: 160000, loops: false };
@@ -50,19 +51,6 @@ test('on a shorter clip, looks follow the impacts that were kept', async () => {
   const { fit, project: back } = await throughUrl(project, { frameTimes: [0, 40000], duration: 80000, loops: false });
   expect(fit.keptImpacts).toEqual([1]);
   expect(back.impacts.map((i) => i.look)).toEqual([DEFAULT_LOOK]);
-});
-
-test('hashes that hold no readable link give null', async () => {
-  expect(await decodeLink('')).toBeNull();
-  expect(await decodeLink('#x=abc')).toBeNull();
-  expect(await decodeLink(`${LINK_PREFIX}not base64!`)).toBeNull();
-  expect(await decodeLink(`${LINK_PREFIX}AAAA`)).toBeNull();
-});
-
-test('a link that inflates past the size limit is refused', async () => {
-  const huge = await encodeLink(' '.repeat(200 * 1024));
-  expect(huge.length).toBeLessThan(2000);
-  expect(await decodeLink(LINK_PREFIX + huge)).toBeNull();
 });
 
 test('web fields that are missing or invalid keep their defaults', () => {

@@ -4,11 +4,13 @@
 module Amoeba.Api
   ( evaluateJson
   , readLinkJson
+  , risoFramesJson
   ) where
 
 import Amoeba.Contract (Result (..))
 import Amoeba.Contract.Validate (parseLink, parsePresets, parseRequest, parseTiming)
 import Amoeba.Link (fitLink)
+import Amoeba.Riso (parseRisoRequest, risoFrames)
 import Amoeba.Timeline (evaluate)
 import Data.Aeson (encode)
 import qualified Data.ByteString.Lazy as BL
@@ -32,3 +34,8 @@ readLinkJson presetsText timingText linkText = either (encode . ResultError) enc
       timing <- parseTiming timingText
       link <- parseLink presets linkText
       pure (fitLink timing link)
+
+-- | Riso request text gives the riso frames, or an error in the same shape as
+-- 'evaluateJson' gives.
+risoFramesJson :: BL.ByteString -> BL.ByteString
+risoFramesJson requestText = either (encode . ResultError) (encode . risoFrames) (parseRisoRequest requestText)

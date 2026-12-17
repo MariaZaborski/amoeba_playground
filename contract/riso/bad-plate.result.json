@@ -1,0 +1,1 @@
+{"error":{"code":"badValue","message":"linePlate must be -1 or one of the inks in use","path":"linePlate"},"ok":false}

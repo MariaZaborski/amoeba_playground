@@ -12,6 +12,13 @@ module Amoeba.Contract.Validate
   , ContractError
   , errCode
   , errPath
+    -- * Shared with the other requests' readers
+  , decodeWith
+  , safeInt
+  , finiteNumber
+  , inUnit
+  , badValue
+  , maxSeed
   ) where
 
 import Amoeba.Contract
