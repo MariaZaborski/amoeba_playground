@@ -205,7 +205,7 @@ The Manga / Riso tool draws the print in shaders. Its random and geometric value
 { "version": 1, "seed": 7, "wearSeed": 3, "frames": 4, "misregistration": 5, "folds": 0.3, "tears": 0, "inks": 2, "linePlate": 1 }
 ```
 
-Validation, checked in this order; the first failure is reported. Text that is not a JSON object with these types is `badJson` at `""`; otherwise a bad type or range is `badValue` at the field's name. Unknown extra fields are ignored.
+Validation, checked in this order; the first failure is reported. As in `evaluate`, text that does not parse as a JSON object with these fields and types is `badJson` at `""`; a value out of range is `badValue` at the field's name. Unknown extra fields are ignored.
 
 | Field | Rule | Error code |
 |---|---|---|
