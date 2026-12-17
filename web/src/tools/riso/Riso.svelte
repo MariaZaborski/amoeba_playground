@@ -1,6 +1,11 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import type { RisoClient } from '../../core/contract';
+  import ExportDialog from '../../core/export/ExportDialog.svelte';
+  import { exportAnimated, measureAnimated } from '../../core/export/animated';
+  import { animatedBytes, defaultSettings, mp4Bytes, type ExportSettings } from '../../core/export/estimate';
+  import { estimateZipBytes, exportFrames } from '../../core/export/frames';
+  import { encodableCodecs, exportMp4, type ExportResult, type VideoCodecChoice } from '../../core/export/mp4';
   import { createHistory, undoKey } from '../../core/history';
   import LanguageSwitch from '../../core/i18n/LanguageSwitch.svelte';
   import { t } from '../../core/i18n';
@@ -10,6 +15,7 @@
   import { acceptStill, decodeStill, fileFromEvent } from '../../core/still';
   import { takeSharedFile } from '../../pwa/shared';
   import Controls from './Controls.svelte';
+  import { exportFormats, exportTiming } from './export';
   import { linkJson, projectFromLink } from './link';
   import { defaultProject, risoRequest, type RisoProject } from './project';
   import { createRenderer, outputSize, type RisoFrames, type RisoRenderer } from './renderer';
@@ -43,6 +49,15 @@
   let pendingLink: string | null = null; // a link's JSON, waiting for a picture
   let linkNote = $state('');
   let linkToCopy = $state<string | null>(null); // shown for copying by hand when the clipboard refused
+
+  let exportOpen = $state(false);
+  let exportSettings = $state<ExportSettings>(defaultSettings(1, 1));
+  let codecs = $state<VideoCodecChoice[]>([]);
+  let estimate = $state<{ busy: boolean; bytes: number | null }>({ busy: false, bytes: null });
+  let estimateToken = 0;
+  let progress = $state<{ done: number; total: number } | null>(null);
+  let exportAbort: AbortController | null = null;
+  let redraw = $state(0); // the canvas was used for an export or estimate; draw the preview again
 
   const request = $derived(risoRequest(project));
   const requestKey = $derived(JSON.stringify(request));
@@ -147,7 +162,8 @@
     const f = frames;
     const view = original ? 'original' : 'print';
     void pictureVersion;
-    if (!renderer || !page || !f || gpuLost) return;
+    void redraw;
+    if (!renderer || !page || !f || gpuLost || progress) return;
     const key = JSON.stringify([p.inks, p.linePlate]);
     if (key !== separatedFor) {
       renderer.separate(p);
@@ -155,6 +171,108 @@
     }
     renderer.draw(p, f, frame, view);
   });
+
+  // ---------- export ----------
+
+  // Exports draw on the preview canvas itself, which is already at the full output size.
+  function drawBoil(i: number) {
+    if (renderer && frames) renderer.draw(project, frames, i, 'print');
+  }
+
+  const canvasPng = () => new Promise<Blob>((ok, fail) => canvas.toBlob((b) => (b ? ok(b) : fail(new Error('no PNG'))), 'image/png'));
+
+  async function openExport() {
+    if (!output || !frames || progress) return;
+    const formats = exportFormats(project);
+    const format = formats.includes(exportSettings.format) ? exportSettings.format : formats[0];
+    exportSettings = { ...defaultSettings(output.width, output.height), format };
+    exportOpen = true;
+    codecs = await encodableCodecs(output.width, output.height);
+  }
+
+  // The estimate follows the settings, a moment after they stop changing.
+  $effect(() => {
+    if (!exportOpen || !frames || !output) return;
+    const settings = $state.snapshot(exportSettings);
+    const token = ++estimateToken;
+    estimate = { busy: true, bytes: untrack(() => estimate.bytes) };
+    const timer = setTimeout(async () => {
+      const bytes = await estimateBytes(settings).catch(() => null);
+      redraw++;
+      if (token === estimateToken) estimate = { busy: false, bytes };
+    }, 250);
+    return () => clearTimeout(timer);
+  });
+
+  async function estimateBytes(settings: ExportSettings): Promise<number | null> {
+    const timing = exportTiming(project, settings.format);
+    if (settings.format === 'mp4') {
+      const { codec, quality } = settings.mp4;
+      return mp4Bytes({ codec, quality, width: output!.width, height: output!.height, durationUs: timing.durationUs, soundBytes: 0 });
+    }
+    if (settings.format === 'frame') {
+      drawBoil(frame);
+      return (await canvasPng()).size;
+    }
+    const count = timing.frameTimes.length;
+    if (settings.format === 'zip') {
+      drawBoil(0);
+      return estimateZipBytes((await canvasPng()).size, count);
+    }
+    const samples = await measureAnimated({ canvas, frameCount: count, drawAny: async (i) => drawBoil(timing.boilFrame(i)), format: 'gif', ...settings.gif });
+    return samples ? animatedBytes(samples, count) + 1000 : null;
+  }
+
+  function startExport() {
+    const settings = $state.snapshot(exportSettings);
+    const timing = exportTiming(project, settings.format);
+    const frameCount = timing.frameTimes.length;
+    const draw = async (i: number) => drawBoil(timing.boilFrame(i));
+    const common = { canvas, frameCount, frameTimes: timing.frameTimes, durationUs: timing.durationUs, draw, onProgress };
+    if (settings.format === 'mp4') {
+      runExport((signal) => exportMp4({ ...common, codec: settings.mp4.codec, quality: settings.mp4.quality, signal }), 'riso-print.mp4', frameCount);
+    } else if (settings.format === 'gif') {
+      runExport((signal) => exportAnimated({ ...common, drawAny: draw, format: 'gif', ...settings.gif, signal }), 'riso-print.gif', frameCount);
+    } else if (settings.format === 'zip') {
+      runExport((signal) => exportFrames({ canvas, frameCount, draw, onProgress, signal }), `riso-print-${project.fps}fps.zip`, frameCount);
+    } else {
+      const at = frame;
+      runExport(async () => {
+        drawBoil(at);
+        return { ok: true, blob: await canvasPng() };
+      }, 'riso-print.png', 1);
+    }
+  }
+
+  const onProgress = (done: number, total: number) => (progress = { done, total });
+
+  async function runExport(run: (signal: AbortSignal) => Promise<ExportResult>, fileName: string, total: number) {
+    if (!frames || progress) return;
+    exportOpen = false;
+    exportAbort = new AbortController();
+    progress = { done: 0, total };
+    message = '';
+    let result: ExportResult;
+    try {
+      result = await run(exportAbort.signal);
+    } catch (e) {
+      result = { ok: false, reason: 'failed', detail: String(e) };
+    }
+    progress = null;
+    exportAbort = null;
+    redraw++;
+    if (result.ok) download(result.blob, fileName);
+    else if (result.reason === 'unsupported') message = t('impact.exportUnsupported');
+    else if (result.reason === 'failed') message = t('impact.exportFailed');
+    else if (result.reason === 'tooLarge') message = t('impact.tooLarge');
+  }
+
+  function download(blob: Blob, name: string) {
+    const url = URL.createObjectURL(blob);
+    const a = Object.assign(document.createElement('a'), { href: url, download: name });
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  }
 
   // ---------- input ----------
 
@@ -229,8 +347,10 @@
     let start = performance.now();
     let raf = requestAnimationFrame(function tick(now) {
       const n = frames?.frames.length ?? 1;
+      const paused = exportOpen || progress !== null; // exports and estimates use the canvas, and 'This frame' is the one on screen
       const next = project.boil && n > 1 ? Math.floor(((now - start) * project.fps) / 1000) % n : 0;
-      if (next !== frame) frame = next;
+      if (paused) start = now - (frame * 1000) / project.fps;
+      else if (next !== frame) frame = next;
       if (!project.boil) start = now;
       raf = requestAnimationFrame(tick);
     });
@@ -298,7 +418,15 @@
         onblur={() => (original = false)}>{t('riso.holdOriginal')}</button
       >
       <button type="button" disabled={page === null} onclick={() => (zoom = (zoom + 1) % ZOOMS.length)}>{zoomLabel}</button>
-      <button type="button" onclick={() => fileInput.click()}>{t('riso.openAnother')}</button>
+      <button type="button" onclick={() => fileInput.click()} disabled={progress !== null}>{t('riso.openAnother')}</button>
+      {#if progress}
+        <p class="progress" aria-live="polite">
+          {t('impact.exporting').replace('{done}', String(progress.done)).replace('{total}', String(progress.total))}
+        </p>
+        <button type="button" onclick={() => exportAbort?.abort()}>{t('impact.cancel')}</button>
+      {:else}
+        <button type="button" class="primary" onclick={openExport} disabled={page === null || !frames}>{t('impact.export')}</button>
+      {/if}
       {#if message}<p class="status" role="status">{message}</p>{/if}
     </div>
   </section>
@@ -316,6 +444,22 @@
     {#if linkNote}<p class="link-note" role="status">{linkNote}</p>{/if}
     <p class="privacy">{t('riso.privacy')}</p>
   </aside>
+
+  {#if output}
+    <ExportDialog
+      bind:open={exportOpen}
+      bind:settings={exportSettings}
+      {codecs}
+      hasSound={false}
+      width={output.width}
+      height={output.height}
+      frameNumber={frame + 1}
+      linesHere={false}
+      {estimate}
+      onexport={startExport}
+      formats={exportFormats(project)}
+    />
+  {/if}
 
   <input
     bind:this={fileInput}
@@ -421,6 +565,7 @@
     background: var(--paper);
   }
 
+  .progress { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
   .status { margin: 0 0 0 auto; color: var(--muted); font-size: 0.9rem; }
 
   .message { margin: 0; max-width: 30rem; padding: 0.75rem; border: 3px solid var(--ink); background: var(--paper); font-weight: 700; }
