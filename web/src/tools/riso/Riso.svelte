@@ -1,0 +1,431 @@
+<script lang="ts">
+  import { onMount, untrack } from 'svelte';
+  import type { RisoClient } from '../../core/contract';
+  import { createHistory, undoKey } from '../../core/history';
+  import LanguageSwitch from '../../core/i18n/LanguageSwitch.svelte';
+  import { t } from '../../core/i18n';
+  import { createRisoClient } from '../../core/riso';
+  import { hash32 } from '../../core/hash';
+  import { acceptStill, decodeStill, fileFromEvent } from '../../core/still';
+  import { takeSharedFile } from '../../pwa/shared';
+  import Controls from './Controls.svelte';
+  import { defaultProject, risoRequest, type RisoProject } from './project';
+  import { createRenderer, outputSize, type RisoFrames, type RisoRenderer } from './renderer';
+
+  const reducedMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const ZOOMS = [0, 1, 2]; // fit, 100%, 200%
+
+  const initial = defaultProject(reducedMotion);
+  let project = $state.raw<RisoProject>(initial);
+  let committed = initial; // the project as of the last undo step
+  const history = createHistory<RisoProject>();
+  let canUndo = $state(false);
+  let canRedo = $state(false);
+
+  let canvas: HTMLCanvasElement;
+  let fileInput: HTMLInputElement;
+  let renderer: RisoRenderer | null = null;
+  let client = $state.raw<RisoClient | null>(null);
+  let frames = $state.raw<RisoFrames | null>(null);
+  let page = $state.raw<{ width: number; height: number } | null>(null);
+  let pictureVersion = $state(0); // a new picture, or the GPU came back
+  let separatedFor = ''; // the inks and line plate the coverage texture was made for
+
+  let frame = $state(0);
+  let original = $state(false);
+  let zoom = $state(0);
+  let dragging = $state(0);
+  let message = $state('');
+  let noWebgl = $state(false);
+  let gpuLost = $state(false);
+
+  const request = $derived(risoRequest(project));
+  const requestKey = $derived(JSON.stringify(request));
+  const output = $derived(page ? outputSize(page, project.background) : null);
+  const zoomLabel = $derived(t('riso.zoom').replace('{level}', zoom ? `${ZOOMS[zoom] * 100}%` : t('riso.zoomFit')));
+
+  // ---------- project changes and undo ----------
+
+  function preview(next: RisoProject) {
+    project = next;
+  }
+
+  function commit(next: RisoProject) {
+    project = next;
+    if (JSON.stringify(next) === JSON.stringify(committed)) return;
+    history.push({ kind: 'project', before: committed, after: next });
+    committed = next;
+    syncHistory();
+  }
+
+  function syncHistory() {
+    canUndo = history.canUndo;
+    canRedo = history.canRedo;
+  }
+
+  function undo() {
+    const step = history.undo();
+    if (step?.kind === 'project') project = committed = step.before;
+    syncHistory();
+  }
+
+  function redo() {
+    const step = history.redo();
+    if (step?.kind === 'project') project = committed = step.after;
+    syncHistory();
+  }
+
+  // New seeds come from the old ones, so every print stays reproducible from the project.
+  const reroll = () => commit({ ...project, seed: hash32(project.seed, 0x5eed, 0, 0) });
+  const rewear = () => commit({ ...project, wearSeed: hash32(project.wearSeed, 0x5eed, 1, 0) });
+
+  // ---------- frames and drawing ----------
+
+  let asked = 0;
+  $effect(() => {
+    void requestKey;
+    const c = client;
+    if (!c) return;
+    const id = ++asked;
+    c.risoFrames(untrack(() => request)).then((result) => {
+      if (id !== asked) return;
+      frames = result.ok ? result : null;
+      if (!result.ok) console.warn('risoFrames refused the request', result.error);
+    });
+  });
+
+  $effect(() => {
+    const p = project;
+    const f = frames;
+    const view = original ? 'original' : 'print';
+    void pictureVersion;
+    if (!renderer || !page || !f || gpuLost) return;
+    const key = JSON.stringify([p.inks, p.linePlate]);
+    if (key !== separatedFor) {
+      renderer.separate(p);
+      separatedFor = key;
+    }
+    renderer.draw(p, f, frame, view);
+  });
+
+  // ---------- input ----------
+
+  async function openFile(file: File | null) {
+    if (!file) return;
+    if (!acceptStill(file.type)) {
+      message = t('riso.unsupported');
+      return;
+    }
+    if (!renderer) return;
+    message = t('riso.opening');
+    try {
+      const image = await decodeStill(file);
+      renderer.setPicture(image, image.width, image.height);
+      page = { width: image.width, height: image.height };
+      image.close();
+      separatedFor = '';
+      pictureVersion++;
+      message = '';
+    } catch {
+      message = t('riso.decodeFailed');
+    }
+  }
+
+  function onDrop(e: DragEvent) {
+    e.preventDefault();
+    dragging = 0;
+    openFile(fileFromEvent(e));
+  }
+
+  function onPaste(e: ClipboardEvent) {
+    const file = fileFromEvent(e);
+    if (file) {
+      e.preventDefault();
+      openFile(file);
+    }
+  }
+
+  function onKey(e: KeyboardEvent) {
+    const action = undoKey(e);
+    if (!action) return;
+    e.preventDefault();
+    if (action === 'undo') undo();
+    else redo();
+  }
+
+  // Hold to see the original: pointer, or Space and Enter on the button.
+  function holdKey(e: KeyboardEvent, down: boolean) {
+    if (e.key !== ' ' && e.key !== 'Enter') return;
+    e.preventDefault();
+    if (!e.repeat) original = down;
+  }
+
+  onMount(() => {
+    renderer = createRenderer(canvas);
+    if (!renderer) noWebgl = true;
+    else {
+      renderer.onLost(() => (gpuLost = true));
+      renderer.onRestored(() => {
+        gpuLost = false;
+        separatedFor = '';
+        pictureVersion++;
+      });
+    }
+    createRisoClient().then((c) => (client = c));
+    takeSharedFile().then((file) => file && openFile(file));
+
+    // The boil plays its frames at the project's rate.
+    let start = performance.now();
+    let raf = requestAnimationFrame(function tick(now) {
+      const n = frames?.frames.length ?? 1;
+      const next = project.boil && n > 1 ? Math.floor(((now - start) * project.fps) / 1000) % n : 0;
+      if (next !== frame) frame = next;
+      if (!project.boil) start = now;
+      raf = requestAnimationFrame(tick);
+    });
+    return () => cancelAnimationFrame(raf);
+  });
+</script>
+
+<svelte:window
+  ondragover={(e) => e.preventDefault()}
+  ondragenter={() => dragging++}
+  ondragleave={() => (dragging = Math.max(0, dragging - 1))}
+  ondrop={onDrop}
+  onpaste={onPaste}
+  onkeydown={onKey}
+/>
+
+<main class="riso" class:ready={page !== null}>
+  <header class="topbar">
+    <h1>{t('riso.title')}</h1>
+    <div class="tools">
+      <button type="button" onclick={undo} disabled={!canUndo} title={t('riso.undoKeys')}>{t('riso.undo')}</button>
+      <button type="button" onclick={redo} disabled={!canRedo} title={t('riso.redoKeys')}>{t('riso.redo')}</button>
+    </div>
+    {#if page === null}<LanguageSwitch />{/if}
+  </header>
+
+  <section class="stage" aria-label={t('riso.preview')}>
+    <div class="view" class:zoomed={zoom > 0}>
+      {#if noWebgl}
+        <p class="message">{t('riso.noWebgl')}</p>
+      {:else if gpuLost}
+        <p class="message">{t('riso.lost')}</p>
+      {/if}
+      <canvas
+        bind:this={canvas}
+        hidden={page === null || noWebgl || gpuLost}
+        aria-label={t('riso.preview')}
+        style:width={zoom && output ? `${output.width * ZOOMS[zoom]}px` : null}
+        style:height={zoom && output ? `${output.height * ZOOMS[zoom]}px` : null}
+      ></canvas>
+      {#if page === null && !noWebgl}
+        <div class="drop">
+          <p class="drop-title">{t('riso.drop')}</p>
+          <button type="button" class="primary" onclick={() => fileInput.click()}>{t('riso.chooseFile')}</button>
+          <p class="formats">{t('riso.formats')}</p>
+          <p class="privacy">{t('riso.privacy')}</p>
+        </div>
+      {/if}
+    </div>
+    {#if dragging > 0}<div class="dropping" aria-hidden="true">{t('riso.dropHere')}</div>{/if}
+    <div class="bar">
+      <button
+        type="button"
+        aria-pressed={original}
+        disabled={page === null}
+        onpointerdown={() => (original = true)}
+        onpointerup={() => (original = false)}
+        onpointerleave={() => (original = false)}
+        onpointercancel={() => (original = false)}
+        onkeydown={(e) => holdKey(e, true)}
+        onkeyup={(e) => holdKey(e, false)}
+        onblur={() => (original = false)}>{t('riso.holdOriginal')}</button
+      >
+      <button type="button" disabled={page === null} onclick={() => (zoom = (zoom + 1) % ZOOMS.length)}>{zoomLabel}</button>
+      <button type="button" onclick={() => fileInput.click()}>{t('riso.openAnother')}</button>
+      {#if message}<p class="status" role="status">{message}</p>{/if}
+    </div>
+  </section>
+
+  <aside class="controls">
+    <Controls {project} onpreview={preview} oncommit={commit} onreroll={reroll} onrewear={rewear} />
+    <p class="privacy">{t('riso.privacy')}</p>
+  </aside>
+
+  <input
+    bind:this={fileInput}
+    type="file"
+    accept="image/png,image/jpeg,image/webp"
+    hidden
+    onchange={(e) => {
+      openFile(fileFromEvent(e));
+      fileInput.value = '';
+    }}
+  />
+</main>
+
+<style>
+  /* A large preview in a grey well on the left, controls in a scrolling column on the right, a bar under the
+     preview. Narrow screens stack the controls under it. */
+  main {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 21rem;
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas: 'top top' 'stage side';
+    height: 100dvh;
+  }
+
+  .topbar {
+    grid-area: top;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+    padding: 0.8rem clamp(0.75rem, 2vw, 1.5rem);
+    border-bottom: 3px solid var(--ink);
+  }
+
+  /* The title printed in two inks, slightly off register. */
+  h1 {
+    margin: 0;
+    font-size: clamp(1.6rem, 3vw, 2.2rem);
+    font-weight: 900;
+    letter-spacing: -0.02em;
+    line-height: 1;
+    color: #0078bf;
+    text-shadow: 3px 2px 0 #ff48b0;
+  }
+
+  .tools { display: flex; gap: 0.5rem; margin-left: auto; }
+
+  .stage {
+    grid-area: stage;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    background: #ecebe6;
+  }
+
+  .view {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    display: grid;
+    place-items: center;
+    padding: clamp(0.75rem, 3vw, 2.25rem);
+  }
+
+  .view.zoomed { place-items: start; }
+
+  canvas { display: block; max-width: 100%; max-height: 100%; width: auto; height: auto; }
+  canvas[hidden] { display: none; }
+  .view.zoomed canvas { max-width: none; max-height: none; image-rendering: pixelated; }
+
+  .drop {
+    background: var(--paper);
+    border: 3px solid var(--ink);
+    padding: 1.5rem 1.75rem;
+    max-width: 26rem;
+    display: grid;
+    gap: 0.75rem;
+    justify-items: start;
+  }
+
+  .drop-title { margin: 0; font-size: 1.25rem; font-weight: 700; line-height: 1.25; }
+  .formats { margin: 0; color: var(--muted); font-size: 0.875rem; }
+
+  .dropping {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    background: color-mix(in srgb, #ff48b0 30%, transparent);
+    font-size: 1.6rem;
+    font-weight: 900;
+    pointer-events: none;
+  }
+
+  .bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.6rem clamp(0.75rem, 2vw, 1.5rem);
+    border-top: 2px solid var(--ink);
+    background: var(--paper);
+  }
+
+  .status { margin: 0 0 0 auto; color: var(--muted); font-size: 0.9rem; }
+
+  .message { margin: 0; max-width: 30rem; padding: 0.75rem; border: 3px solid var(--ink); background: var(--paper); font-weight: 700; }
+
+  .controls {
+    grid-area: side;
+    display: grid;
+    align-content: start;
+    gap: 1rem;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 1rem clamp(0.75rem, 2vw, 1.25rem) 2rem;
+    border-left: 3px solid var(--ink);
+  }
+
+  .privacy { margin: 0; font-size: 0.9rem; font-weight: 700; }
+  .controls .privacy { border-top: 3px solid var(--ink); padding-top: 0.75rem; }
+
+  :global(.riso .group) { display: grid; gap: 0.8rem; margin: 0; padding: 0.75rem 0.9rem 0.9rem; border: 3px solid var(--ink); min-width: 0; }
+  :global(.riso legend) { font-weight: 900; padding: 0 0.35rem; }
+  :global(.riso .group label) { display: grid; gap: 0.3rem; min-width: 0; }
+  :global(.riso .name) { display: flex; justify-content: space-between; gap: 0.5rem; font-weight: 700; font-size: 0.92rem; }
+  :global(.riso output) { font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
+  :global(.riso select) { font: inherit; width: 100%; min-width: 0; padding: 0.3rem; border: 2px solid var(--ink); background: var(--paper); color: var(--ink); }
+  :global(.riso .row) { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+  :global(.riso .note) { margin: 0; color: var(--muted); font-size: 0.85rem; }
+
+  :global(.riso .ink) { display: grid; grid-template-columns: 2.2rem minmax(0, 1fr); gap: 0.35rem 0.6rem; align-items: center; }
+  :global(.riso .ink input) { grid-column: 2; }
+  :global(.riso .chip) { width: 2.2rem; height: 2.2rem; border: 2px solid var(--ink); border-radius: 50%; }
+  :global(.riso .chip.empty) { border-style: dashed; }
+
+  :global(.riso .papers) { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+  :global(.riso button.swatch) { width: 2.4rem; height: 2.4rem; padding: 0; }
+  :global(.riso button.swatch.selected) { outline: 3px solid var(--ink); outline-offset: 2px; }
+
+  /* Buttons: flat, outlined in ink, filled in ink when pressed (the 2026-12-11 look). */
+  :global(.riso button:not(.swatch)) {
+    font: inherit;
+    font-weight: 700;
+    padding: 0.45rem 0.9rem;
+    border: 2px solid var(--ink);
+    background: var(--paper);
+    color: var(--ink);
+    cursor: pointer;
+    line-height: 1.2;
+  }
+
+  :global(.riso button:not(.swatch):hover:not(:disabled)), :global(.riso button:not(.swatch):active:not(:disabled)),
+  :global(.riso button.selected:not(.swatch)), :global(.riso button.primary), :global(.riso button[aria-pressed='true']:not(.swatch)) {
+    background: var(--ink);
+    color: var(--paper);
+  }
+
+  :global(.riso button:disabled) { opacity: 0.4; cursor: default; }
+
+  /* Sliders: a hatched track in a thin ink outline, filled solid ink up to the value, with a square ink thumb. */
+  :global(.riso input[type='range']) { appearance: none; width: 100%; height: 1rem; margin: 0; background: transparent; overflow: hidden; cursor: pointer; }
+  :global(.riso input[type='range']:disabled) { opacity: 0.35; cursor: default; }
+  :global(.riso input[type='range']::-webkit-slider-runnable-track) { height: 1rem; border: 2px solid var(--ink); background: repeating-linear-gradient(-45deg, var(--ink) 0 1px, var(--paper) 1px 5px); }
+  :global(.riso input[type='range']::-moz-range-track) { height: 0.75rem; border: 2px solid var(--ink); background: repeating-linear-gradient(-45deg, var(--ink) 0 1px, var(--paper) 1px 5px); }
+  :global(.riso input[type='range']::-webkit-slider-thumb) { appearance: none; width: 0.7rem; height: 0.75rem; background: var(--ink); border: 0; box-shadow: -100vw 0 0 100vw var(--ink), 0 0 0 1px var(--paper); }
+  :global(.riso input[type='range']::-moz-range-thumb) { width: 0.7rem; height: 0.75rem; background: var(--ink); border: 0; border-radius: 0; box-shadow: -100vw 0 0 100vw var(--ink), 0 0 0 1px var(--paper); }
+
+  @media (max-width: 52rem) {
+    main { height: auto; grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-template-areas: 'top' 'stage' 'side'; }
+    .view { min-height: 50dvh; }
+    canvas { max-height: 62dvh; }
+    .controls { overflow: visible; border-left: 0; border-top: 3px solid var(--ink); }
+  }
+</style>

@@ -40,6 +40,7 @@ export default defineConfig({
       input: {
         home: resolve(import.meta.dirname, 'index.html'),
         impact: resolve(import.meta.dirname, 'impact/index.html'),
+        riso: resolve(import.meta.dirname, 'riso/index.html'),
       },
     },
   },
