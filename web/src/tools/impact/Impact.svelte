@@ -4,6 +4,7 @@
   import { createLru } from '../../core/lru';
   import type { FrameParams, TimelineClient } from '../../core/contract';
   import { t } from '../../core/i18n';
+  import LanguageSwitch from '../../core/i18n/LanguageSwitch.svelte';
   import { LOOP_DURATION_US, LOOP_FPS, frameIndexAt, loopFrameTimes } from '../../core/loop';
   import { exportFrames, estimateZipBytes, framesZipName, singleFrameName } from '../../core/export/frames';
   import { encodableCodecs, exportMp4, type AudioCopy, type ExportResult, type VideoCodecChoice } from '../../core/export/mp4';
@@ -930,6 +931,8 @@
         <button type="button" onclick={redo} disabled={!canRedo || !!progress} title={t('impact.redoKeys')}>{t('impact.redo')}</button>
         <button type="button" onclick={() => fileInput.click()} disabled={!!progress}>{t('impact.chooseAnother')}</button>
       </div>
+    {:else}
+      <LanguageSwitch />
     {/if}
   </header>
 

@@ -196,5 +196,7 @@
   "impact.link.otherVersion": "This link was made by a different version of Impact Frames and can't be read here.",
   "impact.link.askIntense": "The link uses intense mode, which allows more than 3 flashes a second. Turn it on?",
   "impact.link.keepOff": "Keep it off",
-  "impact.link.turnOn": "Turn on intense mode"
+  "impact.link.turnOn": "Turn on intense mode",
+  "lang.label": "Language",
+  "lang.draft": "The Japanese text is a draft and has not been checked by a fluent reader yet."
 }
