@@ -296,6 +296,14 @@
   "riso.paper.pink": "ピンク",
   "riso.paper.sky": "スカイ",
   "riso.paper.kraft": "クラフト",
+  "riso.share": "設定を共有",
+  "riso.link.copy": "リンクをコピー",
+  "riso.link.copyHint": "リンクに入るのは設定だけで、画像は入りません。開いた人は自分の絵で同じ刷りを使えます。",
+  "riso.link.copied": "リンクをコピーしました。",
+  "riso.link.copyFailed": "ブラウザがコピーを許可しませんでした。下のリンクを選択してコピーしてください。",
+  "riso.link.waiting": "このリンクには印刷の設定が入っています。画像を開くと使えます。",
+  "riso.link.applied": "リンクの設定を読み込みました。元に戻すと前の設定に戻ります。",
+  "riso.link.broken": "このリンクはここでは読めません。途中で切れているか、新しいバージョンか、別のツールのリンクかもしれません。",
   "lang.label": "言語",
   "lang.draft": "日本語は下書きです。まだ日本語話者による確認を受けていません。"
 }

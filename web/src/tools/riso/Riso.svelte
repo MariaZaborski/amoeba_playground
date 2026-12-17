@@ -4,11 +4,13 @@
   import { createHistory, undoKey } from '../../core/history';
   import LanguageSwitch from '../../core/i18n/LanguageSwitch.svelte';
   import { t } from '../../core/i18n';
+  import { LINK_PREFIX, decodeLink, encodeLink } from '../../core/link';
   import { createRisoClient } from '../../core/riso';
   import { hash32 } from '../../core/hash';
   import { acceptStill, decodeStill, fileFromEvent } from '../../core/still';
   import { takeSharedFile } from '../../pwa/shared';
   import Controls from './Controls.svelte';
+  import { linkJson, projectFromLink } from './link';
   import { defaultProject, risoRequest, type RisoProject } from './project';
   import { createRenderer, outputSize, type RisoFrames, type RisoRenderer } from './renderer';
 
@@ -38,6 +40,9 @@
   let message = $state('');
   let noWebgl = $state(false);
   let gpuLost = $state(false);
+  let pendingLink: string | null = null; // a link's JSON, waiting for a picture
+  let linkNote = $state('');
+  let linkToCopy = $state<string | null>(null); // shown for copying by hand when the clipboard refused
 
   const request = $derived(risoRequest(project));
   const requestKey = $derived(JSON.stringify(request));
@@ -78,6 +83,49 @@
   // New seeds come from the old ones, so every print stays reproducible from the project.
   const reroll = () => commit({ ...project, seed: hash32(project.seed, 0x5eed, 0, 0) });
   const rewear = () => commit({ ...project, wearSeed: hash32(project.wearSeed, 0x5eed, 1, 0) });
+
+  // ---------- preset links ----------
+
+  async function readHashLink() {
+    if (!location.hash.startsWith(LINK_PREFIX)) return;
+    const text = await decodeLink(location.hash);
+    if (!text || !projectFromLink(text, project)) {
+      clearHash();
+      linkNote = t('riso.link.broken');
+      return;
+    }
+    pendingLink = text;
+    if (page) applyPendingLink();
+    else linkNote = t('riso.link.waiting');
+  }
+
+  function clearHash() {
+    window.history.replaceState(null, '', location.pathname + location.search);
+  }
+
+  /** Puts the pending link's settings on the open picture, as one undo step. */
+  function applyPendingLink() {
+    const text = pendingLink;
+    if (!text || !page) return;
+    pendingLink = null;
+    clearHash();
+    const next = projectFromLink(text, project);
+    if (!next) return;
+    commit(next);
+    linkNote = t('riso.link.applied');
+  }
+
+  async function copyLink() {
+    const url = `${location.origin}${location.pathname}${LINK_PREFIX}${await encodeLink(linkJson(project))}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      linkToCopy = null;
+      linkNote = t('riso.link.copied');
+    } catch {
+      linkToCopy = url;
+      linkNote = t('riso.link.copyFailed');
+    }
+  }
 
   // ---------- frames and drawing ----------
 
@@ -126,6 +174,7 @@
       separatedFor = '';
       pictureVersion++;
       message = '';
+      applyPendingLink();
     } catch {
       message = t('riso.decodeFailed');
     }
@@ -173,6 +222,8 @@
     }
     createRisoClient().then((c) => (client = c));
     takeSharedFile().then((file) => file && openFile(file));
+    readHashLink();
+    window.addEventListener('hashchange', readHashLink);
 
     // The boil plays its frames at the project's rate.
     let start = performance.now();
@@ -183,7 +234,10 @@
       if (!project.boil) start = now;
       raf = requestAnimationFrame(tick);
     });
-    return () => cancelAnimationFrame(raf);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('hashchange', readHashLink);
+    };
   });
 </script>
 
@@ -251,6 +305,15 @@
 
   <aside class="controls">
     <Controls {project} onpreview={preview} oncommit={commit} onreroll={reroll} onrewear={rewear} />
+    <fieldset class="group">
+      <legend>{t('riso.share')}</legend>
+      <div class="row"><button type="button" onclick={copyLink}>{t('riso.link.copy')}</button></div>
+      <p class="note">{t('riso.link.copyHint')}</p>
+      {#if linkToCopy}
+        <input class="link" type="text" readonly value={linkToCopy} aria-label={t('riso.link.copy')} onfocus={(e) => e.currentTarget.select()} />
+      {/if}
+    </fieldset>
+    {#if linkNote}<p class="link-note" role="status">{linkNote}</p>{/if}
     <p class="privacy">{t('riso.privacy')}</p>
   </aside>
 
@@ -374,6 +437,8 @@
   }
 
   .privacy { margin: 0; font-size: 0.9rem; font-weight: 700; }
+  .link { width: 100%; font: inherit; font-size: 0.8rem; }
+  .link-note { margin: 0; font-weight: 700; border-left: 4px solid var(--ink); padding-left: 0.5rem; }
   .controls .privacy { border-top: 3px solid var(--ink); padding-top: 0.75rem; }
 
   :global(.riso .group) { display: grid; gap: 0.8rem; margin: 0; padding: 0.75rem 0.9rem 0.9rem; border: 3px solid var(--ink); min-width: 0; }

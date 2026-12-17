@@ -296,6 +296,14 @@
   "riso.paper.pink": "Pink",
   "riso.paper.sky": "Sky",
   "riso.paper.kraft": "Kraft",
+  "riso.share": "Share settings",
+  "riso.link.copy": "Copy link",
+  "riso.link.copyHint": "The link holds your settings, not your picture. Anyone who opens it gets the same print on their own art.",
+  "riso.link.copied": "Link copied.",
+  "riso.link.copyFailed": "The browser didn't allow copying. Select the link below and copy it.",
+  "riso.link.waiting": "This link holds print settings. Open a picture to use them.",
+  "riso.link.applied": "Settings from the link are in. Undo puts the previous ones back.",
+  "riso.link.broken": "This link can't be read here. It may have been cut short, made by a newer version, or made for another tool.",
   "lang.label": "Language",
   "lang.draft": "The Japanese text is a draft and has not been checked by a fluent reader yet."
 }
