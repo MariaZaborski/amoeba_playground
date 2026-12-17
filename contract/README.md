@@ -40,6 +40,9 @@ Validation, checked in this order; the first failure is reported:
 | `impacts[k].preset` | id of a given preset | `unknownPreset` | `impacts[k].preset` |
 | `impacts[k].sliders.intensity`, `.length` | number, 0 to 1 | `badValue` | `impacts[k].sliders.intensity` |
 | `impacts[k].center` | two numbers, each 0 to 1 | `badValue` | `impacts[k].center` |
+| `impacts[k].path` (optional) | at most 16 keys | `badValue` | `impacts[k].path` |
+| `impacts[k].path[j].afterUs` | integer, greater than 0 and than the key before, at most 61000000 | `badValue` | `impacts[k].path[j].afterUs` |
+| `impacts[k].path[j].center` | two numbers, each 0 to 1 | `badValue` | `impacts[k].path[j].center` |
 | `impacts[k].shake.strength` (optional object) | number, 0 to 2 | `badValue` | `impacts[k].shake.strength` |
 | `impacts[k].shake.length` | number, 0 to 1 | `badValue` | `impacts[k].shake.length` |
 | `impacts[k].shake.axis` | `"both"`, `"x"` or `"y"` | `badValue` | `impacts[k].shake.axis` |
@@ -48,12 +51,16 @@ Validation, checked in this order; the first failure is reported:
 | `holds[h].at` | a frame time, greater than the previous hold's | `badValue` | `holds[h].at` |
 | `holds[h].durationUs` | integer, 1 to 1000000 | `badValue` | `holds[h].durationUs` |
 
-Unknown extra fields are ignored. An impact without `shake` behaves as `{ "strength": 1, "length": 1, "axis": "both", "rate": 1 }`: the preset's shake as it is. A request without `holds` has none.
+Unknown extra fields are ignored. An impact without `shake` behaves as `{ "strength": 1, "length": 1, "axis": "both", "rate": 1 }`: the preset's shake as it is. A request without `holds` has none. An impact without `path` keeps its point on `center`; without `smooth` (a boolean; anything else is a `badJson`) it is `false`.
 
 ```json
 "shake": { "strength": 1.5, "length": 0.6, "axis": "x", "rate": 2 },
+"path": [ { "afterUs": 41667, "center": [0.48, 0.5] }, { "afterUs": 125000, "center": [0.62, 0.42] } ],
+"smooth": true,
 "holds": [ { "at": 333333, "durationUs": 500000 } ]
 ```
+
+`path` moves the impact's point over time. `afterUs` counts from the impact's `at`, so moving an impact moves its path with it.
 
 ## Preset
 
@@ -87,6 +94,7 @@ A hold shows one source frame for longer, so the output has more frames than `fr
 - The output lists every source frame once, in order; right after a held frame `h` come `r` repeats of it. Repeat `j` (1..r) starts `j * len[h]` after it.
 - Every output frame starts at its source time plus the time added by holds on earlier source frames. The output duration is `D` plus all the time added.
 - Each impact's `at` moves the same way: plus the time added by holds on frames before `at` (a hold on the impact's own frame does not move it).
+- Each path key moves with its own source time `at + afterUs`, measured from the moved `at`: a hold between the impact and a key makes the key come later.
 
 Evaluation and the flash limit below then run on the output frames, as if the request had their times, the output duration and the moved impacts. Effects therefore keep running while a held picture stays on screen. Without holds the output frames are the request's frames.
 
@@ -98,11 +106,14 @@ For impact `k` with preset `p`, intensity `I`, length `L`:
 
 - Span `S = p.spanUs.min + (p.spanUs.max - p.spanUs.min) * L`.
 - For frame `i`: `dt = (t[i] - at) mod D` (never negative) when `loops`, else `t[i] - at`. The impact is **active** on frame `i` when `0 <= dt < S`. Then `u = dt / S`.
+- The impact's **point** at `dt`: take the keys `(0, center)` followed by the `path` keys `(afterUs, center)`. With `dt` at or before the first key, the first key's point; at or after the last key, the last key's point. Otherwise, with `dt` between keys `(t1, P1)` and `(t2, P2)`, `s = (dt - t1) / (t2 - t1)` and, for each of x and y:
+  - when not `smooth`: `P1 + (P2 - P1) * s`;
+  - when `smooth`, with `P0` the key before `P1` (or `P1` itself) and `P3` the key after `P2` (or `P2` itself): `0.5 * (2 * P1 + (P2 - P0) * s + (2 * P0 - 5 * P1 + 4 * P2 - P3) * s * s + (3 * P1 - P0 - 3 * P2 + P3) * s * s * s)`, clamped to 0..1 (this curve passes through every key and can overshoot between them).
 - When active:
-  - lines candidate: kind `p.lines.kind`, center the impact's `center`, amount `curve(p.lines.amount, u) * I`, phase `p.lines.spinTurns * u`, seed `hash32(seed, k, i div 2, 0)` (new every 2 frames), travel `p.lines.travel * u`, steadySeed `hash32(seed, k, 0, 3)` (the same on every frame of the impact, for speed lines that keep their shape while they move);
+  - lines candidate: kind `p.lines.kind`, center the impact's point, amount `curve(p.lines.amount, u) * I`, phase `p.lines.spinTurns * u`, seed `hash32(seed, k, i div 2, 0)` (new every 2 frames), travel `p.lines.travel * u`, steadySeed `hash32(seed, k, 0, 3)` (the same on every frame of the impact, for speed lines that keep their shape while they move);
   - shake contribution, with the impact's `shake` (strength `G`, length `Λ`, axis, rate `R`): none when `Λ = 0` or `u / Λ >= 1`; otherwise `x = p.shake.amplitude * G * curve(p.shake.amount, u / Λ) * I * signed(hash32(seed, k, i div R, 1))`, and `y` the same with channel 2; axis `"x"` makes `y` 0, axis `"y"` makes `x` 0;
   - zoom factor: `1 + p.zoom.max * curve(p.zoom.amount, u) * I`;
-  - smear candidate: center the impact's `center`, amount `p.smear.max * curve(p.smear.amount, u) * I`.
+  - smear candidate: center the impact's point, amount `p.smear.max * curve(p.smear.amount, u) * I`.
 - Flashes, only when `I > 0`: the anchor frame `A` is the smallest `i` with `t[i] >= at`. For each flash entry in order, `j = A + frame`; when `loops`, `j = j mod n`; otherwise skip it if `j >= n`. Frame `j` takes that style and owner `k`, unless a flash already claimed it.
 
 Combining impacts, processed in list order:
@@ -112,6 +123,7 @@ Combining impacts, processed in list order:
 - **zoom:** the product of factors; `1` with none.
 - **smear:** like the lines: the greatest amount; on a tie, the lowest `k`. With no candidate, or amount 0: `{ "center": [0.5, 0.5], "amount": 0 }`.
 - **flash:** first claim wins; `none` otherwise. `impact` is the `k` of the claim, or `-1` with no flash.
+- **point** (where light and shadow frames are lit from), taken after the flash limit: the point of impact `impact` when it is not `-1`; otherwise of the impact with the greatest `at` at or before `t[i]` (the higher `k` on a tie); with none, of impact 0; with no impacts, `[0.5, 0.5]`. That impact need not be active.
 
 ## Flash limit
 
@@ -129,7 +141,7 @@ Skipped entirely when `intense` is true.
   "frames": [ { "flash": "light", "impact": 0,
                 "lines": { "kind": "focus", "center": [0.5, 0.5], "amount": 0.8, "phase": 0, "seed": 2274029318, "travel": 0, "steadySeed": 1583779482 },
                 "smear": { "center": [0.5, 0.5], "amount": 0.48 },
-                "shake": [0.0014, -0.0022], "zoom": 1.12, "source": 0, "timeUs": 0 } ],
+                "shake": [0.0014, -0.0022], "zoom": 1.12, "point": [0.5, 0.5], "source": 0, "timeUs": 0 } ],
   "limited": [ { "impact": 2, "reason": "flashLimit" } ] }
 ```
 
@@ -191,7 +203,7 @@ Fitting never fails: impacts after the last frame time are dropped; on loops eve
 { "ok": true, "version": 1, "intense": bool, "impacts": [...], "keptImpacts": [int], "holds": [...], "droppedHolds": [int] }
 ```
 
-with every kept impact written in full (`shake` included), `keptImpacts[j]` the link index of `impacts[j]`, and `droppedHolds` link indices. Errors have the same shape as in `evaluate`. The page encodes the link text with raw deflate and base64url after `#p=` and refuses links that inflate past 64 KiB.
+with every kept impact written in full (`shake`, `path` and `smooth` included; a path is kept as it is), `keptImpacts[j]` the link index of `impacts[j]`, and `droppedHolds` link indices. Errors have the same shape as in `evaluate`. The page encodes the link text with raw deflate and base64url after `#p=` and refuses links that inflate past 64 KiB.
 
 ## Golden files
 

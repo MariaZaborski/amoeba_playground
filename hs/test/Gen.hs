@@ -4,6 +4,7 @@
 -- that pass validation, so properties can talk about every valid input.
 module Gen
   ( genCurve
+  , genPath
   , genPreset
   , genRequest
   , forAllRequests
@@ -57,11 +58,20 @@ genRequest presets = do
     len <- choose (0, 1)
     center <- (,) <$> choose (0, 1) <*> choose (0, 1)
     shake <- oneof [pure defaultShake, genShake]
-    pure (Impact at preset intensity len center shake)
+    path <- genPath
+    smooth <- arbitrary
+    pure (Impact at preset intensity len center shake path smooth)
   loops <- arbitrary
   seed <- arbitrary
   holds <- if loops then pure [] else genHolds times
   pure (Request times duration loops seed False impacts holds)
+
+-- | 0 to 4 path keys, 1 to 300000 us apart, anywhere on the picture.
+genPath :: Gen [(Int64, (Double, Double))]
+genPath = do
+  count <- choose (0, 4)
+  afters <- scanl1 (+) <$> vectorOf count (choose (1, 300000))
+  mapM (\after -> (,) after <$> ((,) <$> choose (0, 1) <*> choose (0, 1))) afters
 
 genShake :: Gen ShakeSettings
 genShake =

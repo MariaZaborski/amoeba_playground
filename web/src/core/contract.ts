@@ -14,7 +14,21 @@ export interface Preset {
 }
 /** How one impact's shake differs from its preset's; absent means the preset's shake as it is. */
 export interface ShakeSettings { strength: number; length: number; axis: 'both' | 'x' | 'y'; rate: number }
-export interface Impact { at: number; preset: string; sliders: { intensity: number; length: number }; center: [number, number]; shake?: ShakeSettings }
+/** A later position of an impact's point, `afterUs` microseconds after the impact's `at`. */
+export interface PathKey { afterUs: number; center: [number, number] }
+/**
+ * `center` is the point on the impact's own frame; `path` (absent: none) moves it later, in straight lines or, with
+ * `smooth`, along a curve through every key.
+ */
+export interface Impact {
+  at: number;
+  preset: string;
+  sliders: { intensity: number; length: number };
+  center: [number, number];
+  shake?: ShakeSettings;
+  path?: PathKey[];
+  smooth?: boolean;
+}
 /** One source frame shown for longer (clips only). */
 export interface Hold { at: number; durationUs: number }
 export interface TimelineRequest { version: 1; frameTimes: number[]; duration: number; loops: boolean; seed: number; intense: boolean; impacts: Impact[]; holds?: Hold[] }
@@ -26,9 +40,20 @@ export interface LinesParams { kind: 'none' | 'focus'; center: [number, number];
 export interface SmearParams { center: [number, number]; amount: number }
 /**
  * One output frame. `impact` is the index of the impact that owns the frame's flash, or -1 when the flash is none.
- * `source` is the index in the request's frameTimes of the picture to show; `timeUs` when the frame starts.
+ * `point` is where light and shadow frames are lit from. `source` is the index in the request's frameTimes of the
+ * picture to show; `timeUs` when the frame starts.
  */
-export interface FrameParams { flash: FlashStyle; impact: number; lines: LinesParams; smear: SmearParams; shake: [number, number]; zoom: number; source: number; timeUs: number }
+export interface FrameParams {
+  flash: FlashStyle;
+  impact: number;
+  lines: LinesParams;
+  smear: SmearParams;
+  shake: [number, number];
+  zoom: number;
+  point: [number, number];
+  source: number;
+  timeUs: number;
+}
 export type ErrorCode = 'badJson' | 'badVersion' | 'badValue' | 'unknownPreset';
 export type TimelineResult =
   | { ok: true; version: 1; frames: FrameParams[]; limited: { impact: number; reason: 'flashLimit' }[] }
@@ -37,10 +62,18 @@ export type TimelineResult =
 export interface LinkTiming { frameTimes: number[]; duration: number; loops: boolean }
 /**
  * A preset link's timeline part fitted to a timing. `keptImpacts[j]` is the link index of `impacts[j]`; impacts after the
- * last frame are dropped. `droppedHolds` are link indices. Every kept impact has `shake`.
+ * last frame are dropped. `droppedHolds` are link indices. Every kept impact has `shake`, `path` and `smooth`.
  */
 export type LinkResult =
-  | { ok: true; version: 1; intense: boolean; impacts: (Impact & { shake: ShakeSettings })[]; keptImpacts: number[]; holds: Hold[]; droppedHolds: number[] }
+  | {
+      ok: true;
+      version: 1;
+      intense: boolean;
+      impacts: (Impact & { shake: ShakeSettings; path: PathKey[]; smooth: boolean })[];
+      keptImpacts: number[];
+      holds: Hold[];
+      droppedHolds: number[];
+    }
   | { ok: false; error: { code: ErrorCode; path: string; message: string } };
 export interface TimelineClient {
   evaluate(request: TimelineRequest): Promise<TimelineResult>;

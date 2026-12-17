@@ -6,7 +6,7 @@ module Amoeba.Timeline
   ) where
 
 import Amoeba.Contract
-import Amoeba.Timeline.Eval (RawFrame (..), evaluateRaw)
+import Amoeba.Timeline.Eval (RawFrame (..), evaluateRaw, framePointAt)
 import Amoeba.Timeline.Flash (limitFlashes)
 import Data.Int (Int64)
 import Data.List (mapAccumL)
@@ -18,21 +18,31 @@ import qualified Data.Map.Strict as Map
 -- a held picture stays on screen.
 evaluate :: [Preset] -> Request -> Result
 evaluate presets request
-  | reqIntense request = ResultOk (withSources (map rawParams raw)) []
-  | otherwise = let (frames, limited) = limitFlashes outTimes outDuration raw in ResultOk (withSources frames) limited
+  | reqIntense request = ResultOk (finish (map rawParams raw)) []
+  | otherwise = let (frames, limited) = limitFlashes outTimes outDuration raw in ResultOk (finish frames) limited
   where
     (out, outDuration) = outputFrames request
     outTimes = map fst out
-    shift = shiftBefore request
+    moved t = t + shiftBefore request t
+    -- Path keys are source times after the impact, so they move like it:
+    -- a hold between the impact and a key makes that key come later.
     expanded =
       request
         { reqFrameTimes = outTimes
         , reqDuration = outDuration
-        , reqImpacts = [imp {impAt = impAt imp + shift (impAt imp)} | imp <- reqImpacts request]
+        , reqImpacts =
+            [ imp
+                { impAt = moved (impAt imp)
+                , impPath = [(moved (impAt imp + after) - moved (impAt imp), p) | (after, p) <- impPath imp]
+                }
+            | imp <- reqImpacts request
+            ]
         , reqHolds = []
         }
     raw = evaluateRaw presets expanded
-    withSources = zipWith (\(_, s) f -> f {frameSource = s}) out
+    -- The flash limit may clear a frame's flash, which changes the impact
+    -- its point comes from, so the point is taken again after it.
+    finish = zipWith (\(_, s) f -> f {frameSource = s, framePoint = framePointAt expanded (frameTimeUs f) (frameImpact f)}) out
 
 -- | The output frames as (output time, source index), and the output
 -- duration. Every source frame appears once; a held frame is then repeated
