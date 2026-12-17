@@ -32,3 +32,34 @@ test('there is no renderer without WebGL2', () => {
   const canvas = { getContext: () => null, addEventListener: () => {} } as unknown as HTMLCanvasElement;
   expect(createRenderer(canvas)).toBeNull();
 });
+
+// A stand-in WebGL2 context whose shaders compile only while `state.compiles` is true.
+function fakeCanvas(state: { compiles: boolean }) {
+  const listeners: Record<string, (e: Event) => void> = {};
+  const gl = new Proxy({}, {
+    get: (_, name) =>
+      name === 'getShaderParameter' || name === 'getProgramParameter' ? () => state.compiles : () => ({}),
+  });
+  const canvas = {
+    getContext: () => gl,
+    addEventListener: (type: string, cb: (e: Event) => void) => (listeners[type] = cb),
+  } as unknown as HTMLCanvasElement;
+  return { canvas, fire: (type: string) => listeners[type]({ preventDefault: () => {} } as Event) };
+}
+
+test('there is no renderer when its shaders do not compile', () => {
+  const { canvas } = fakeCanvas({ compiles: false });
+  expect(createRenderer(canvas)).toBeNull();
+});
+
+test('a restore whose shaders do not compile leaves the renderer lost', () => {
+  const state = { compiles: true };
+  const { canvas, fire } = fakeCanvas(state);
+  const renderer = createRenderer(canvas)!;
+  let restored = false;
+  renderer.onRestored(() => (restored = true));
+  fire('webglcontextlost');
+  state.compiles = false;
+  expect(() => fire('webglcontextrestored')).not.toThrow();
+  expect(restored).toBe(false);
+});

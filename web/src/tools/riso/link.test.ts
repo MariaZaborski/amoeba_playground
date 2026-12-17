@@ -67,3 +67,8 @@ test('fractional seeds and numbers past the sliders are refused', () => {
   const p = projectFromLink('{"version":1,"tool":"riso","seed":1.5,"wearSeed":4294967296,"fps":30,"density":[1,2,1],"misregistration":-1}', base);
   expect(p).toEqual(base);
 });
+
+test('a link does not start the boil for a person who prefers reduced motion', () => {
+  const json = linkJson({ ...base, boil: true });
+  expect(projectFromLink(json, defaultProject(true), { reducedMotion: true })?.boil).toBe(false);
+});

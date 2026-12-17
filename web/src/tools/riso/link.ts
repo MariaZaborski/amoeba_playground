@@ -53,8 +53,9 @@ export function linkJson(p: RisoProject): string {
 /**
  * The project a link describes, starting from `base`: each good field replaces base's value, and a bad one keeps it.
  * Null when the text is not a version 1 riso link at all (garbage, a newer version, another tool's link).
+ * With `reducedMotion`, the link cannot turn the boil on.
  */
-export function projectFromLink(json: string, base: RisoProject): RisoProject | null {
+export function projectFromLink(json: string, base: RisoProject, opts: { reducedMotion?: boolean } = {}): RisoProject | null {
   let v: unknown;
   try {
     v = JSON.parse(json);
@@ -72,5 +73,7 @@ export function projectFromLink(json: string, base: RisoProject): RisoProject | 
   const project = p as unknown as RisoProject;
   // A line plate on an empty slot (the inks may have come from the link, the slot from base) is the darkest ink.
   if (typeof project.linePlate === 'number' && project.inks[project.linePlate] === null) project.linePlate = 'darkest';
+  // For a person who prefers reduced motion, only they turn the boil on.
+  if (opts.reducedMotion && project.boil && !base.boil) project.boil = false;
   return project;
 }

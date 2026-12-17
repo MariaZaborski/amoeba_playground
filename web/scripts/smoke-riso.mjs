@@ -2,11 +2,11 @@
 //
 //   pnpm -C web smoke:riso [URL]   (default: the public demo; use http://localhost:4173/riso/ for a local build)
 //
-// Checks: a colour picture opens and prints; a picture whose left half is transparent, cropped to the page, prints
-// bare paper there; Light and New are the defaults; the boil changes the print between frames; the GIF and the
-// frames ZIP come out as those formats; a copied link, opened again on the same picture, prints the same pixels;
-// nothing is sent over the network once the page has loaded (fetching the site's own scripts and wasm modules is
-// the one allowed exception); no CSP errors.
+// Checks: a colour picture opens and prints; cropped to the page, white cut-out art prints without a dark rim and a
+// picture whose left half is transparent prints bare paper there; Light and New are the defaults; the boil changes
+// the print between frames; the GIF and the frames ZIP come out as those formats; a copied link, opened again on
+// the same picture, prints the same pixels; nothing is sent over the network once the page has loaded (fetching
+// the site's own scripts and wasm modules is the one allowed exception); no CSP errors.
 //
 // Needs Chromium for Playwright (`pnpm -C web exec playwright install chromium`). Exit code 0 when every check
 // passes, 1 when one fails, 2 when Playwright cannot be loaded.
@@ -70,6 +70,45 @@ const picture = (transparentLeft) =>
     const blob = await new Promise((ok) => c.toBlob(ok, 'image/png'));
     return Array.from(new Uint8Array(await blob.arrayBuffer()));
   }, transparentLeft);
+
+/** A white disk on a transparent background, as PNG bytes: cut-out art with nothing to print. Larger than the
+ * separation's 1024-pixel coverage texture, so the picture is sampled between its pixels. */
+const whiteDisk = () =>
+  page.evaluate(async () => {
+    const c = Object.assign(document.createElement('canvas'), { width: 1600, height: 1200 });
+    const g = c.getContext('2d');
+    g.fillStyle = '#ffffff';
+    g.beginPath();
+    g.arc(800, 600, 400, 0, Math.PI * 2);
+    g.fill();
+    const blob = await new Promise((ok) => c.toBlob(ok, 'image/png'));
+    return Array.from(new Uint8Array(await blob.arrayBuffer()));
+  });
+
+/** How many pixels within 4 canvas pixels of a circle (centre and radius as fractions of the width) are clearly
+ * darker than the paper, and how many were looked at. */
+const darkOnRing = (on, cx, cy, r) =>
+  on.evaluate(
+    ({ cx, cy, r, paper }) => {
+      const c = document.querySelector('canvas');
+      const t = Object.assign(document.createElement('canvas'), { width: c.width, height: c.height });
+      const g = t.getContext('2d');
+      g.drawImage(c, 0, 0);
+      const d = g.getImageData(0, 0, t.width, t.height).data;
+      const [x0, y0, radius] = [cx * t.width, cy * t.height, r * t.width];
+      let ring = 0;
+      let dark = 0;
+      for (let y = 0; y < t.height; y++)
+        for (let x = 0; x < t.width; x++) {
+          if (Math.abs(Math.hypot(x + 0.5 - x0, y + 0.5 - y0) - radius) > 4) continue;
+          ring++;
+          const i = 4 * (y * t.width + x);
+          if ([0, 1, 2].some((k) => d[i + k] < paper[k] - 40)) dark++;
+        }
+      return { dark, ring };
+    },
+    { cx, cy, r, paper: PAPER_WHITE },
+  );
 
 /** Mean colour of a square of the print, in canvas pixels, read from the preview canvas. */
 const meanColour = (on, x, y, size = 15) =>
@@ -144,6 +183,9 @@ try {
 
   phase = 'transparent picture';
   await page.getByLabel('Behind the page').selectOption('crop');
+  await open(page, 'disk.png', await whiteDisk());
+  const rim = await darkOnRing(page, 0.5, 0.5, 0.25);
+  check('white cut-out art has no dark rim at its edge', rim.dark === 0, `${rim.dark} of ${rim.ring} rim pixels are dark`);
   await open(page, 'half.png', await picture(true));
   const paper = await meanColour(page, 0.25, 0.5);
   check(

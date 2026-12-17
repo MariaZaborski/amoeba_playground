@@ -73,7 +73,7 @@ export function defaultProject(reducedMotion: boolean): RisoProject {
 
 /** One black ink with dots on newsprint, the light look: black-and-white manga. */
 export function applyManga(p: RisoProject): RisoProject {
-  return { ...p, inks: ['black', null, null], screen: 'dots', screenSize: 6, paper: 'newsprint', ...LOOKS.light };
+  return { ...p, inks: ['black', null, null], screen: 'dots', screenSize: 6, paper: 'newsprint', ...LOOKS.light, linePlate: 'darkest' };
 }
 
 export function activeInks(p: RisoProject): InkId[] {

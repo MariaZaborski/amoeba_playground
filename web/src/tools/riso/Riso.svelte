@@ -124,7 +124,7 @@
     if (!text || !page) return;
     pendingLink = null;
     clearHash();
-    const next = projectFromLink(text, project);
+    const next = projectFromLink(text, project, { reducedMotion });
     if (!next) return;
     commit(next);
     linkNote = t('riso.link.applied');

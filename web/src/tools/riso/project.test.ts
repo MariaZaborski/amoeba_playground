@@ -51,3 +51,8 @@ test('manga is one black ink with dots on newsprint', () => {
   expect([m.screen, m.paper]).toEqual(['dots', 'newsprint']);
   expect(lookOf(m)).toBe('light');
 });
+
+test('manga keeps line art solid when another slot held it', () => {
+  const p = applyManga({ ...defaultProject(false), linePlate: 1 });
+  expect(linePlateIndex(p)).toBe(0);
+});

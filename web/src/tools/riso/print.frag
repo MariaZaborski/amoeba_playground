@@ -183,7 +183,7 @@ void main() {
   if (u_view == 1) {
     if (!onPage) { outColor = premultiplied(background(p)); return; }
     vec4 s = texture(u_picture, p / u_page);
-    outColor = vec4(toSrgb(mix(u_paper, toLinear(s.rgb), s.a)), 1.0);
+    outColor = vec4(toSrgb(mix(u_paper, toLinear(s.a > 0.0 ? s.rgb / s.a : vec3(0.0)), s.a)), 1.0); // s is premultiplied
     return;
   }
 

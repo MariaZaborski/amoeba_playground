@@ -70,7 +70,8 @@ export function createRenderer(canvas: HTMLCanvasElement): RisoRenderer | null {
 
   const lostCallbacks: (() => void)[] = [];
   const restoredCallbacks: (() => void)[] = [];
-  let gpu: Gpu | null = build(gl);
+  let gpu: Gpu | null = tryBuild(gl);
+  if (!gpu) return null; // a driver that cannot compile our shaders is treated like no WebGL2
   let lost = false;
   let page = { width: 0, height: 0 };
   let picture: OffscreenCanvas | null = null; // kept to rebuild the textures after a context loss
@@ -83,8 +84,9 @@ export function createRenderer(canvas: HTMLCanvasElement): RisoRenderer | null {
     lostCallbacks.forEach((cb) => cb());
   });
   canvas.addEventListener('webglcontextrestored', () => {
+    gpu = tryBuild(gl);
+    if (!gpu) return; // still lost: the page keeps showing the notice
     lost = false;
-    gpu = build(gl);
     if (picture) upload(gpu, picture);
     if (separated) runSeparation(gpu, separated);
     restoredCallbacks.forEach((cb) => cb());
@@ -92,7 +94,7 @@ export function createRenderer(canvas: HTMLCanvasElement): RisoRenderer | null {
 
   function upload(g: Gpu, source: OffscreenCanvas) {
     gl!.pixelStorei(gl!.UNPACK_FLIP_Y_WEBGL, true); // y-up, like gl_FragCoord
-    gl!.pixelStorei(gl!.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl!.pixelStorei(gl!.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true); // so filtering never blends in the colour of clear pixels
     gl!.bindTexture(gl!.TEXTURE_2D, g.pictureTex);
     gl!.texImage2D(gl!.TEXTURE_2D, 0, gl!.RGBA, gl!.RGBA, gl!.UNSIGNED_BYTE, source);
     const c = coverageSize(page.width, page.height);
@@ -223,6 +225,14 @@ export function createRenderer(canvas: HTMLCanvasElement): RisoRenderer | null {
     onLost: (cb) => lostCallbacks.push(cb),
     onRestored: (cb) => restoredCallbacks.push(cb),
   };
+}
+
+function tryBuild(gl: WebGL2RenderingContext): Gpu | null {
+  try {
+    return build(gl);
+  } catch {
+    return null;
+  }
 }
 
 function build(gl: WebGL2RenderingContext): Gpu {

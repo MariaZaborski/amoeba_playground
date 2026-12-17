@@ -45,6 +45,6 @@ float lineMask(vec3 g) {
 }
 
 /** A picture pixel composited on white, so transparent pixels read as bare paper. */
-vec3 onWhite(vec4 s) { return mix(vec3(1.0), s.rgb, s.a); }
+vec3 onWhite(vec4 s) { return s.rgb + (1.0 - s.a); } // s is premultiplied
 
 out vec4 outColor;
