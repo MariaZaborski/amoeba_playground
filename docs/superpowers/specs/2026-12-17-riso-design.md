@@ -127,7 +127,7 @@ result:  { ok: true,
 - The ink list and its approximate colours, starting from the spike's 16. Label them as approximate.
 - Test split: unit tests for project, link and stand-in; golden tests for `risoFrames`; a smoke check that the page renders and makes no network request after load.
 
-## Open questions for W
+## Questions for W
 
-1. **Who writes `risoFrames` in Haskell?** `hs/` is H's (decision of 2026-12-03), and H is finishing Impact Frames. The web side does not wait either way, because it starts on the TypeScript stand-in.
-2. **(call, unless W objects)** With two tools, an image shared from Android's Share menu opens a small chooser ("Impact Frames" or "Riso") showing the picture. Today it always opens Impact Frames. This touches #37 (home page).
+1. **Who writes `risoFrames` in Haskell?** Answered by W on 2026-12-17: Claude writes it now, in W's session. H reviews the Haskell in the PR, because `hs/` is H's (decision of 2026-12-03).
+2. **(call, W did not object)** With two tools, an image shared from Android's Share menu opens a small chooser ("Impact Frames" or "Riso") showing the picture. Today it always opens Impact Frames. This touches #37 (home page).
