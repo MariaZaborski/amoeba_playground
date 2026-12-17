@@ -39,7 +39,7 @@ spec = describe "evaluate (output timeline)" $ do
   it "moves an impact after a hold by the time the hold added" $ do
     let times = [i * 40000 | i <- [0 .. 29]]
     property $ forAllRequests $ \ps _ ->
-      let imp = Impact (times !! 10) (firstOf ps) 1 0.5 (0.5, 0.5) defaultShake
+      let imp = Impact (times !! 10) (firstOf ps) 1 0.5 (0.5, 0.5) defaultShake [] False
           plain = Request times 1200000 False 3 True [imp] []
           held = plain {reqHolds = [Hold (times !! 2) 120000]}
           shifted = drop 3 (framesOf (evaluate ps held))

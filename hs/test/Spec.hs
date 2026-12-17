@@ -9,6 +9,7 @@ import qualified FlashSpec
 import qualified HashSpec
 import qualified LinkSpec
 import qualified TimelineSpec
+import qualified PathSpec
 import Test.Hspec (hspec)
 
 -- Each *Spec module is listed by hand; there is no discovery tool.
@@ -20,6 +21,7 @@ main = hspec $ do
   EvalSpec.spec
   FlashSpec.spec
   TimelineSpec.spec
+  PathSpec.spec
   ApiSpec.spec
   LinkSpec.spec
   ExportSpec.spec

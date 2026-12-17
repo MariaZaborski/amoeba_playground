@@ -25,6 +25,7 @@ test('still-punch frame 30 is neutral', () => {
     smear: { center: [0.5, 0.5], amount: 0 },
     shake: [0, 0],
     zoom: 1,
+    point: [0.5, 0.5],
     source: 30,
     timeUs: load('still-punch').frameTimes[30],
   });

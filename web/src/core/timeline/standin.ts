@@ -24,6 +24,7 @@ const MAX_DURATION_US = 61_000_000;
 const MAX_IMPACTS = 64;
 const MAX_SEED = 4294967295;
 const MAX_HOLDS = 3;
+const MAX_PATH_KEYS = 16;
 const DEFAULT_SHAKE: ShakeSettings = { strength: 1, length: 1, axis: 'both', rate: 1 };
 const SECOND_US = 1_000_000;
 
@@ -48,6 +49,7 @@ const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isSaf
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
 const isHoldShape = (h: unknown): h is Hold => isObject(h) && isInt(h.at) && isInt(h.durationUs);
+const isPathKeyShape = (k: unknown): boolean => isObject(k) && isInt(k.afterUs) && Array.isArray(k.center) && k.center.every(isNum);
 const isImpactShape = (i: unknown): i is Impact =>
   isObject(i) &&
   isInt(i.at) &&
@@ -58,7 +60,9 @@ const isImpactShape = (i: unknown): i is Impact =>
   Array.isArray(i.center) &&
   i.center.every(isNum) &&
   (i.shake === undefined ||
-    (isObject(i.shake) && isNum(i.shake.strength) && isNum(i.shake.length) && typeof i.shake.axis === 'string' && isInt(i.shake.rate)));
+    (isObject(i.shake) && isNum(i.shake.strength) && isNum(i.shake.length) && typeof i.shake.axis === 'string' && isInt(i.shake.rate))) &&
+  (i.path === undefined || (Array.isArray(i.path) && i.path.every(isPathKeyShape))) &&
+  (i.smooth === undefined || typeof i.smooth === 'boolean');
 
 function hasContractShape(v: unknown): v is TimelineRequest {
   if (!isObject(v)) return false;
@@ -109,6 +113,14 @@ function checkImpacts(presets: Preset[], impacts: Impact[], last: number): void 
     if (!inUnit(imp.sliders.intensity)) badValue(`${p}.sliders.intensity`, 'expected 0 to 1');
     if (!inUnit(imp.sliders.length)) badValue(`${p}.sliders.length`, 'expected 0 to 1');
     if (imp.center.length !== 2 || !imp.center.every(inUnit)) badValue(`${p}.center`, 'expected two numbers from 0 to 1');
+    const path = imp.path ?? [];
+    if (path.length > MAX_PATH_KEYS) badValue(`${p}.path`, `at most ${MAX_PATH_KEYS} path keys`);
+    path.forEach((key, j) => {
+      const previous = j > 0 ? path[j - 1].afterUs : 0;
+      if (!(key.afterUs > previous && key.afterUs <= MAX_DURATION_US))
+        badValue(`${p}.path[${j}].afterUs`, 'expected more than the key before (and than 0), at most 61000000');
+      if (key.center.length !== 2 || !key.center.every(inUnit)) badValue(`${p}.path[${j}].center`, 'expected two numbers from 0 to 1');
+    });
     const s = imp.shake;
     if (s) {
       if (!(s.strength >= 0 && s.strength <= 2)) badValue(`${p}.shake.strength`, 'expected 0 to 2');
@@ -193,6 +205,8 @@ function fitLink(timing: LinkTiming, link: Link): LinkResult {
         sliders: { intensity: imp.sliders.intensity, length: imp.sliders.length },
         center: [imp.center[0], imp.center[1]],
         shake: { ...(imp.shake ?? DEFAULT_SHAKE) },
+        path: (imp.path ?? []).map((key) => ({ afterUs: key.afterUs, center: [key.center[0], key.center[1]] as [number, number] })),
+        smooth: imp.smooth ?? false,
       };
     }),
     keptImpacts,
@@ -275,11 +289,17 @@ function evaluate(presets: Preset[], source: TimelineRequest): TimelineResult {
   const out = outputFrames(source);
   const added = holdsAdded(source);
   const shiftBefore = (at: number) => [...added].reduce((sum, [h, v]) => (h < at ? sum + v : sum), 0);
+  const moved = (time: number) => time + shiftBefore(time);
   const req: TimelineRequest = {
     ...source,
     frameTimes: out.times,
     duration: out.duration,
-    impacts: source.impacts.map((imp) => ({ ...imp, at: imp.at + shiftBefore(imp.at) })),
+    // Path keys are source times after the impact, so they move like it.
+    impacts: source.impacts.map((imp) => ({
+      ...imp,
+      at: moved(imp.at),
+      path: (imp.path ?? []).map((key) => ({ afterUs: moved(imp.at + key.afterUs) - moved(imp.at), center: key.center })),
+    })),
     holds: [],
   };
   const t = req.frameTimes;
@@ -287,22 +307,25 @@ function evaluate(presets: Preset[], source: TimelineRequest): TimelineResult {
   const D = req.duration;
   const raw: Raw[] = t.map(() => ({ flash: 'none', owner: -1, lines: null, linesOwner: -1, smear: null, shake: [0, 0], zoom: 1 }));
 
+  const since = (imp: Impact, time: number) => (req.loops ? (((time - imp.at) % D) + D) % D : time - imp.at);
+
   req.impacts.forEach((imp: Impact, k) => {
     const p = presets.find((pr) => pr.id === imp.preset)!;
     const I = imp.sliders.intensity;
     const S = p.spanUs.min + (p.spanUs.max - p.spanUs.min) * imp.sliders.length;
 
     for (let i = 0; i < n; i++) {
-      const dt = req.loops ? (((t[i] - imp.at) % D) + D) % D : t[i] - imp.at;
+      const dt = since(imp, t[i]);
       if (!(dt >= 0 && dt < S)) continue;
       const u = dt / S;
       const f = raw[i];
+      const point = pointAt(imp, dt);
 
       const amount = evalCurve(p.lines.amount, u) * I;
       if (f.lines === null || amount > f.lines.amount) {
         f.lines = {
           kind: p.lines.kind,
-          center: [imp.center[0], imp.center[1]],
+          center: point,
           amount,
           phase: p.lines.spinTurns * u,
           seed: hash32(req.seed, k, Math.floor(i / 2), 0),
@@ -312,7 +335,7 @@ function evaluate(presets: Preset[], source: TimelineRequest): TimelineResult {
         f.linesOwner = k;
       }
       const smear = (p.smear?.max ?? 0) * evalCurve(p.smear?.amount ?? NO_SMEAR_CURVE, u) * I;
-      if (f.smear === null || smear > f.smear.amount) f.smear = { center: [imp.center[0], imp.center[1]], amount: smear };
+      if (f.smear === null || smear > f.smear.amount) f.smear = { center: point, amount: smear };
       const sh = imp.shake ?? DEFAULT_SHAKE;
       if (sh.length > 0 && u / sh.length < 1) {
         const s = p.shake.amplitude * sh.strength * evalCurve(p.shake.amount, u / sh.length) * I;
@@ -339,17 +362,58 @@ function evaluate(presets: Preset[], source: TimelineRequest): TimelineResult {
   });
 
   const limited = req.intense ? [] : limitFlashes(t, D, raw);
-  const frames: FrameParams[] = raw.map((f, i) => ({
-    flash: f.flash,
-    impact: f.flash === 'none' ? -1 : f.owner,
-    lines: f.lines === null || f.lines.amount === 0 ? { ...NO_LINES, center: [0.5, 0.5] } : f.lines,
-    smear: f.smear === null || f.smear.amount === 0 ? { center: [0.5, 0.5], amount: 0 } : f.smear,
-    shake: f.shake,
-    zoom: f.zoom,
-    source: out.sources[i],
-    timeUs: t[i],
-  }));
+
+  // The point a frame is lit from, taken after the flash limit: the flash owner's; with no flash, that of the impact
+  // that started last at or before the frame (the later one on a tie); with none, the first impact's.
+  const framePoint = (time: number, owner: number): [number, number] => {
+    let imp: Impact | undefined = owner >= 0 ? req.impacts[owner] : undefined;
+    if (imp === undefined) {
+      for (const candidate of req.impacts) if (candidate.at <= time && (!imp || candidate.at >= imp.at)) imp = candidate;
+      imp ??= req.impacts[0];
+    }
+    return imp === undefined ? [0.5, 0.5] : pointAt(imp, since(imp, time));
+  };
+
+  const frames: FrameParams[] = raw.map((f, i) => {
+    const impact = f.flash === 'none' ? -1 : f.owner;
+    return {
+      flash: f.flash,
+      impact,
+      lines: f.lines === null || f.lines.amount === 0 ? { ...NO_LINES, center: [0.5, 0.5] } : f.lines,
+      smear: f.smear === null || f.smear.amount === 0 ? { center: [0.5, 0.5], amount: 0 } : f.smear,
+      shake: f.shake,
+      zoom: f.zoom,
+      point: framePoint(t[i], impact),
+      source: out.sources[i],
+      timeUs: t[i],
+    };
+  });
   return { ok: true, version: 1, frames, limited: limited.map((impact) => ({ impact, reason: 'flashLimit' as const })) };
+}
+
+// ---------- impact point ----------
+
+/**
+ * Where an impact's point is `dt` microseconds after it starts. Its center is the key at 0, then come the path keys:
+ * straight lines between them, or with `smooth` a Catmull-Rom curve through every key, clamped to the picture.
+ */
+export function pointAt(imp: Impact, dt: number): [number, number] {
+  const keys: [number, [number, number]][] = [[0, imp.center], ...(imp.path ?? []).map((k): [number, [number, number]] => [k.afterUs, k.center])];
+  for (let j = 0; j + 1 < keys.length; j++) {
+    const [t1, p1] = keys[j];
+    const [t2, p2] = keys[j + 1];
+    if (dt <= t1) return [p1[0], p1[1]];
+    if (dt >= t2) continue;
+    const s = (dt - t1) / (t2 - t1);
+    if (!imp.smooth) return [p1[0] + (p2[0] - p1[0]) * s, p1[1] + (p2[1] - p1[1]) * s];
+    const p0 = j > 0 ? keys[j - 1][1] : p1;
+    const p3 = j + 2 < keys.length ? keys[j + 2][1] : p2;
+    const axis = (a: number, b: number, c: number, d: number) =>
+      Math.max(0, Math.min(1, 0.5 * (2 * b + (c - a) * s + (2 * a - 5 * b + 4 * c - d) * s * s + (3 * b - a - 3 * c + d) * s * s * s)));
+    return [axis(p0[0], p1[0], p2[0], p3[0]), axis(p0[1], p1[1], p2[1], p3[1])];
+  }
+  const last = keys[keys.length - 1][1];
+  return [last[0], last[1]];
 }
 
 // ---------- flash limit ----------
