@@ -3,14 +3,15 @@
 -- | Writes or checks the golden results of the contract examples.
 --
 -- > golden write DIR   -- DIR/examples/NAME.result.json for every NAME.request.json,
--- >                    -- DIR/links/NAME.result.json for every NAME.input.json
+-- >                    -- DIR/links/NAME.result.json for every NAME.input.json,
+-- >                    -- DIR/riso/NAME.result.json for every NAME.request.json
 -- > golden check DIR   -- exit 1, naming the files, if any result differs or is missing
 --
 -- DIR is the contract folder. The presets are every DIR/presets/*.json,
 -- sorted by file name. A links input is an object with @timing@ and @link@.
 module Main (main) where
 
-import Amoeba.Api (evaluateJson, readLinkJson)
+import Amoeba.Api (evaluateJson, readLinkJson, risoFramesJson)
 import Control.Monad (filterM, forM, unless)
 import Data.Aeson (Value (..), decode, encode)
 import qualified Data.Aeson.KeyMap as KM
@@ -35,7 +36,11 @@ main = do
 data Kind = Kind FilePath String (BL.ByteString -> BL.ByteString -> BL.ByteString)
 
 kinds :: [Kind]
-kinds = [Kind "examples" ".request.json" evaluateJson, Kind "links" ".input.json" readLink]
+kinds =
+  [ Kind "examples" ".request.json" evaluateJson
+  , Kind "links" ".input.json" readLink
+  , Kind "riso" ".request.json" (\_ input -> risoFramesJson input)
+  ]
   where
     readLink presets input = case decode input of
       Just (Object o) -> readLinkJson presets (part "timing" o) (part "link" o)
