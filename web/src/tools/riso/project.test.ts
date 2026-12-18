@@ -1,0 +1,58 @@
+import { expect, test } from 'vitest';
+import { activeInks, applyManga, defaultProject, linePlateIndex, lookOf, LOOKS, risoRequest, wearOf, WEARS, type RisoProject } from './project';
+
+const base = (over: Partial<RisoProject> = {}): RisoProject => ({ ...defaultProject(false), ...over });
+
+test('the boil starts off when the person prefers reduced motion', () => {
+  expect(defaultProject(true).boil).toBe(false);
+  expect(defaultProject(false).boil).toBe(true);
+});
+
+test('a new project is the light look on a new page', () => {
+  expect(lookOf(defaultProject(false))).toBe('light');
+  expect(wearOf(defaultProject(false))).toBe('new');
+});
+
+test('looks and wear presets apply and are recognised', () => {
+  expect(lookOf(base(LOOKS.heavy))).toBe('heavy');
+  expect(wearOf(base(WEARS.battered))).toBe('battered');
+  expect(lookOf(base({ grain: 0.31 }))).toBeNull();
+});
+
+test('line art goes on the darkest ink by default', () => {
+  expect(linePlateIndex(base({ inks: ['fluorescent-pink', 'blue', null] }))).toBe(1);
+  expect(linePlateIndex(base({ inks: ['yellow', 'black', 'teal'] }))).toBe(1);
+});
+
+test('with one ink, line art prints on it', () => {
+  expect(linePlateIndex(base({ inks: ['blue', null, null] }))).toBe(0);
+});
+
+test('line art split like any colour has no plate', () => {
+  expect(linePlateIndex(base({ linePlate: 'none' }))).toBe(-1);
+});
+
+test('a chosen line plate that is not in use has no plate', () => {
+  expect(linePlateIndex(base({ inks: ['fluorescent-pink', 'blue', null], linePlate: 2 }))).toBe(-1);
+});
+
+test('a chosen line plate counts only the inks in use', () => {
+  expect(linePlateIndex(base({ inks: ['fluorescent-pink', null, 'blue'], linePlate: 2 }))).toBe(1);
+});
+
+test('the default request', () => {
+  expect(risoRequest(defaultProject(false))).toEqual({ version: 1, seed: 1, wearSeed: 1, frames: 4, misregistration: 2, folds: 0, tears: 0, inks: 2, linePlate: 1 });
+  expect(risoRequest(defaultProject(true)).frames).toBe(1);
+});
+
+test('manga is one black ink with dots on newsprint', () => {
+  const m = applyManga(defaultProject(false));
+  expect(activeInks(m)).toEqual(['black']);
+  expect([m.screen, m.paper]).toEqual(['dots', 'newsprint']);
+  expect(lookOf(m)).toBe('light');
+});
+
+test('manga keeps line art solid when another slot held it', () => {
+  const p = applyManga({ ...defaultProject(false), linePlate: 1 });
+  expect(linePlateIndex(p)).toBe(0);
+});
