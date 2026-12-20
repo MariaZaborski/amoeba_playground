@@ -45,6 +45,7 @@ test-suite spec
                     LinkSpec
                     RisoSpec
                     TimelineSpec
+                    PathSpec
   build-depends:    amoeba, base, hspec, QuickCheck, aeson, bytestring, text, directory, filepath, containers
 
 -- Writes and checks the golden results in contract/examples:

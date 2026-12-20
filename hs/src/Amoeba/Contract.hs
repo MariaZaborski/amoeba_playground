@@ -109,8 +109,10 @@ data Impact = Impact
   , impPreset :: Preset
   , impIntensity :: Double
   , impLength :: Double
-  , impCenter :: (Double, Double)
+  , impCenter :: (Double, Double) -- ^ the point on the impact's own frame
   , impShake :: ShakeSettings
+  , impPath :: [(Int64, (Double, Double))] -- ^ later points, microseconds after 'impAt', strictly increasing; empty keeps the point fixed
+  , impSmooth :: Bool -- ^ a smooth curve through the points instead of straight lines
   }
   deriving (Eq, Show)
 
@@ -193,6 +195,7 @@ data FrameParams = FrameParams
   , frameSmear :: SmearParams
   , frameShake :: (Double, Double)
   , frameZoom :: Double
+  , framePoint :: (Double, Double) -- ^ where light and shadow frames are lit from
   , frameSource :: Int -- ^ the index in 'reqFrameTimes' of the picture shown
   , frameTimeUs :: Int64 -- ^ when the frame starts in the output
   }
@@ -255,6 +258,7 @@ instance ToJSON FrameParams where
       , "smear" .= frameSmear f
       , "shake" .= frameShake f
       , "zoom" .= frameZoom f
+      , "point" .= framePoint f
       , "source" .= frameSource f
       , "timeUs" .= frameTimeUs f
       ]
@@ -278,7 +282,8 @@ instance ToJSON ShakeAxis where
   toJSON ShakeX = "x"
   toJSON ShakeY = "y"
 
--- | The same fields as an impact of a request, with @shake@ always present.
+-- | The same fields as an impact of a request, with @shake@, @path@ and
+-- @smooth@ always present.
 instance ToJSON Impact where
   toJSON i =
     object
@@ -287,6 +292,8 @@ instance ToJSON Impact where
       , "sliders" .= object ["intensity" .= impIntensity i, "length" .= impLength i]
       , "center" .= impCenter i
       , "shake" .= object ["strength" .= shakeStrength s, "length" .= shakeLength s, "axis" .= shakeAxis s, "rate" .= shakeRate s]
+      , "path" .= [object ["afterUs" .= after, "center" .= p] | (after, p) <- impPath i]
+      , "smooth" .= impSmooth i
       ]
     where
       s = impShake i

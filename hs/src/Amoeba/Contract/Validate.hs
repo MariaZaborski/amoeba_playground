@@ -22,7 +22,7 @@ module Amoeba.Contract.Validate
   ) where
 
 import Amoeba.Contract
-import Control.Monad (forM_, unless, when)
+import Control.Monad (forM, forM_, unless, when)
 import Data.Aeson (Object, Value, eitherDecode, parseJSON, withObject, withText, (.:), (.:?))
 import Data.Aeson.Types (Parser, explicitParseField, explicitParseFieldMaybe, parseEither)
 import qualified Data.ByteString.Lazy as BL
@@ -35,10 +35,11 @@ import Data.Text (Text)
 import qualified Data.Text as T
 
 -- Limits from the validation table.
-maxFrames, maxImpacts, maxHolds :: Int
+maxFrames, maxImpacts, maxHolds, maxPathKeys :: Int
 maxFrames = 4000
 maxImpacts = 64
 maxHolds = 3
+maxPathKeys = 16
 
 maxDurationUs, maxSeed, maxSafeInt :: Int64
 maxDurationUs = 61000000
@@ -166,6 +167,8 @@ data RawImpact = RawImpact
   , rawLength :: Double
   , rawCenter :: [Double]
   , rawShake :: Maybe RawShake
+  , rawPath :: [(Int64, [Double])] -- ^ afterUs, center
+  , rawSmooth :: Bool
   }
 
 data RawShake = RawShake
@@ -209,6 +212,12 @@ rawImpactParser = withObject "Impact" $ \o -> do
     <*> explicitParseField finiteNumber sliders "length"
     <*> (o .: "center" >>= mapM finiteNumber)
     <*> (o .:? "shake" >>= traverse rawShakeParser)
+    <*> (o .:? "path" >>= maybe (pure []) (mapM rawPathKeyParser))
+    <*> (fromMaybe False <$> o .:? "smooth")
+
+rawPathKeyParser :: Value -> Parser (Int64, [Double])
+rawPathKeyParser = withObject "PathKey" $ \o ->
+  (,) <$> explicitParseField safeInt o "afterUs" <*> (o .: "center" >>= mapM finiteNumber)
 
 -- | Validates a request against the given presets. The first failure, in the
 -- order of the contract's table, is the one reported.
@@ -286,9 +295,21 @@ checkImpact presets lastTime (k, raw) = do
   center <- case rawCenter raw of
     [x, y] | inUnit x && inUnit y -> Right (x, y)
     _ -> badValue (field "center") "expected two numbers from 0 to 1"
+  path <- checkPath (rawPath raw)
   shake <- maybe (Right defaultShake) checkShake (rawShake raw)
-  pure (Impact (rawAt raw) preset (rawIntensity raw) (rawLength raw) center shake)
+  pure (Impact (rawAt raw) preset (rawIntensity raw) (rawLength raw) center shake path (rawSmooth raw))
   where
+    -- Each key comes later than the one before; the impact's own center is
+    -- the key at 0.
+    checkPath keys = do
+      when (length keys > maxPathKeys) $
+        badValue (field "path") ("at most " <> showText maxPathKeys <> " path keys")
+      forM (zip3 [0 :: Int ..] keys (0 : map fst keys)) $ \(j, (after, xy), previous) -> do
+        unless (after > previous && after <= maxDurationUs) $
+          badValue (field ("path" <> index j <> ".afterUs")) "expected more than the key before (and than 0), at most 61000000"
+        case xy of
+          [x, y] | inUnit x && inUnit y -> Right (after, (x, y))
+          _ -> badValue (field ("path" <> index j <> ".center")) "expected two numbers from 0 to 1"
     checkShake s = do
       unless (rawStrength s >= 0 && rawStrength s <= 2) $
         badValue (field "shake.strength") "expected 0 to 2"

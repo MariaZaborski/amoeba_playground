@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "frameTimes": [
+    0,
+    40000,
+    80000
+  ],
+  "duration": 120000,
+  "loops": true,
+  "seed": 1,
+  "intense": false,
+  "impacts": [
+    {
+      "at": 0,
+      "preset": "punch",
+      "sliders": {
+        "intensity": 0.8,
+        "length": 0.5
+      },
+      "center": [
+        0.5,
+        0.5
+      ],
+      "path": [
+        {
+          "afterUs": 40000,
+          "center": [
+            0.4,
+            0.5
+          ]
+        },
+        {
+          "afterUs": 40000,
+          "center": [
+            0.3,
+            0.5
+          ]
+        }
+      ]
+    }
+  ]
+}

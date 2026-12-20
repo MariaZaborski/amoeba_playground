@@ -1,0 +1,53 @@
+{
+  "timing": {
+    "frameTimes": [
+      0,
+      40000,
+      80000,
+      120000,
+      160000
+    ],
+    "duration": 200000,
+    "loops": false
+  },
+  "link": {
+    "version": 1,
+    "intense": false,
+    "impacts": [
+      {
+        "at": 40000,
+        "preset": "sakuga",
+        "sliders": {
+          "intensity": 0.8,
+          "length": 0.5
+        },
+        "center": [
+          0.25,
+          0.7
+        ],
+        "path": [
+          {
+            "afterUs": 120000,
+            "center": [
+              0.6,
+              0.4
+            ]
+          }
+        ],
+        "smooth": true
+      },
+      {
+        "at": 0,
+        "preset": "punch",
+        "sliders": {
+          "intensity": 0.8,
+          "length": 0.5
+        },
+        "center": [
+          0.5,
+          0.5
+        ]
+      }
+    ]
+  }
+}

@@ -91,6 +91,20 @@ spec = do
       plain <- editedStillPunch id
       (fmap (map impShake . reqImpacts) withShake, fmap (map impShake . reqImpacts) plain)
         `shouldBe` (Right [ShakeSettings 1.5 0.5 ShakeY 2], Right [defaultShake])
+    it "reads a path and smooth, and gives a fixed point when there are none" $ do
+      withPath <- editedStillPunch (setImpactKey "path" (pathKeys [(41667, 0.2, 0.3)]) . setImpactKey "smooth" (Bool True))
+      plain <- editedStillPunch id
+      let pathOf = fmap (map (\i -> (impPath i, impSmooth i)) . reqImpacts)
+      (pathOf withPath, pathOf plain) `shouldBe` (Right [([(41667, (0.2, 0.3))], True)], Right [([], False)])
+    it "rejects more than 16 path keys at impacts[0].path" $
+      editedStillPunch (setImpactKey "path" (pathKeys [(t, 0.5, 0.5) | t <- [1 .. 17]])) `shouldFailWith` (BadValue, "impacts[0].path")
+    it "rejects a path key at 0 or not after the key before" $ do
+      editedStillPunch (setImpactKey "path" (pathKeys [(0, 0.5, 0.5)])) `shouldFailWith` (BadValue, "impacts[0].path[0].afterUs")
+      editedStillPunch (setImpactKey "path" (pathKeys [(500, 0.5, 0.5), (500, 0.5, 0.5)])) `shouldFailWith` (BadValue, "impacts[0].path[1].afterUs")
+    it "rejects a path key outside the picture at impacts[0].path[0].center" $
+      editedStillPunch (setImpactKey "path" (pathKeys [(500, 1.5, 0.5)])) `shouldFailWith` (BadValue, "impacts[0].path[0].center")
+    it "rejects a smooth that is not a boolean as badJson" $
+      editedStillPunch (setImpactKey "smooth" (String "yes")) `shouldFailWith` (BadJson, "")
     it "accepts a 60 s clip at 60 fps (3600 frames), and rejects 4001 frames" $ do
       let times :: Int64 -> Int64 -> [Int64]
           times fps n = map (\i -> (i * 1000000) `div` fps) [0 .. n - 1]
@@ -166,9 +180,16 @@ shakeObject :: Double -> Double -> Text -> Int -> Value
 shakeObject strength len axis rate = object ["strength" .= strength, "length" .= len, "axis" .= axis, "rate" .= rate]
 
 setShake :: Value -> Value -> Value
-setShake shake = overKey "impacts" $ \v -> case fromJSON v of
-  Success (Object i : rest) -> toJSON (Object (KM.insert "shake" shake i) : rest)
+setShake = setImpactKey "shake"
+
+-- | Sets a field of the first impact.
+setImpactKey :: Key -> Value -> Value -> Value
+setImpactKey key value = overKey "impacts" $ \v -> case fromJSON v of
+  Success (Object i : rest) -> toJSON (Object (KM.insert key value i) : rest)
   _ -> v
+
+pathKeys :: [(Int64, Double, Double)] -> Value
+pathKeys ks = toJSON [object ["afterUs" .= t, "center" .= [x, y]] | (t, x, y) <- ks]
 
 repeatImpact :: Int -> Value -> Value
 repeatImpact n = overKey "impacts" $ \v -> case fromJSON v of
