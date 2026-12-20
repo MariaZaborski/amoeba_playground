@@ -20,12 +20,21 @@ export async function takeSharedFile(): Promise<File | null> {
   params.delete('shared');
   const query = params.toString();
   window.history.replaceState(window.history.state, '', location.pathname + (query ? `?${query}` : '') + location.hash);
-  if (!('caches' in window)) return null;
+  return readSharedFile(true);
+}
+
+/** The file shared to the app, left in the cache for the tool the person picks; null when there is none. */
+export function peekSharedFile(): Promise<File | null> {
+  return readSharedFile(false);
+}
+
+async function readSharedFile(remove: boolean): Promise<File | null> {
+  if (typeof caches === 'undefined') return null;
   try {
     const cache = await caches.open(SHARE_CACHE);
     const response = await cache.match(SHARED_FILE);
     if (!response) return null;
-    await cache.delete(SHARED_FILE);
+    if (remove) await cache.delete(SHARED_FILE);
     const blob = await response.blob();
     const name = decodeURIComponent(response.headers.get('x-file-name') ?? '') || 'shared';
     return new File([blob], name, { type: blob.type || response.headers.get('content-type') || '' });

@@ -5,7 +5,8 @@
 // - Offline: every file of the site is cached at install. Pages are fetched from the network first and from the
 //   cache when offline; everything else comes from the cache first (file names carry a content hash).
 // - Share target: Android's Share menu POSTs the shared file to /share-target. It is kept in a local cache, never
-//   sent anywhere, and the tool takes it out of there as it opens (web/src/pwa/shared.ts).
+//   sent anywhere. The home page shows it and lets the person pick a tool, which takes it out of there as it opens
+//   (web/src/pwa/shared.ts).
 // - Updates: a new version waits until every tab of the old one is closed, so an open page never loses the files it
 //   still needs (such as the export module, loaded only when someone exports).
 
@@ -49,9 +50,9 @@ async function receiveShare(request) {
       await cache.put(SHARED_FILE, new Response(file, { headers }));
     }
   } catch {
-    // Not a form: open the tool without a file.
+    // Not a form: the home page says there is no file.
   }
-  return Response.redirect('/impact/?shared', 303);
+  return Response.redirect('/?shared', 303);
 }
 
 async function networkFirst(request) {
