@@ -77,7 +77,7 @@ jobs:
           path: ~/.cabal/store
           key: cabal-store-${{ runner.os }}-ghc9.14-${{ hashFiles('hs/amoeba.cabal', 'hs/cabal.project') }}
           restore-keys: cabal-store-${{ runner.os }}-ghc9.14-
-      - run: cd hs && cabal update && cabal test
+      - run: cd hs && cabal test # haskell-actions/setup already ran cabal update
       - run: cd hs && cabal run golden -- check ../contract
 
   deploy:
