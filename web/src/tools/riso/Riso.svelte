@@ -16,6 +16,7 @@
   import { takeSharedFile } from '../../pwa/shared';
   import Controls from './Controls.svelte';
   import { exportFormats, exportTiming } from './export';
+  import { followFrames, framesFor, type HeldFrames } from './frames';
   import { linkJson, projectFromLink } from './link';
   import { defaultProject, risoRequest, type RisoProject } from './project';
   import { createRenderer, outputSize, type RisoFrames, type RisoRenderer } from './renderer';
@@ -34,7 +35,7 @@
   let fileInput: HTMLInputElement;
   let renderer: RisoRenderer | null = null;
   let client = $state.raw<RisoClient | null>(null);
-  let frames = $state.raw<RisoFrames | null>(null);
+  let held = $state.raw<HeldFrames | null>(null); // the latest answer from risoFrames
   let page = $state.raw<{ width: number; height: number } | null>(null);
   let pictureVersion = $state(0); // a new picture, or the GPU came back
   let separatedFor = ''; // the inks and line plate the coverage texture was made for
@@ -58,9 +59,13 @@
   let progress = $state<{ done: number; total: number } | null>(null);
   let exportAbort: AbortController | null = null;
   let redraw = $state(0); // the canvas was used for an export or estimate; draw the preview again
+  let estimating: Promise<unknown> | null = null; // an estimate drawing on the canvas, which an export waits for
 
   const request = $derived(risoRequest(project));
   const requestKey = $derived(JSON.stringify(request));
+  const frames = $derived(framesFor(held, requestKey)); // null while the frames for this project are on their way
+  const framesFailed = $derived(held?.key === requestKey && held.failed);
+  const busy = $derived(progress !== null); // an export is drawing; the project stays as it was when it started
   const output = $derived(page ? outputSize(page, project.background) : null);
   const zoomLabel = $derived(t('riso.zoom').replace('{level}', zoom ? `${ZOOMS[zoom] * 100}%` : t('riso.zoomFit')));
 
@@ -84,12 +89,14 @@
   }
 
   function undo() {
+    if (busy) return;
     const step = history.undo();
     if (step?.kind === 'project') project = committed = step.before;
     syncHistory();
   }
 
   function redo() {
+    if (busy) return;
     const step = history.redo();
     if (step?.kind === 'project') project = committed = step.after;
     syncHistory();
@@ -121,7 +128,7 @@
   /** Puts the pending link's settings on the open picture, as one undo step. */
   function applyPendingLink() {
     const text = pendingLink;
-    if (!text || !page) return;
+    if (!text || !page || busy) return; // an export in progress applies it when it ends
     pendingLink = null;
     clearHash();
     const next = projectFromLink(text, project, { reducedMotion });
@@ -144,17 +151,10 @@
 
   // ---------- frames and drawing ----------
 
-  let asked = 0;
+  const ask = $derived(client ? followFrames(client, (answer) => (held = answer)) : null);
   $effect(() => {
     void requestKey;
-    const c = client;
-    if (!c) return;
-    const id = ++asked;
-    c.risoFrames(untrack(() => request)).then((result) => {
-      if (id !== asked) return;
-      frames = result.ok ? result : null;
-      if (!result.ok) console.warn('risoFrames refused the request', result.error);
-    });
+    ask?.(untrack(() => request));
   });
 
   $effect(() => {
@@ -174,9 +174,12 @@
 
   // ---------- export ----------
 
+  /** What an export or estimate draws: the project and its frames as they were when it started. */
+  type Print = { project: RisoProject; frames: RisoFrames };
+
   // Exports draw on the preview canvas itself, which is already at the full output size.
-  function drawBoil(i: number) {
-    if (renderer && frames) renderer.draw(project, frames, i, 'print');
+  function drawBoil(print: Print, i: number) {
+    renderer?.draw(print.project, print.frames, i, 'print');
   }
 
   const canvasPng = () => new Promise<Blob>((ok, fail) => canvas.toBlob((b) => (b ? ok(b) : fail(new Error('no PNG'))), 'image/png'));
@@ -196,49 +199,55 @@
     const settings = $state.snapshot(exportSettings);
     const token = ++estimateToken;
     estimate = { busy: true, bytes: untrack(() => estimate.bytes) };
+    const print = { project, frames };
     const timer = setTimeout(async () => {
-      const bytes = await estimateBytes(settings).catch(() => null);
+      const run = estimateBytes(print, settings).catch(() => null);
+      estimating = run;
+      const bytes = await run;
+      if (estimating === run) estimating = null;
       redraw++;
       if (token === estimateToken) estimate = { busy: false, bytes };
     }, 250);
     return () => clearTimeout(timer);
   });
 
-  async function estimateBytes(settings: ExportSettings): Promise<number | null> {
-    const timing = exportTiming(project, settings.format);
+  async function estimateBytes(print: Print, settings: ExportSettings): Promise<number | null> {
+    const timing = exportTiming(print.project, settings.format);
     if (settings.format === 'mp4') {
       const { codec, quality } = settings.mp4;
       return mp4Bytes({ codec, quality, width: output!.width, height: output!.height, durationUs: timing.durationUs, soundBytes: 0 });
     }
     if (settings.format === 'frame') {
-      drawBoil(frame);
+      drawBoil(print, frame);
       return (await canvasPng()).size;
     }
     const count = timing.frameTimes.length;
     if (settings.format === 'zip') {
-      drawBoil(0);
+      drawBoil(print, 0);
       return estimateZipBytes((await canvasPng()).size, count);
     }
-    const samples = await measureAnimated({ canvas, frameCount: count, drawAny: async (i) => drawBoil(timing.boilFrame(i)), format: 'gif', ...settings.gif });
+    const samples = await measureAnimated({ canvas, frameCount: count, drawAny: async (i) => drawBoil(print, timing.boilFrame(i)), format: 'gif', ...settings.gif });
     return samples ? animatedBytes(samples, count) + 1000 : null;
   }
 
   function startExport() {
+    if (!frames) return;
+    const print: Print = { project, frames };
     const settings = $state.snapshot(exportSettings);
-    const timing = exportTiming(project, settings.format);
+    const timing = exportTiming(print.project, settings.format);
     const frameCount = timing.frameTimes.length;
-    const draw = async (i: number) => drawBoil(timing.boilFrame(i));
+    const draw = async (i: number) => drawBoil(print, timing.boilFrame(i));
     const common = { canvas, frameCount, frameTimes: timing.frameTimes, durationUs: timing.durationUs, draw, onProgress };
     if (settings.format === 'mp4') {
       runExport((signal) => exportMp4({ ...common, codec: settings.mp4.codec, quality: settings.mp4.quality, signal }), 'riso-print.mp4', frameCount);
     } else if (settings.format === 'gif') {
       runExport((signal) => exportAnimated({ ...common, drawAny: draw, format: 'gif', ...settings.gif, signal }), 'riso-print.gif', frameCount);
     } else if (settings.format === 'zip') {
-      runExport((signal) => exportFrames({ canvas, frameCount, draw, onProgress, signal }), `riso-print-${project.fps}fps.zip`, frameCount);
+      runExport((signal) => exportFrames({ canvas, frameCount, draw, onProgress, signal }), `riso-print-${print.project.fps}fps.zip`, frameCount);
     } else {
       const at = frame;
       runExport(async () => {
-        drawBoil(at);
+        drawBoil(print, at);
         return { ok: true, blob: await canvasPng() };
       }, 'riso-print.png', 1);
     }
@@ -247,20 +256,22 @@
   const onProgress = (done: number, total: number) => (progress = { done, total });
 
   async function runExport(run: (signal: AbortSignal) => Promise<ExportResult>, fileName: string, total: number) {
-    if (!frames || progress) return;
+    if (progress) return;
     exportOpen = false;
-    exportAbort = new AbortController();
+    const abort = (exportAbort = new AbortController());
     progress = { done: 0, total };
     message = '';
     let result: ExportResult;
     try {
-      result = await run(exportAbort.signal);
+      await estimating; // the estimate draws on the same canvas
+      result = await run(abort.signal);
     } catch (e) {
       result = { ok: false, reason: 'failed', detail: String(e) };
     }
     progress = null;
     exportAbort = null;
     redraw++;
+    applyPendingLink();
     if (result.ok) download(result.blob, fileName);
     else if (result.reason === 'unsupported') message = t('impact.exportUnsupported');
     else if (result.reason === 'failed') message = t('impact.exportFailed');
@@ -277,7 +288,7 @@
   // ---------- input ----------
 
   async function openFile(file: File | null) {
-    if (!file) return;
+    if (!file || busy) return;
     if (!acceptStill(file.type)) {
       message = t('riso.unsupported');
       return;
@@ -374,8 +385,8 @@
   <header class="topbar">
     <h1>{t('riso.title')}</h1>
     <div class="tools">
-      <button type="button" onclick={undo} disabled={!canUndo} title={t('riso.undoKeys')}>{t('riso.undo')}</button>
-      <button type="button" onclick={redo} disabled={!canRedo} title={t('riso.redoKeys')}>{t('riso.redo')}</button>
+      <button type="button" onclick={undo} disabled={!canUndo || busy} title={t('riso.undoKeys')}>{t('riso.undo')}</button>
+      <button type="button" onclick={redo} disabled={!canRedo || busy} title={t('riso.redoKeys')}>{t('riso.redo')}</button>
     </div>
     {#if page === null}<LanguageSwitch />{/if}
   </header>
@@ -418,7 +429,7 @@
         onblur={() => (original = false)}>{t('riso.holdOriginal')}</button
       >
       <button type="button" disabled={page === null} onclick={() => (zoom = (zoom + 1) % ZOOMS.length)}>{zoomLabel}</button>
-      <button type="button" onclick={() => fileInput.click()} disabled={progress !== null}>{t('riso.openAnother')}</button>
+      <button type="button" onclick={() => fileInput.click()} disabled={busy}>{t('riso.openAnother')}</button>
       {#if progress}
         <p class="progress" aria-live="polite">
           {t('impact.exporting').replace('{done}', String(progress.done)).replace('{total}', String(progress.total))}
@@ -428,11 +439,15 @@
         <button type="button" class="primary" onclick={openExport} disabled={page === null || !frames}>{t('impact.export')}</button>
       {/if}
       {#if message}<p class="status" role="status">{message}</p>{/if}
+      {#if framesFailed}<p class="status" role="status">{t('riso.framesFailed')}</p>{/if}
     </div>
   </section>
 
   <aside class="controls">
-    <Controls {project} onpreview={preview} oncommit={commit} onreroll={reroll} onrewear={rewear} />
+    <!-- Frozen while an export draws, so the file shows the settings it started with. -->
+    <fieldset class="frozen" disabled={busy}>
+      <Controls {project} onpreview={preview} oncommit={commit} onreroll={reroll} onrewear={rewear} />
+    </fieldset>
     <fieldset class="group">
       <legend>{t('riso.share')}</legend>
       <div class="row"><button type="button" onclick={copyLink}>{t('riso.link.copy')}</button></div>
@@ -581,6 +596,7 @@
     border-left: 3px solid var(--ink);
   }
 
+  .frozen { display: grid; gap: 1rem; margin: 0; padding: 0; border: 0; min-width: 0; }
   .privacy { margin: 0; font-size: 0.9rem; font-weight: 700; }
   .link { width: 100%; font: inherit; font-size: 0.8rem; }
   .link-note { margin: 0; font-weight: 700; border-left: 4px solid var(--ink); padding-left: 0.5rem; }

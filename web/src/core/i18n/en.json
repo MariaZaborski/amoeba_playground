@@ -214,6 +214,7 @@
   "riso.opening": "Opening…",
   "riso.noWebgl": "This browser can't draw the print (WebGL2 is off or missing). Try an up-to-date Chrome, Edge, Firefox or Safari.",
   "riso.lost": "The browser reset the graphics. The print comes back when the browser restores them; if it stays blank, reload the page.",
+  "riso.framesFailed": "The print couldn't be updated for these settings. Change a setting or reload the page.",
   "riso.openAnother": "Open image",
   "riso.holdOriginal": "Hold to see the original",
   "riso.zoom": "Zoom: {level}",

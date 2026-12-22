@@ -175,6 +175,23 @@ try {
   check('the boil changes the print between frames', samples.size > 1, `${samples.size} different prints in 6 samples`);
 
   phase = 'export';
+  // Change a setting first so Undo has something to undo, then look at the controls as the export starts.
+  await page.getByRole('button', { name: 'Zine', exact: true }).click();
+  await page.getByRole('button', { name: 'Export…' }).click();
+  await page.locator('dialog label.format', { hasText: 'GIF' }).click();
+  const [frozenGif, frozen] = await Promise.all([
+    page.waitForEvent('download', { timeout: 120000 }),
+    page.evaluate(async () => {
+      const byText = (text) => [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === text);
+      byText('Download GIF').click();
+      await new Promise((ok) => setTimeout(ok, 0));
+      return { look: byText('Light').matches(':disabled'), undo: byText('Undo').matches(':disabled'), exporting: /Exporting/.test(document.body.textContent) };
+    }),
+  ]);
+  await frozenGif.cancel();
+  check('the controls and Undo are locked while an export draws', frozen.exporting && frozen.look && frozen.undo, JSON.stringify(frozen));
+  await page.getByRole('button', { name: 'Light', exact: true }).click();
+
   const gif = await download('GIF', 'Download GIF');
   check('the GIF starts as a GIF does', gif.subarray(0, 6).toString('latin1') === 'GIF89a', `${gif.length} bytes`);
   const zip = await download('PNG frames', 'Download frames (ZIP)');

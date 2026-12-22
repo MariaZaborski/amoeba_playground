@@ -214,6 +214,7 @@
   "riso.opening": "開いています…",
   "riso.noWebgl": "このブラウザでは印刷プレビューを描けません（WebGL2が無効か未対応です）。最新のChrome、Edge、Firefox、Safariをお試しください。",
   "riso.lost": "ブラウザがグラフィックをリセットしました。復帰するとプレビューも戻ります。空白のままならページを再読み込みしてください。",
+  "riso.framesFailed": "この設定では印刷プレビューを更新できませんでした。設定を変えるか、ページを再読み込みしてください。",
   "riso.openAnother": "画像を開く",
   "riso.holdOriginal": "押している間は元の画像",
   "riso.zoom": "ズーム：{level}",
