@@ -359,7 +359,7 @@
     // The boil plays its frames at the project's rate.
     let start = performance.now();
     let raf = requestAnimationFrame(function tick(now) {
-      const n = frames?.frames.length ?? 1;
+      const n = held?.frames?.frames.length ?? 1; // the last answer, also while new frames are on their way
       const paused = exportOpen || progress !== null; // exports and estimates use the canvas, and 'This frame' is the one on screen
       const next = project.boil && n > 1 ? Math.floor(((now - start) * project.fps) / 1000) % n : 0;
       if (paused) start = now - (frame * 1000) / project.fps;
