@@ -5,7 +5,7 @@
   import { t } from '../core/i18n';
   import LanguageSwitch from '../core/i18n/LanguageSwitch.svelte';
   import { acceptStill } from '../core/still';
-  import { peekSharedFile } from '../pwa/shared';
+  import { dropSharedFile, peekSharedFile } from '../pwa/shared';
 
   const shared = typeof location !== 'undefined' && new URLSearchParams(location.search).has('shared');
 
@@ -15,7 +15,10 @@
   const still = $derived(file !== null && acceptStill(file.type));
 
   onMount(() => {
-    if (!shared) return;
+    if (!shared) {
+      dropSharedFile(); // a file shared earlier that no tool took does not stay on the device
+      return;
+    }
     let url: string | null = null;
     peekSharedFile().then((f) => {
       file = f;
