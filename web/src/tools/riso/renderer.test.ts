@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { coverageSize, createRenderer, outputSize } from './renderer';
+import { coverageSize, createRenderer, outputSize, plateSampling } from './renderer';
 
 test('a page on the table gets a margin of 5% of its long side', () => {
   expect(outputSize({ width: 1200, height: 900 }, 'table')).toEqual({ width: 1320, height: 1020, pad: 60 });
@@ -62,4 +62,40 @@ test('a restore whose shaders do not compile leaves the renderer lost', () => {
   state.compiles = false;
   expect(() => fire('webglcontextrestored')).not.toThrow();
   expect(restored).toBe(false);
+});
+
+// plateSampling gives, for a point of the page (canvas pixels, y-up), the point of the plate drawn there. The tests
+// say where a plate point lands, in the contract's terms: page pixels, y-down, about the page centre.
+const PAGE = { width: 1200, height: 800 };
+const CENTRE: [number, number] = [600, 400];
+const yUp = ([x, y]: [number, number]): [number, number] => [x, PAGE.height - y];
+const sampled = (m: number[], [x, y]: [number, number]): [number, number] => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+/** The plate point (y-down) drawn at a page point (y-down). */
+const drawnAt = (plate: { offset: [number, number]; rotation: number; stretch: number }, scale: number, at: [number, number]) =>
+  yUp(sampled(plateSampling({ ...plate, grainSeed: 0 }, scale, PAGE), yUp(at)));
+const near = (a: number[], b: number[]) => a.forEach((v, k) => expect(v).toBeCloseTo(b[k], 9));
+
+test('a plate with no drift is drawn where it is', () => {
+  near(drawnAt({ offset: [0, 0], rotation: 0, stretch: 1 }, 1, [100, 50]), [100, 50]);
+});
+
+test('an offset moves the ink right and down by reference pixels times the scale', () => {
+  near(drawnAt({ offset: [10, 5], rotation: 0, stretch: 1 }, 2, [120, 60]), [100, 50]);
+});
+
+test('a positive rotation turns the plate clockwise on the page, about its centre', () => {
+  // A point right of the centre moves down: clockwise as seen, with y down.
+  const a = 0.1;
+  near(drawnAt({ offset: [0, 0], rotation: a, stretch: 1 }, 1, [600 + 100 * Math.cos(a), 400 + 100 * Math.sin(a)]), [700, 400]);
+});
+
+test('a stretch above 1 makes the plate larger, about the page centre', () => {
+  near(drawnAt({ offset: [0, 0], rotation: 0, stretch: 1.5 }, 1, [600 + 150, 400 - 30]), [700, 380]);
+  near(drawnAt({ offset: [0, 0], rotation: 0, stretch: 1.5 }, 1, CENTRE), CENTRE);
+});
+
+test('the offset is added after the turn and the stretch', () => {
+  const a = Math.PI / 2;
+  // [700, 400] turns to [600, 500], stretches to [600, 550], then moves by [10, 0].
+  near(drawnAt({ offset: [10, 0], rotation: a, stretch: 1.5 }, 1, [610, 550]), [700, 400]);
 });

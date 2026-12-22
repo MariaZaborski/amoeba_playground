@@ -1,6 +1,6 @@
 // The riso preview: a separation pass into a coverage texture, then a print pass per frame. The shaders only
 // draw; plate drift, grain seeds, creases and the torn corner come from risoFrames.
-import type { RisoResult } from '../../core/contract';
+import type { PlateParams, RisoResult } from '../../core/contract';
 import { inkHex, linearRgb, paperHex } from './inks';
 import { activeInks, linePlateIndex, type RisoProject } from './project';
 import commonSource from './common.glsl?raw';
@@ -32,6 +32,25 @@ const BACKGROUNDS: Record<RisoProject['background'], { hex: string; alpha: numbe
 };
 
 /** The canvas around a page: a margin of 5% of the long side, none when cropped. */
+/**
+ * Where the print pass samples plate i: a 3x2 matrix (column-major, for a GLSL mat3x2) taking a page point to the
+ * plate point drawn there, both in canvas pixels, y-up. It undoes the contract's placement, which in page pixels,
+ * y-down, is `centre + stretch · R(rotation) · (p - centre) + offset · scale`, R turning clockwise on the page.
+ */
+export function plateSampling(plate: PlateParams, scale: number, page: { width: number; height: number }): number[] {
+  const [cx, cy] = [page.width / 2, page.height / 2];
+  const [ox, oy] = [plate.offset[0] * scale, plate.offset[1] * scale];
+  const c = Math.cos(plate.rotation) / plate.stretch;
+  const s = Math.sin(plate.rotation) / plate.stretch;
+  // y-down: p = A · (q - centre - offset) + centre, with A = R(-rotation) / stretch = [[c, s], [-s, c]].
+  // Flipping y on both sides (y -> height - y) gives, y-up, the linear part [[c, -s], [s, c]].
+  const [dx, dy] = [-cx - ox, -cy - oy]; // q - centre - offset, before the flip, for q = 0
+  const tx = c * dx + s * dy + cx;
+  const ty = -s * dx + c * dy + cy;
+  // y-up q = (x, y) is y-down (x, height - y); the result's y is flipped back.
+  return [c, s, -s, c, tx + s * page.height, page.height - (ty + c * page.height)];
+}
+
 export function outputSize(page: { width: number; height: number }, background: RisoProject['background']) {
   const pad = background === 'crop' ? 0 : Math.round(0.05 * Math.max(page.width, page.height));
   return { width: page.width + 2 * pad, height: page.height + 2 * pad, pad };
@@ -179,10 +198,7 @@ export function createRenderer(canvas: HTMLCanvasElement): RisoRenderer | null {
       // Plates: reference pixels, y-down, into canvas pixels, y-up.
       const plates = frames.frames[frame % frames.frames.length]?.plates ?? [];
       const plate = (i: number) => plates[i] ?? { offset: [0, 0], rotation: 0, stretch: 1, grainSeed: 0 };
-      const offsets = [0, 1, 2].flatMap((i) => [plate(i).offset[0] * scale, -plate(i).offset[1] * scale]);
-      gl.uniform2fv(u('u_offset'), offsets);
-      gl.uniform1fv(u('u_rotation'), [0, 1, 2].map((i) => -plate(i).rotation));
-      gl.uniform1fv(u('u_stretch'), [0, 1, 2].map((i) => plate(i).stretch));
+      gl.uniformMatrix3x2fv(u('u_plate'), false, [0, 1, 2].flatMap((i) => plateSampling(plate(i), scale, page)));
       gl.uniform1uiv(u('u_grainSeed'), [0, 1, 2].map((i) => plate(i).grainSeed));
 
       // Creases and the torn corner: page fractions, y-down, into page pixels, y-up.
