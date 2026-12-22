@@ -24,6 +24,20 @@ export async function decodeLink(hash: string): Promise<string | null> {
   }
 }
 
+/** The tool a link's JSON was made by, so a page can send another tool's link there; null when it is no tool's link. */
+export function linkTool(json: string): 'impact' | 'riso' | null {
+  let v: unknown;
+  try {
+    v = JSON.parse(json);
+  } catch {
+    return null;
+  }
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) return null;
+  const o = v as Record<string, unknown>;
+  if (o.tool === 'riso') return 'riso';
+  return o.tool === undefined && Array.isArray(o.impacts) ? 'impact' : null; // Impact links predate the field
+}
+
 /** Runs bytes through a stream; null if the output grows past `limit`. */
 async function pipe(input: Uint8Array, stream: ByteStream, limit: number): Promise<Uint8Array | null> {
   const writer = stream.writable.getWriter();

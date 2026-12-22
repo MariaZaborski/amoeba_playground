@@ -200,6 +200,8 @@
   "impact.link.droppedImpacts": "{n}個のインパクトがこの動画の終わりより後にあったため、省きました。",
   "impact.link.droppedHolds": "{n}か所の止めがここに収まらなかったため、省きました。",
   "impact.link.broken": "このリンクは読めません。途中で切れている可能性があります。もう一度もらってください。",
+  "impact.link.forRiso": "このリンクはマンガ / リソの設定です。",
+  "impact.link.openRiso": "マンガ / リソで開く",
   "impact.link.otherVersion": "このリンクは別のバージョンのインパクトフレームで作られたため、ここでは読めません。",
   "impact.link.askIntense": "このリンクは強烈モード（1秒に3回を超える点滅）を使っています。オンにしますか？",
   "impact.link.keepOff": "オフのままにする",
@@ -312,6 +314,8 @@
   "riso.link.waiting": "このリンクには印刷の設定が入っています。画像を開くと使えます。",
   "riso.link.applied": "リンクの設定を読み込みました。元に戻すと前の設定に戻ります。",
   "riso.link.broken": "このリンクはここでは読めません。途中で切れているか、新しいバージョンか、別のツールのリンクかもしれません。",
+  "riso.link.forImpact": "このリンクはインパクトフレームの設定です。",
+  "riso.link.openImpact": "インパクトフレームで開く",
   "lang.label": "言語",
   "lang.draft": "日本語は下書きです。まだ日本語話者による確認を受けていません。"
 }

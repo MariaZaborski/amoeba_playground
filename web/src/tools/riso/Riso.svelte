@@ -9,7 +9,7 @@
   import { createHistory, undoKey } from '../../core/history';
   import LanguageSwitch from '../../core/i18n/LanguageSwitch.svelte';
   import { t } from '../../core/i18n';
-  import { LINK_PREFIX, decodeLink, encodeLink } from '../../core/link';
+  import { LINK_PREFIX, decodeLink, encodeLink, linkTool } from '../../core/link';
   import { createRisoClient } from '../../core/riso';
   import { hash32 } from '../../core/hash';
   import { acceptStill, decodeStill, fileFromEvent } from '../../core/still';
@@ -49,6 +49,7 @@
   let gpuLost = $state(false);
   let pendingLink: string | null = null; // a link's JSON, waiting for a picture
   let linkNote = $state('');
+  let impactLink = $state<string | null>(null); // an Impact Frames link opened here, sent on to that tool
   let linkToCopy = $state<string | null>(null); // shown for copying by hand when the clipboard refused
 
   let exportOpen = $state(false);
@@ -111,9 +112,10 @@
   async function readHashLink() {
     if (!location.hash.startsWith(LINK_PREFIX)) return;
     const text = await decodeLink(location.hash);
-    if (!text || !projectFromLink(text, project)) {
+    impactLink = text && linkTool(text) === 'impact' ? `/impact/${location.hash}` : null;
+    if (!text || impactLink || !projectFromLink(text, project)) {
       clearHash();
-      linkNote = t('riso.link.broken');
+      linkNote = t(impactLink ? 'riso.link.forImpact' : 'riso.link.broken');
       return;
     }
     pendingLink = text;
@@ -457,6 +459,7 @@
       {/if}
     </fieldset>
     {#if linkNote}<p class="link-note" role="status">{linkNote}</p>{/if}
+    {#if impactLink}<a href={impactLink}>{t('riso.link.openImpact')}</a>{/if}
     <p class="privacy">{t('riso.privacy')}</p>
   </aside>
 

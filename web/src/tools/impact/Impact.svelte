@@ -21,7 +21,7 @@
   import MaskControls from './MaskControls.svelte';
   import Timeline from './Timeline.svelte';
   import { DEFAULT_LOOK, drawsLines } from './look';
-  import { LINK_PREFIX, decodeLink, encodeLink } from '../../core/link';
+  import { LINK_PREFIX, decodeLink, encodeLink, linkTool } from '../../core/link';
   import { linkImpactCount, linkJson, projectFromLink, readWebPart } from './link';
   import { changedRect, createHistory, readRect, undoKey, writeRect, type Rect } from '../../core/history';
   import { computeMask, hasTransparency, maskSize } from './mask';
@@ -69,6 +69,7 @@
   /** A preset link's JSON text, waiting for a picture or clip to be applied to. */
   let pendingLink: string | null = null;
   let linkNote = $state<string | null>(null);
+  let risoLink = $state<string | null>(null); // a Manga / Riso link opened here, sent on to that tool
   /** The link that was copied, shown for copying by hand when the clipboard refused it. */
   let linkToCopy = $state<string | null>(null);
   /** The applied link asked for intense mode; the user decides. */
@@ -549,9 +550,10 @@
   async function readHashLink() {
     if (!location.hash.startsWith(LINK_PREFIX)) return;
     const text = await decodeLink(location.hash);
-    if (!text) {
+    risoLink = text && linkTool(text) === 'riso' ? `/riso/${location.hash}` : null;
+    if (!text || risoLink) {
       clearHash();
-      linkNote = t('impact.link.broken');
+      linkNote = t(risoLink ? 'impact.link.forRiso' : 'impact.link.broken');
       return;
     }
     pendingLink = text;
@@ -1025,6 +1027,7 @@
       {#if message}<p class="message" role="alert">{message}</p>{/if}
       {#if opening}<p class="hint" aria-live="polite">{t('impact.opening')}</p>{/if}
       {#if linkNote}<p class="hint" aria-live="polite">{linkNote}</p>{/if}
+      {#if risoLink}<a href={risoLink}>{t('impact.link.openRiso')}</a>{/if}
       {#if askIntense}
         <div class="ask" role="group" aria-labelledby="ask-intense">
           <p id="ask-intense">{t('impact.link.askIntense')}</p>
