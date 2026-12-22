@@ -200,6 +200,8 @@
   "impact.link.droppedImpacts": "{n} impact(s) came after the end of this clip and were left out.",
   "impact.link.droppedHolds": "{n} hold(s) didn't fit here and were left out.",
   "impact.link.broken": "This link can't be read. It may have been cut short; ask for it again.",
+  "impact.link.forRiso": "This link holds Manga / Riso settings.",
+  "impact.link.openRiso": "Open it in Manga / Riso",
   "impact.link.otherVersion": "This link was made by a different version of Impact Frames and can't be read here.",
   "impact.link.askIntense": "The link uses intense mode, which allows more than 3 flashes a second. Turn it on?",
   "impact.link.keepOff": "Keep it off",
@@ -214,6 +216,7 @@
   "riso.opening": "Opening…",
   "riso.noWebgl": "This browser can't draw the print (WebGL2 is off or missing). Try an up-to-date Chrome, Edge, Firefox or Safari.",
   "riso.lost": "The browser reset the graphics. The print comes back when the browser restores them; if it stays blank, reload the page.",
+  "riso.framesFailed": "The print couldn't be updated for these settings. Change a setting or reload the page.",
   "riso.openAnother": "Open image",
   "riso.holdOriginal": "Hold to see the original",
   "riso.zoom": "Zoom: {level}",
@@ -311,6 +314,8 @@
   "riso.link.waiting": "This link holds print settings. Open a picture to use them.",
   "riso.link.applied": "Settings from the link are in. Undo puts the previous ones back.",
   "riso.link.broken": "This link can't be read here. It may have been cut short, made by a newer version, or made for another tool.",
+  "riso.link.forImpact": "This link holds Impact Frames settings.",
+  "riso.link.openImpact": "Open it in Impact Frames",
   "lang.label": "Language",
   "lang.draft": "The Japanese text is a draft and has not been checked by a fluent reader yet."
 }

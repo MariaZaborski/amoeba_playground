@@ -14,9 +14,7 @@ uniform vec3 u_paper;
 uniform vec4 u_background;    // linear RGB and alpha; alpha 0 leaves it transparent
 uniform int u_binding;        // 0 none, 1 left, 2 right
 
-uniform vec2 u_offset[3];     // canvas pixels, y-up
-uniform float u_rotation[3];  // radians, y-up
-uniform float u_stretch[3];
+uniform mat3x2 u_plate[3];    // page point to the plate point drawn there, canvas pixels, y-up (renderer.ts plateSampling)
 uniform uint u_grainSeed[3];
 
 uniform int u_creases;
@@ -126,8 +124,7 @@ float binding(vec2 q) {
 float plateInk(int i, vec2 q) {
   uint plateSeed = u_seed * 31u + uint(i) * 977u;  // the same in every frame
   uint frameSeed = u_grainSeed[i];                  // new in every frame of the boil
-  vec2 center = u_page * 0.5;
-  vec2 r = center + rotation(u_rotation[i]) * (q - center) * u_stretch[i] - u_offset[i];
+  vec2 r = u_plate[i] * vec3(q, 1.0);
   vec2 uv = r / u_page;
   if (any(lessThan(uv, vec2(0))) || any(greaterThan(uv, vec2(1)))) return 0.0;
 

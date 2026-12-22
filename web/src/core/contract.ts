@@ -83,7 +83,7 @@ export interface TimelineClient {
 
 /** A request for the riso frames: see "Riso frames" in contract/README.md. Distances are reference pixels (long side 1200). */
 export interface RisoRequest { version: 1; seed: number; wearSeed: number; frames: number; misregistration: number; folds: number; tears: number; inks: number; linePlate: number }
-/** One ink in one frame: drift (y-down reference pixels), rotation (radians) and stretch about the page centre, and its grain seed. */
+/** One ink in one frame: drift (y-down reference pixels), rotation (radians, clockwise on the page) and stretch (above 1 is larger) about the page centre, and its grain seed. */
 export interface PlateParams { offset: [number, number]; rotation: number; stretch: number; grainSeed: number }
 /** A fold line through `point` (page fractions, y-down), across `normal`, with `weight` 0..1. */
 export interface Crease { point: [number, number]; normal: [number, number]; weight: number }

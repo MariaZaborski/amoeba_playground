@@ -4,8 +4,9 @@
 //
 // Checks: a colour picture opens and prints; cropped to the page, white cut-out art prints without a dark rim and a
 // picture whose left half is transparent prints bare paper there; Light and New are the defaults; the boil changes
-// the print between frames; the GIF and the frames ZIP come out as those formats; a copied link, opened again on
-// the same picture, prints the same pixels; nothing is sent over the network once the page has loaded (fetching
+// the print between frames; the controls and Undo are locked while an export draws; the GIF and the frames ZIP
+// come out as those formats; a copied link, opened again on the same picture, prints the same pixels; each tool
+// points the other tool's link there; nothing is sent over the network once the page has loaded (fetching
 // the site's own scripts and wasm modules is the one allowed exception); no CSP errors.
 //
 // Needs Chromium for Playwright (`pnpm -C web exec playwright install chromium`). Exit code 0 when every check
@@ -175,6 +176,23 @@ try {
   check('the boil changes the print between frames', samples.size > 1, `${samples.size} different prints in 6 samples`);
 
   phase = 'export';
+  // Change a setting first so Undo has something to undo, then look at the controls as the export starts.
+  await page.getByRole('button', { name: 'Zine', exact: true }).click();
+  await page.getByRole('button', { name: 'Export…' }).click();
+  await page.locator('dialog label.format', { hasText: 'GIF' }).click();
+  const [frozenGif, frozen] = await Promise.all([
+    page.waitForEvent('download', { timeout: 120000 }),
+    page.evaluate(async () => {
+      const byText = (text) => [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === text);
+      byText('Download GIF').click();
+      await new Promise((ok) => setTimeout(ok, 0));
+      return { look: byText('Light').matches(':disabled'), undo: byText('Undo').matches(':disabled'), exporting: /Exporting/.test(document.body.textContent) };
+    }),
+  ]);
+  await frozenGif.cancel();
+  check('the controls and Undo are locked while an export draws', frozen.exporting && frozen.look && frozen.undo, JSON.stringify(frozen));
+  await page.getByRole('button', { name: 'Light', exact: true }).click();
+
   const gif = await download('GIF', 'Download GIF');
   check('the GIF starts as a GIF does', gif.subarray(0, 6).toString('latin1') === 'GIF89a', `${gif.length} bytes`);
   const zip = await download('PNG frames', 'Download frames (ZIP)');
@@ -217,6 +235,29 @@ try {
   const after = await canvasDigest(tab);
   check('a copied link prints the same pixels on the same picture', before === after, `link of ${link.length} characters`);
   await tab.close();
+
+  // Each tool sends the other tool's link there instead of calling it broken.
+  const inImpact = await context.newPage();
+  inImpact.on('pageerror', (e) => consoleErrors.push(String(e)));
+  await inImpact.goto(link.replace('/riso/', '/impact/'), { waitUntil: 'networkidle' });
+  const toRiso = inImpact.getByRole('link', { name: 'Open it in Manga / Riso' });
+  await toRiso.waitFor({ timeout: 10000 }).catch(() => {});
+  const toRisoHref = (await toRiso.count()) ? await toRiso.getAttribute('href') : null;
+  check('a riso link opened in Impact Frames points to Manga / Riso', toRisoHref === `/riso/${new URL(link).hash}`, String(toRisoHref));
+  await inImpact.close();
+  const impactLink = await page.evaluate(async () => {
+    const json = JSON.stringify({ version: 1, intense: false, impacts: [], holds: [] });
+    const packed = await new Response(new Blob([json]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer();
+    return `#p=${btoa(String.fromCharCode(...new Uint8Array(packed))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`;
+  });
+  const inRiso = await context.newPage();
+  inRiso.on('pageerror', (e) => consoleErrors.push(String(e)));
+  await inRiso.goto(new URL(`/riso/${impactLink}`, url).href, { waitUntil: 'networkidle' });
+  const toImpact = inRiso.getByRole('link', { name: 'Open it in Impact Frames' });
+  await toImpact.waitFor({ timeout: 10000 }).catch(() => {});
+  const toImpactHref = (await toImpact.count()) ? await toImpact.getAttribute('href') : null;
+  check('an Impact Frames link opened in Manga / Riso points to Impact Frames', toImpactHref === `/impact/${impactLink}`, String(toImpactHref));
+  await inRiso.close();
 
   const origin = new URL(url).origin;
   const ownCode = (r) => r.method === 'GET' && r.url.startsWith(`${origin}/assets/`) && /\.(js|wasm)$/.test(r.url);
