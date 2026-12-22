@@ -2,11 +2,12 @@
 import { videoBitrate, type Mp4Quality, type SourceVideo, type VideoCodecChoice } from './mp4';
 
 /** frame and lines are single PNGs of the frame on screen: as shown, or only its lines on a transparent background. */
-export type ExportFormat = 'mp4' | 'gif' | 'apng' | 'zip' | 'frame' | 'lines';
+export type ExportFormat = 'mp4' | 'mov' | 'gif' | 'apng' | 'zip' | 'frame' | 'lines';
 
 export interface ExportSettings {
   format: ExportFormat;
   mp4: { sound: boolean; codec: VideoCodecChoice; quality: Mp4Quality };
+  mov: { sound: boolean };
   gif: { colors: number; dither: boolean; scale: number };
   apng: { lossless: boolean; colors: number; dither: boolean; scale: number };
 }
@@ -19,6 +20,7 @@ export function defaultSettings(width: number, height: number, source?: SourceVi
   return {
     format: 'mp4',
     mp4: { sound: true, codec: 'avc', quality: source ? 'source' : 'high' },
+    mov: { sound: true },
     gif: { colors: 256, dither: true, scale },
     apng: { lossless: true, colors: 256, dither: true, scale },
   };

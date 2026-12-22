@@ -4,7 +4,7 @@
   import { t } from '../i18n';
   import { scaledSize } from './animated';
   import { formatBytes, SCALES, type ExportFormat, type ExportSettings } from './estimate';
-  import { MP4_QUALITIES, type VideoCodecChoice } from './mp4';
+  import { MP4_QUALITIES, type Mp4Quality, type VideoCodecChoice } from './mp4';
 
   let {
     open = $bindable(),
@@ -17,7 +17,9 @@
     linesHere,
     estimate,
     onexport,
-    formats = ['mp4', 'gif', 'apng', 'zip', 'frame', 'lines'],
+    likeOriginal = false,
+    mp4Size,
+    formats = ['mp4', 'mov', 'gif', 'apng', 'zip', 'frame', 'lines'],
   }: {
     open: boolean;
     settings: ExportSettings;
@@ -31,12 +33,17 @@
     linesHere: boolean;
     estimate: { busy: boolean; bytes: number | null };
     onexport: () => void;
+    /** Whether there is a clip whose own bitrate the MP4 can follow. */
+    likeOriginal?: boolean;
+    /** The most an MP4 of this quality is likely to take, in bytes, shown beside each quality. */
+    mp4Size?: (quality: Mp4Quality) => number;
     /** The formats this tool offers, in the order shown. */
     formats?: ExportFormat[];
   } = $props();
 
   let dialog: HTMLDialogElement;
   const noLines = $derived(settings.format === 'lines' && !linesHere);
+  const qualities = $derived<Mp4Quality[]>(likeOriginal ? ['source', ...MP4_QUALITIES] : MP4_QUALITIES);
   const codecChoices = $derived<VideoCodecChoice[]>(codecs.length ? codecs : ['avc']);
 
   $effect(() => {
@@ -48,6 +55,11 @@
   $effect(() => {
     if (codecs.length > 0 && !codecs.includes(settings.mp4.codec)) settings.mp4.codec = codecs[0];
   });
+
+  const qualityLabel = (quality: Mp4Quality) => {
+    const name = t(`impact.exportQuality.${quality}`);
+    return mp4Size ? t('impact.exportQualitySize').replace('{quality}', name).replace('{size}', formatBytes(mp4Size(quality))) : name;
+  };
 
   const sizeLabel = (scale: number) => {
     const s = scaledSize(width, height, scale);
@@ -76,7 +88,7 @@
       {:else if estimate.bytes === null}
         {t('impact.estimateUnknown')}
       {:else}
-        {t('impact.estimate').replace('{size}', formatBytes(estimate.bytes))}{#if estimate.busy}<span class="muted"> {t('impact.estimateUpdating')}</span>{/if}
+        {t(settings.format === 'mp4' ? 'impact.estimateUpTo' : 'impact.estimate').replace('{size}', formatBytes(estimate.bytes))}{#if estimate.busy}<span class="muted"> {t('impact.estimateUpdating')}</span>{/if}
       {/if}
     </p>
     {#if noLines}
@@ -101,11 +113,17 @@
           <label>
             <span>{t('impact.exportQuality')}</span>
             <select bind:value={settings.mp4.quality}>
-              {#each MP4_QUALITIES as q (q)}
-                <option value={q}>{t(`impact.exportQuality.${q}`)}</option>
+              {#each qualities as q (q)}
+                <option value={q}>{qualityLabel(q)}</option>
               {/each}
             </select>
           </label>
+          <p class="muted">{t('impact.exportQualityNote')}</p>
+        {:else if settings.format === 'mov'}
+          {#if hasSound}
+            <label class="inline"><input type="checkbox" bind:checked={settings.mov.sound} /> {t('impact.exportSound')}</label>
+          {/if}
+          <p class="muted">{t('impact.exportMovNote')}</p>
         {:else if settings.format === 'gif'}
           <label>
             <span>{t('impact.exportColors')} <output>{settings.gif.colors}</output></span>
@@ -133,6 +151,9 @@
               {#each SCALES as sc (sc)}<option value={sc}>{sizeLabel(sc)}</option>{/each}
             </select>
           </label>
+          {#if settings.apng.lossless && settings.apng.scale < 1}
+            <p class="muted">{t('impact.exportApngScaled')}</p>
+          {/if}
         {:else if settings.format === 'frame'}
           <p class="muted">{t('impact.exportFrameNote').replace('{n}', String(frameNumber))}</p>
         {:else if settings.format === 'lines'}
