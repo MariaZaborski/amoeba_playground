@@ -96,8 +96,14 @@ export async function exportMp4(options: ExportOptions): Promise<ExportResult> {
     if (!(await mb.canEncodeVideo(codec, { width: canvas.width, height: canvas.height }))) return { ok: false, reason: 'unsupported' };
 
     const output = new mb.Output({ format: new mb.Mp4OutputFormat(), target: new mb.BufferTarget() });
-    const source = new mb.CanvasSource(canvas, { codec, bitrate: videoBitrate(codec, canvas.width, canvas.height, quality, original) });
-    output.addVideoTrack(source, { frameRate: Math.round(frameCount / (durationUs / 1_000_000)) });
+    const source = new mb.CanvasSource(canvas, {
+      codec,
+      bitrate: videoBitrate(codec, canvas.width, canvas.height, quality, original),
+      // The encoder needs the frame rate to share out its bits. It must not go on the track: Mediabunny rounds
+      // every frame time to a track's frame rate, which moves the frames of 23.976 fps and variable-rate clips.
+      onEncoderConfig: (config) => (config.framerate = frameCount / (durationUs / 1_000_000)),
+    });
+    output.addVideoTrack(source);
     const sound = copySound(mb, output, audio, audioGaps);
     await output.start();
 
