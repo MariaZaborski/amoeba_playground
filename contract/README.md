@@ -256,6 +256,14 @@ tornCorner = if tears > 0.45 then { corner: h(wearSeed,13,0,0) mod 4, size: (tea
 
 Corners are 0 top-left, 1 top-right, 2 bottom-right, 3 bottom-left; `size` is a fraction of the page's short side. Ink indices are the order of the inks in use.
 
+A plate is placed on the page by turning and stretching it about the page centre `c`, then moving it by its offset. In page pixels, y-down, a point `p` of the plate lands at
+
+```
+c + stretch · R(rotation) · (p − c) + offset · longSide / 1200,    R(a) = [[cos a, −sin a], [sin a, cos a]]
+```
+
+With y down, a positive `rotation` turns the plate clockwise as seen on the page, and a `stretch` above 1 makes it larger. A positive offset moves the ink right and down. Print files made from these values must place each plate the same way.
+
 ```
 { "ok": true, "version": 1,
   "frames": [ { "plates": [ { "offset": [x, y], "rotation": r, "stretch": s, "grainSeed": n } ] } ],
