@@ -17,6 +17,33 @@ test('the video bitrate follows size, codec and quality', () => {
   expect(videoBitrate('avc', 960, 540, 'medium')).toBeLessThan(1_000_000);
 });
 
+const source = { codec: 'avc', bitrate: 5_000_000, width: 1920, height: 1080 };
+
+test('"like the original" keeps the bitrate of a clip in the same codec and size', () => {
+  expect(videoBitrate('avc', 1920, 1080, 'source', source)).toBe(5_000_000);
+});
+
+test('"like the original" makes up for a source codec that packs tighter, and the other way round', () => {
+  expect(videoBitrate('avc', 1920, 1080, 'source', { ...source, codec: 'hevc', bitrate: 3_000_000 })).toBe(5_000_000);
+  expect(videoBitrate('av1', 1920, 1080, 'source', source)).toBe(2_000_000);
+});
+
+test('"like the original" shrinks with a clip scaled down on import, and stops at 100 Mbps', () => {
+  const uhd = videoBitrate('avc', 1920, 1080, 'source', { ...source, bitrate: 40_000_000, width: 3840, height: 2160 });
+  expect(uhd).toBeGreaterThan(10_000_000);
+  expect(uhd).toBeLessThan(11_000_000);
+  expect(videoBitrate('avc', 1920, 1080, 'source', { ...source, bitrate: 800_000_000 })).toBe(100_000_000);
+});
+
+test('without an original, "like the original" is High', () => {
+  expect(videoBitrate('avc', 1920, 1080, 'source', null)).toBe(videoBitrate('avc', 1920, 1080, 'high'));
+});
+
+test('a clip starts at "like the original"; anything else starts at High', () => {
+  expect(defaultSettings(1920, 1080, source).mp4.quality).toBe('source');
+  expect(defaultSettings(1920, 1080, null).mp4.quality).toBe('high');
+});
+
 test('MP4 size is bitrate over the length plus the sound', () => {
   expect(mp4Bytes({ codec: 'avc', quality: 'medium', width: 1920, height: 1080, durationUs: 2_000_000, soundBytes: 50_000 })).toBe(Math.round((750_000 + 50_000) * 1.01));
 });

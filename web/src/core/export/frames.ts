@@ -3,7 +3,7 @@
 import type { ExportOptions, ExportResult } from './mp4';
 import { zipStore } from './zip';
 
-/** The largest ZIP of frames made in the browser's memory. */
+/** The largest ZIP of frames, or lossless MOV, made in the browser's memory. */
 export const MAX_ZIP_BYTES = 2 * 1024 ** 3;
 
 /** The ZIP's size guessed from its first frame's PNG, a little over to be safe. */
@@ -26,7 +26,7 @@ export function framesZipName(fps?: number): string {
   return fps ? `impact-frames-${fps}fps.zip` : 'impact-frames.zip';
 }
 
-function canvasToPng(canvas: HTMLCanvasElement | OffscreenCanvas): Promise<Blob> {
+export function canvasToPng(canvas: HTMLCanvasElement | OffscreenCanvas): Promise<Blob> {
   if ('convertToBlob' in canvas) return canvas.convertToBlob({ type: 'image/png' });
   return new Promise((ok, fail) => canvas.toBlob((b) => (b ? ok(b) : fail(new Error('canvas gave no PNG'))), 'image/png'));
 }

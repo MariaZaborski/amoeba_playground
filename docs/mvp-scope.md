@@ -74,7 +74,7 @@ Ready-made presets (for example punch, reveal, transformation) with sliders for 
 ### Outputs
 
 - Silent MP4 for social media, and GIF, from the core. **(updated)** For a clip, the MP4 keeps the clip's original sound, untouched, with the same length and size. Animated WebP moves to the Tachie milestone.
-- **(updated)** One Export dialog for MP4, GIF, APNG and PNG frames, with an estimated file size and a closed Advanced part: MP4 sound on or off, codec (H.264, VP9, AV1 where the browser can encode them) and quality; GIF and APNG colors, dithering and size. GIF and APNG are written by Haskell in a separate wasm module loaded only for them.
+- **(updated)** One Export dialog for MP4, lossless MOV, GIF, APNG and PNG frames, with an estimated file size and a closed Advanced part: MP4 sound on or off, codec (H.264, VP9, AV1 where the browser can encode them) and quality, each with its size, starting at "Like the original" for a clip; MOV sound on or off; GIF and APNG colors, dithering and size. GIF and APNG are written by Haskell in a separate wasm module loaded only for them.
 - **(updated)** Every frame as a separate PNG, in one ZIP, for animators who bring frames back into their own software.
 - A transparent PNG of the lines alone, for use in other art.
 - **(updated)** No watermark or mark in any exported file.

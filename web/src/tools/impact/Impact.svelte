@@ -7,8 +7,9 @@
   import LanguageSwitch from '../../core/i18n/LanguageSwitch.svelte';
   import { LOOP_DURATION_US, LOOP_FPS, frameIndexAt, loopFrameTimes } from '../../core/loop';
   import { exportFrames, estimateZipBytes, framesZipName, singleFrameName } from '../../core/export/frames';
-  import { encodableCodecs, exportMp4, type AudioCopy, type ExportResult, type VideoCodecChoice } from '../../core/export/mp4';
-  import { exportAnimated, measureAnimated } from '../../core/export/animated';
+  import { encodableCodecs, exportMp4, type AudioCopy, type ExportResult, type Mp4Quality, type SourceVideo, type VideoCodecChoice } from '../../core/export/mp4';
+  import { exportMov } from '../../core/export/mov';
+  import { exportAnimated, measureAnimated, sampleIndices } from '../../core/export/animated';
   import { animatedBytes, defaultSettings, mp4Bytes, type ExportSettings } from '../../core/export/estimate';
   import ExportDialog from '../../core/export/ExportDialog.svelte';
   import { PRESETS } from '../../core/presets';
@@ -45,6 +46,7 @@
 
   let hasSource = $state(false);
   let isClip = $state(false);
+  let sourceVideo = $state.raw<SourceVideo | null>(null); // how the open clip was encoded; null for stills and GIFs
   /** The still has transparent pixels, so it can be put over a background. */
   let stillHasAlpha = $state(false);
   /** The user's background image; like the picture, it is not part of the project or its history. */
@@ -298,7 +300,8 @@
 
   function startOver(next: Source, width: number, height: number, nextTiming: Timing, nextProject: Project) {
     size = { width, height };
-    exportSettings = defaultSettings(width, height);
+    sourceVideo = next.kind === 'clip' ? next.clip.sourceVideo : null;
+    exportSettings = defaultSettings(width, height, sourceVideo);
     soundBytes = undefined;
     const m = maskSize(width, height);
     paint = createPaint(m.width, m.height);
@@ -817,21 +820,29 @@
     return () => clearTimeout(timer);
   });
 
+  function mp4Size(quality: Mp4Quality): number {
+    const { codec, sound } = exportSettings.mp4;
+    return mp4Bytes({ codec, quality, ...size, durationUs: outDuration, soundBytes: sound && soundBytes ? soundBytes : 0, source: sourceVideo });
+  }
+
   async function estimateBytes(settings: ExportSettings): Promise<number | null> {
     const count = frames!.length;
-    if (settings.format === 'mp4') {
-      const sound = settings.mp4.sound && soundBytes ? soundBytes : 0;
-      return mp4Bytes({ codec: settings.mp4.codec, quality: settings.mp4.quality, width: size.width, height: size.height, durationUs: outDuration, soundBytes: sound });
-    }
+    if (settings.format === 'mp4') return mp4Size(settings.mp4.quality);
     const s = await openSurface();
     try {
       if (settings.format === 'frame' || settings.format === 'lines') {
         await s.drawAny(index, settings.format === 'lines');
         return (await s.surface.convertToBlob({ type: 'image/png' })).size;
       }
-      if (settings.format === 'zip') {
-        await s.drawAny(0);
-        return estimateZipBytes((await s.surface.convertToBlob({ type: 'image/png' })).size, count);
+      if (settings.format === 'zip' || settings.format === 'mov') {
+        // Flash frames and quiet frames differ a lot in size, so a few are measured, not only the first.
+        const at = sampleIndices(count, 6);
+        let bytes = 0;
+        for (const i of at) {
+          await s.drawAny(i);
+          bytes += (await s.surface.convertToBlob({ type: 'image/png' })).size;
+        }
+        return estimateZipBytes(bytes / at.length, count) + (settings.format === 'mov' && settings.mov.sound && soundBytes ? soundBytes : 0);
       }
       const o = settings.format === 'gif' ? { ...settings.gif, colors: settings.gif.colors } : { ...settings.apng, colors: settings.apng.lossless ? 0 : settings.apng.colors };
       const samples = await measureAnimated({ canvas: s.surface, frameCount: count, drawAny: s.drawAny, format: settings.format, ...o });
@@ -876,13 +887,20 @@
     const frameCount = frames!.length;
     const frameTimes = outTimes;
     const durationUs = outDuration;
+    const audioGaps = isClip && frames ? audioGapsFor(frames, timing) : [];
     if (settings.format === 'mp4') {
-      const audioGaps = isClip && frames ? audioGapsFor(frames, timing) : [];
       const { codec, quality, sound } = settings.mp4;
+      const original = sourceVideo;
       runExport(
         async (s, signal) =>
-          exportMp4({ canvas: s.surface, frameCount, frameTimes, durationUs, draw: s.draw, audio: sound ? await s.audio() : null, audioGaps, codec, quality, onProgress, signal }),
+          exportMp4({ canvas: s.surface, frameCount, frameTimes, durationUs, draw: s.draw, audio: sound ? await s.audio() : null, audioGaps, codec, quality, source: original, onProgress, signal }),
         'impact-frames.mp4',
+      );
+    } else if (settings.format === 'mov') {
+      const { sound } = settings.mov;
+      runExport(
+        async (s, signal) => exportMov({ canvas: s.surface, frameCount, frameTimes, durationUs, draw: s.draw, audio: sound ? await s.audio() : null, audioGaps, onProgress, signal }),
+        'impact-frames.mov',
       );
     } else if (settings.format === 'frame' || settings.format === 'lines') {
       const at = index;
@@ -1211,6 +1229,8 @@
       linesHere={linesHere}
       {estimate}
       onexport={startExport}
+      likeOriginal={sourceVideo !== null}
+      {mp4Size}
     />
   {/if}
 </main>

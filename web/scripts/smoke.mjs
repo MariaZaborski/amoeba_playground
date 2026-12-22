@@ -4,7 +4,7 @@
 //
 // Checks: the Haskell timeline loads; an image opens; the sliders and impact point drag work; dragging an impact's pin
 // along the ruler moves its flashes and undo puts them back; the frames ZIP holds
-// 48 PNGs of which exactly frames 1 to 6 are light or shadow frames; the GIF and APNG start as those formats do;
+// 48 PNGs of which exactly frames 1 to 6 are light or shadow frames; the GIF, APNG and lossless MOV start as those formats do;
 // the PNG of the frame on screen is opaque and the lines-only PNG is mostly transparent with some lines; a transparent
 // picture offers a background, and a colour chosen there fills behind it;
 // nothing is sent over the network once the page has loaded (fetching the site's own scripts and wasm modules, such
@@ -184,6 +184,7 @@ try {
   };
   check('the GIF downloads and starts with GIF89a', await startsWith(await exportAs('GIF', 'Download GIF'), [...Buffer.from('GIF89a')]));
   check('the APNG downloads and starts with the PNG signature', await startsWith(await exportAs('APNG', 'Download APNG'), [137, 80, 78, 71, 13, 10, 26, 10]));
+  check('the lossless MOV downloads and starts as a QuickTime file', await startsWith(await exportAs('Lossless video (MOV)', 'Download MOV'), [0, 0, 0, 20, ...Buffer.from('ftypqt  ')]));
 
   phase = 'single png export';
   // Count transparent, partly covered and opaque pixels of a downloaded PNG.
