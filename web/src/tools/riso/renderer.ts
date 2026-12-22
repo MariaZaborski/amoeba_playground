@@ -75,6 +75,14 @@ function cornerPoint(corner: number, w: number, h: number): [number, number] {
   return [[0, h], [w, h], [w, 0], [0, 0]][corner] as [number, number];
 }
 
+/**
+ * The torn corner for the print pass: its corner point (page pixels, y-up) and size in pixels. With none, the size
+ * puts the cut and its rim farther away than any point of the page.
+ */
+export function cornerTear(torn: { corner: number; size: number } | null, w: number, h: number): { point: [number, number]; size: number } {
+  return torn ? { point: cornerPoint(torn.corner, w, h), size: torn.size * Math.min(w, h) } : { point: [0, 0], size: -2 * (w + h) };
+}
+
 interface Gpu {
   separateProgram: WebGLProgram;
   printProgram: WebGLProgram;
@@ -215,9 +223,9 @@ export function createRenderer(canvas: HTMLCanvasElement): RisoRenderer | null {
       gl.uniform2fv(u('u_creasePoint'), points);
       gl.uniform2fv(u('u_creaseNormal'), normals);
       gl.uniform1fv(u('u_creaseWeight'), weights);
-      const torn = frames.tornCorner;
-      gl.uniform2fv(u('u_cornerPoint'), torn ? cornerPoint(torn.corner, w, h) : [0, 0]);
-      gl.uniform1f(u('u_cornerSize'), torn ? torn.size * Math.min(w, h) : -1);
+      const tear = cornerTear(frames.tornCorner, w, h);
+      gl.uniform2fv(u('u_cornerPoint'), tear.point);
+      gl.uniform1f(u('u_cornerSize'), tear.size);
 
       gl.uniform1i(u('u_screen'), p.screen === 'dots' ? 1 : 0);
       gl.uniform1f(u('u_cell'), p.screenSize * scale);

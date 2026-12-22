@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { coverageSize, createRenderer, outputSize, plateSampling } from './renderer';
+import { cornerTear, coverageSize, createRenderer, outputSize, plateSampling } from './renderer';
 
 test('a page on the table gets a margin of 5% of its long side', () => {
   expect(outputSize({ width: 1200, height: 900 }, 'table')).toEqual({ width: 1320, height: 1020, pad: 60 });
@@ -98,4 +98,24 @@ test('the offset is added after the turn and the stretch', () => {
   const a = Math.PI / 2;
   // [700, 400] turns to [600, 500], stretches to [600, 550], then moves by [10, 0].
   near(drawnAt({ offset: [10, 0], rotation: a, stretch: 1.5 }, 1, [610, 550]), [700, 400]);
+});
+
+// The shader cuts the page where |q - point|₁ - size + noise (0..4) is below the distance to the straight edge, and
+// draws a tear rim where size - |q - point|₁ + 4 is above 0. Page points are canvas pixels, y-up.
+const pagePoints = (w: number, h: number) => [[0, 0], [w, 0], [0, h], [w, h], [w / 2, h / 2], [3, 2]] as [number, number][];
+
+test('a page with no torn corner is cut nowhere by the corner, and has no tear rim there', () => {
+  const [w, h] = [800, 600];
+  const { point, size } = cornerTear(null, w, h);
+  for (const [x, y] of pagePoints(w, h)) {
+    const d = Math.abs(x - point[0]) + Math.abs(y - point[1]);
+    const edge = Math.min(x, w - x, y, h - y);
+    expect(d - size).toBeGreaterThan(edge + 4);
+    expect(size - d + 4).toBeLessThanOrEqual(0);
+  }
+});
+
+test('a torn corner is cut at its corner, sized from the short side', () => {
+  expect(cornerTear({ corner: 3, size: 0.1 }, 800, 600)).toEqual({ point: [0, 0], size: 60 });
+  expect(cornerTear({ corner: 0, size: 0.1 }, 800, 600)).toEqual({ point: [0, 600], size: 60 });
 });
