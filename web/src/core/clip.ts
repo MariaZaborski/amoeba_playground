@@ -2,7 +2,7 @@
 // Frames are decoded on demand at the working size, never all held in memory at once (GIFs, which are small,
 // are the exception). Clips longer than MAX_CLIP_US are trimmed to a stretch the user picks; files larger than
 // MAX_CLIP_BYTES are refused.
-import type { AudioCopy } from './export/mp4';
+import type { AudioCopy, SourceVideo } from './export/mp4';
 import { fitWithin } from './still';
 
 export const MAX_CLIP_US = 60_000_000;
@@ -31,6 +31,8 @@ export interface Clip {
   /** Microseconds from the first kept frame, strictly increasing, first is 0. */
   frameTimes: number[];
   durationUs: number;
+  /** How the clip's picture was encoded, or null for a GIF, which has no comparable bitrate. */
+  sourceVideo: SourceVideo | null;
   /** The picture of frame `index`, valid until the next call. */
   frame(index: number): Promise<CanvasImageSource | null>;
   /** The frames from `from` to the end, in order, each valid until the next one is asked for. */
@@ -65,6 +67,13 @@ export function closingDurationUs(times: number[], lastFrameUs?: number): number
   return times[n - 1] + Math.max(1, Math.min(tail, 1_000_000));
 }
 
+/** Average bits per second of the packets shown in the kept stretch, which starts at `first` seconds. */
+export function keptBitrate(packets: { timestamp: number; byteLength: number }[], first: number, durationUs: number): number {
+  const end = first + durationUs / 1e6;
+  const bytes = packets.reduce((sum, p) => (p.timestamp >= first && p.timestamp < end ? sum + p.byteLength : sum), 0);
+  return (bytes * 8) / (durationUs / 1e6);
+}
+
 /** How long the clip runs, in microseconds, so the trim step knows whether it is needed. */
 export async function clipLengthUs(file: File): Promise<number> {
   if (file.type === 'image/gif') return (await gifFrames(file, 0)).durationUs;
@@ -92,9 +101,11 @@ async function openVideo(file: File, startUs: number): Promise<Clip> {
 
     const starts: number[] = [];
     const lengths = new Map<number, number>();
+    const packets: { timestamp: number; byteLength: number }[] = [];
     for await (const packet of new mb.EncodedPacketSink(track).packets()) {
       starts.push(packet.timestamp);
       lengths.set(packet.timestamp, packet.duration);
+      packets.push({ timestamp: packet.timestamp, byteLength: packet.byteLength });
     }
     const { times, first } = keptFrameTimes(starts, startUs);
     if (times.length === 0) throw new ClipError('empty');
@@ -116,6 +127,7 @@ async function openVideo(file: File, startUs: number): Promise<Clip> {
       ...size,
       frameTimes: times,
       durationUs,
+      sourceVideo: track.codec && { codec: track.codec, bitrate: keptBitrate(packets, first, durationUs), width: track.displayWidth, height: track.displayHeight },
       async frame(index) {
         return (await sink.getCanvas(at(index)))?.canvas ?? null;
       },
@@ -206,6 +218,7 @@ async function openGif(file: File, startUs: number): Promise<Clip> {
     height: gif.bitmaps[0].height,
     frameTimes: times,
     durationUs,
+    sourceVideo: null,
     async frame(index) {
       return gif.bitmaps[index] ?? null;
     },

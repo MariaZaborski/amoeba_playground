@@ -1,6 +1,6 @@
 # Clearer MP4 quality and a lossless video export
 
-Approved by A on 2026-12-22, in conversation. Impact Frames only; Manga / Riso shares the dialog and gets the
+Approved on 2026-12-22. Impact Frames only; Manga / Riso shares the dialog and gets the
 clearer wording, nothing else.
 
 ## Why

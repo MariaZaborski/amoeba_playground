@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { acceptClip, clipTooLarge, closingDurationUs, keptFrameTimes, MAX_CLIP_US } from './clip';
+import { acceptClip, clipTooLarge, closingDurationUs, keptBitrate, keptFrameTimes, MAX_CLIP_US } from './clip';
 
 test('acceptClip takes MP4, MOV, WebM and GIF only', () => {
   expect(['video/mp4', 'video/quicktime', 'video/webm', 'image/gif'].every(acceptClip)).toBe(true);
@@ -31,4 +31,14 @@ test('closingDurationUs adds the last frame, or the typical gap when its length 
   expect(closingDurationUs([0, 40000, 80000], 40000)).toBe(120000);
   expect(closingDurationUs([0, 40000, 80000])).toBe(120000);
   expect(closingDurationUs([0])).toBe(41667);
+});
+
+test('keptBitrate counts only the packets of the kept stretch', () => {
+  const packets = [
+    { timestamp: 0, byteLength: 1_000_000 }, // before the stretch
+    { timestamp: 1, byteLength: 50_000 },
+    { timestamp: 1.5, byteLength: 75_000 },
+    { timestamp: 2, byteLength: 1_000_000 }, // after it
+  ];
+  expect(keptBitrate(packets, 1, 1_000_000)).toBe(1_000_000);
 });

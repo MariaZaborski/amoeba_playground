@@ -1,5 +1,5 @@
 // The export dialog's settings and its size estimate.
-import { videoBitrate, type Mp4Quality, type VideoCodecChoice } from './mp4';
+import { videoBitrate, type Mp4Quality, type SourceVideo, type VideoCodecChoice } from './mp4';
 
 /** frame and lines are single PNGs of the frame on screen: as shown, or only its lines on a transparent background. */
 export type ExportFormat = 'mp4' | 'gif' | 'apng' | 'zip' | 'frame' | 'lines';
@@ -13,20 +13,20 @@ export interface ExportSettings {
 
 export const SCALES = [1, 0.5, 0.25];
 
-/** Today's defaults; GIF and APNG start at half size past 720p, since both grow fast. */
-export function defaultSettings(width: number, height: number): ExportSettings {
+/** A clip's MP4 starts out about as big as the clip was; anything else starts at High. GIF and APNG start at half size past 720p, since both grow fast. */
+export function defaultSettings(width: number, height: number, source?: SourceVideo | null): ExportSettings {
   const scale = Math.min(width, height) > 720 ? 0.5 : 1;
   return {
     format: 'mp4',
-    mp4: { sound: true, codec: 'avc', quality: 'high' },
+    mp4: { sound: true, codec: 'avc', quality: source ? 'source' : 'high' },
     gif: { colors: 256, dither: true, scale },
     apng: { lossless: true, colors: 256, dither: true, scale },
   };
 }
 
 /** MP4: the video bitrate over the length, the sound's own bytes, and about 1 % of container. */
-export function mp4Bytes(o: { codec: VideoCodecChoice; quality: Mp4Quality; width: number; height: number; durationUs: number; soundBytes: number }): number {
-  const video = (videoBitrate(o.codec, o.width, o.height, o.quality) * o.durationUs) / 1e6 / 8;
+export function mp4Bytes(o: { codec: VideoCodecChoice; quality: Mp4Quality; width: number; height: number; durationUs: number; soundBytes: number; source?: SourceVideo | null }): number {
+  const video = (videoBitrate(o.codec, o.width, o.height, o.quality, o.source) * o.durationUs) / 1e6 / 8;
   return Math.round((video + o.soundBytes) * 1.01);
 }
 

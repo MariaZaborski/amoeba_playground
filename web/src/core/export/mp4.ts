@@ -1,7 +1,8 @@
 // MP4 export of a rendered frame sequence, through WebCodecs (via Mediabunny, loaded on first use). A clip's own
 // sound can be carried over untouched: its packets are copied, never decoded or re-encoded.
 import type { AudioCodec, EncodedPacket } from 'mediabunny';
-import { encodedSilence, withGaps, type AudioGap } from './audioGaps';
+import type { AudioGap } from './audioGaps';
+import { copySound } from './sound';
 
 export type ExportResult =
   | { ok: true; blob: Blob; audioDropped?: boolean }
@@ -15,20 +16,39 @@ export interface AudioCopy {
 }
 
 export type VideoCodecChoice = 'avc' | 'vp9' | 'av1';
-export type Mp4Quality = 'low' | 'medium' | 'high' | 'very-high';
+/** 'source' is "like the original": about the bitrate the clip came with. */
+export type Mp4Quality = 'source' | 'low' | 'medium' | 'high' | 'very-high';
+
+/** The picture part of the clip an export is made from: its codec, average bits per second and own size. */
+export interface SourceVideo {
+  codec: string;
+  bitrate: number;
+  width: number;
+  height: number;
+}
 
 export const VIDEO_CODECS: VideoCodecChoice[] = ['avc', 'vp9', 'av1'];
 export const MP4_QUALITIES: Mp4Quality[] = ['low', 'medium', 'high', 'very-high'];
 
+/** H.264 encoders refuse a few hundred Mbps at 1080p; 100 Mbps is far past any visible gain. */
+const MAX_BITRATE = 100_000_000;
+
+/** Bits each codec needs for the same picture, next to H.264 (Mediabunny's figures). */
+const EFFICIENCY: Record<string, number> = { avc: 1, hevc: 0.6, vp9: 0.6, av1: 0.4, vp8: 1.2 };
+
 /**
  * Video bitrate in bits per second: Mediabunny's own formula (3 Mbps for 1080p H.264, scaled by pixel count and
  * codec efficiency) with the factors its quality constants used. An explicit bitrate keeps the size estimate honest.
+ * 'source' starts from the clip's own bitrate instead, scaled the same way; without a clip it is High.
  */
-export function videoBitrate(codec: VideoCodecChoice, width: number, height: number, quality: Mp4Quality): number {
-  const factor = { low: 0.6, medium: 1, high: 2, 'very-high': 4 }[quality];
-  const efficiency = { avc: 1, vp9: 0.6, av1: 0.4 }[codec];
+export function videoBitrate(codec: VideoCodecChoice, width: number, height: number, quality: Mp4Quality, source?: SourceVideo | null): number {
+  if (quality === 'source' && source) {
+    const scale = Math.pow((width * height) / (source.width * source.height), 0.95);
+    return Math.min(MAX_BITRATE, Math.ceil((source.bitrate * scale * EFFICIENCY[codec]) / (EFFICIENCY[source.codec] ?? 1) / 1000) * 1000);
+  }
+  const factor = { source: 2, low: 0.6, medium: 1, high: 2, 'very-high': 4 }[quality];
   const base = 3_000_000 * Math.pow((width * height) / (1920 * 1080), 0.95);
-  return Math.ceil((base * efficiency * factor) / 1000) * 1000;
+  return Math.ceil((base * EFFICIENCY[codec] * factor) / 1000) * 1000;
 }
 
 /** The codecs this browser can encode at this size, in the order offered. */
@@ -53,6 +73,8 @@ export interface ExportOptions {
   audio?: AudioCopy | null;
   codec?: VideoCodecChoice;
   quality?: Mp4Quality;
+  /** The clip the export is made from, for the 'source' quality. */
+  source?: SourceVideo | null;
   /** Where the sound stops for a held frame, in clip time. */
   audioGaps?: AudioGap[];
   onProgress?: (done: number, total: number) => void;
@@ -65,7 +87,7 @@ export function frameDurationsUs(frameTimes: number[], durationUs: number): numb
 }
 
 export async function exportMp4(options: ExportOptions): Promise<ExportResult> {
-  const { canvas, frameCount, frameTimes, durationUs, draw, audio, audioGaps = [], codec = 'avc', quality = 'high', onProgress, signal } = options;
+  const { canvas, frameCount, frameTimes, durationUs, draw, audio, audioGaps = [], codec = 'avc', quality = 'high', source: original, onProgress, signal } = options;
   if (typeof VideoEncoder === 'undefined') return { ok: false, reason: 'unsupported' };
   if (signal?.aborted) return { ok: false, reason: 'cancelled' };
 
@@ -73,34 +95,11 @@ export async function exportMp4(options: ExportOptions): Promise<ExportResult> {
     const mb = await import('mediabunny');
     if (!(await mb.canEncodeVideo(codec, { width: canvas.width, height: canvas.height }))) return { ok: false, reason: 'unsupported' };
 
-    const format = new mb.Mp4OutputFormat();
-    const output = new mb.Output({ format, target: new mb.BufferTarget() });
-    const source = new mb.CanvasSource(canvas, { codec, bitrate: videoBitrate(codec, canvas.width, canvas.height, quality) });
+    const output = new mb.Output({ format: new mb.Mp4OutputFormat(), target: new mb.BufferTarget() });
+    const source = new mb.CanvasSource(canvas, { codec, bitrate: videoBitrate(codec, canvas.width, canvas.height, quality, original) });
     output.addVideoTrack(source, { frameRate: Math.round(frameCount / (durationUs / 1_000_000)) });
-    const copyAudio = audio && format.getSupportedAudioCodecs().includes(audio.codec) ? audio : null;
-    const audioSource = copyAudio ? new mb.EncodedAudioPacketSource(copyAudio.codec) : null;
-    if (audioSource) output.addAudioTrack(audioSource);
+    const sound = copySound(mb, output, audio, audioGaps);
     await output.start();
-
-    // Sound is added just ahead of the pictures, so the file is written in time order.
-    const copied = copyAudio && (audioGaps.length ? withGaps(copyAudio.packets(), audioGaps, encodedSilence(copyAudio.decoderConfig)) : copyAudio.packets());
-    const packets = copied?.[Symbol.asyncIterator]();
-    let pending: EncodedPacket | null = null;
-    let first = true;
-    const addAudioUntil = async (seconds: number) => {
-      if (!packets || !audioSource) return;
-      for (;;) {
-        if (!pending) {
-          const next = await packets.next();
-          if (next.done) return;
-          pending = next.value;
-        }
-        if (pending.timestamp >= seconds) return;
-        await audioSource.add(pending, first ? { decoderConfig: copyAudio!.decoderConfig } : undefined);
-        first = false;
-        pending = null;
-      }
-    };
 
     const durations = frameDurationsUs(frameTimes, durationUs);
     for (let i = 0; i < frameCount; i++) {
@@ -109,13 +108,13 @@ export async function exportMp4(options: ExportOptions): Promise<ExportResult> {
         return { ok: false, reason: 'cancelled' };
       }
       await draw(i);
-      await addAudioUntil((frameTimes[i] + durations[i]) / 1_000_000);
+      await sound.until((frameTimes[i] + durations[i]) / 1_000_000);
       await source.add(frameTimes[i] / 1_000_000, durations[i] / 1_000_000);
       onProgress?.(i + 1, frameCount);
     }
-    await addAudioUntil(durationUs / 1_000_000);
+    await sound.until(durationUs / 1_000_000);
     await output.finalize();
-    return { ok: true, blob: new Blob([output.target.buffer!], { type: 'video/mp4' }), audioDropped: !!audio && !copyAudio };
+    return { ok: true, blob: new Blob([output.target.buffer!], { type: 'video/mp4' }), audioDropped: sound.dropped };
   } catch (e) {
     return { ok: false, reason: 'failed', detail: e instanceof Error ? e.message : String(e) };
   }
