@@ -67,6 +67,7 @@ export function projectFromLink(json: string, base: AcstaProject, opts: { reduce
     if (key in o && check(o[key])) p[key] = o[key];
   }
   const project = p as unknown as AcstaProject;
+  project.turn %= 2 * Math.PI; // or dragging would vanish in the rounding of a huge angle
   // For a person who prefers reduced motion, only they start the turn.
   if (opts.reducedMotion && !base.spinning) project.spinning = false;
   return project;

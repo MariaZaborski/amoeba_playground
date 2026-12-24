@@ -16,11 +16,14 @@ uniform vec3 u_color;      // the flat colour, as on the screen
 
 const vec3 ABSORBED = vec3(0.0022, 0.0008, 0.0012); // per millimetre: thick acrylic is faintly green
 
-vec3 room(vec3 d, float lamps) {
-  vec3 wall = u_background == 1 ? fromScreen(u_color) : mix(vec3(0.165, 0.133, 0.125), vec3(0.045, 0.036, 0.036), smoothstep(-0.1, 0.9, d.y));
+vec3 room(vec3 d) {
+  return u_background == 1 ? fromScreen(u_color) : mix(vec3(0.165, 0.133, 0.125), vec3(0.045, 0.036, 0.036), smoothstep(-0.1, 0.9, d.y));
+}
+
+vec3 lampsAt(vec3 d) {
   float lamp = smoothstep(0.93, 0.965, dot(d, u_light)) * 9.0 * u_power;
   float strip = (1.0 - smoothstep(0.05, 0.1, abs(abs(atan(d.x, d.z)) - 1.25) - 0.12)) * smoothstep(0.02, 0.1, d.y) * (1.0 - smoothstep(0.75, 0.85, d.y)) * 1.6;
-  return wall + lamps * (lamp * vec3(1.0, 0.96, 0.88) + strip);
+  return lamp * vec3(1.0, 0.96, 0.88) + strip;
 }
 
 // A cutting mat with a line every centimetre and a bold one every five. `blur` is the size of a pixel on it.
@@ -34,11 +37,20 @@ vec3 cuttingMat(vec2 p, float blur) {
   return mix(vec3(0.003, 0.062, 0.062), vec3(0.2, 0.335, 0.295), line);
 }
 
+vec3 sight; // this pixel's ray as it leaves the camera
+
+// Clear acrylic would vanish in front of one flat colour. As a photo studio does with dark screens just out of the
+// camera's sight, a ray sees that colour darker the further the acrylic has turned it, which draws the edges.
+float screens(vec3 d) {
+  return u_background == 1 ? 1.0 - 0.75 * smoothstep(0.01, 0.12, 1.0 - dot(d, sight)) : 1.0;
+}
+
 // What a ray in the air ends on. `lamps` is 0 for a ray straight from the camera, which must not see the lamps.
 vec3 surroundings(vec3 p, vec3 d, float lamps) {
   vec3 P = toWorld(p), D = toWorld(d);
-  if (D.y > -0.002) return room(D, lamps);
-  if (u_background == 2) return room(vec3(D.x, 0.0, D.z), 0.0); // no table
+  float seen = screens(d);
+  if (D.y > -0.002) return room(D) * seen + lamps * lampsAt(D);
+  if (u_background == 2) return room(vec3(D.x, 0.0, D.z)); // no table
   float t = -P.y / D.y;
   vec2 q = (P + D * t).xz, uv = q / u_table * 0.5 + 0.5;
   float onMap = smoothstep(0.5, 0.44, max(abs(uv.x - 0.5), abs(uv.y - 0.5)));
@@ -47,7 +59,7 @@ vec3 surroundings(vec3 p, vec3 d, float lamps) {
   float lamp = 2.1 * u_power * u_light.y;
   vec3 color = u_background == 0 ? cuttingMat(q, blur) * (0.55 + lamp * light) : fromScreen(u_color) * (0.55 + lamp * light) / (0.55 + lamp);
   color += 0.05 * u_power * max(light - vec3(1.0), 0.0); // a pale film, or bright light would vanish on a dark mat
-  return mix(color, room(vec3(D.x, 0.0, D.z), 0.0), smoothstep(1.2 * u_table, 4.6 * u_table, length(q)));
+  return seen * mix(color, room(vec3(D.x, 0.0, D.z)), smoothstep(1.2 * u_table, 4.6 * u_table, length(q)));
 }
 
 // The ink as seen from one side: 1 the front, through the acrylic, -1 the back. Lit by the room and by the lamp,
@@ -90,7 +102,7 @@ vec4 follow(vec3 o, vec3 d) {
         if (u_background != 2) return vec4(color + left * surroundings(o, d, lamps), 1.0);
         // Nothing behind but the lamps, as they show in the edges.
         vec3 D = toWorld(d);
-        color += left * lamps * (room(D, 1.0) - room(D, 0.0));
+        color += left * lamps * lampsAt(D);
         // A glint hides the background too: a transparent picture cannot add light to it.
         return vec4(color, clamp(max(1.0 - (left.r + left.g + left.b) / 3.0, max(color.r, max(color.g, color.b))), 0.0, 1.0));
       }
@@ -146,6 +158,7 @@ vec4 follow(vec3 o, vec3 d) {
 void main() {
   vec2 p = ((gl_FragCoord.xy + u_offset) / u_resolution * 2.0 - 1.0) * vec2(u_aspect, 1.0) * u_tan;
   vec3 ahead = normalize(u_target - u_eye), right = normalize(cross(ahead, vec3(0.0, 1.0, 0.0))), up = cross(right, ahead);
-  vec4 seen = follow(toObject(u_eye), toObject(normalize(ahead + right * p.x + up * p.y)));
+  sight = toObject(normalize(ahead + right * p.x + up * p.y));
+  vec4 seen = follow(toObject(u_eye), sight);
   o_color = vec4(min(seen.rgb, vec3(12.0)), seen.a);
 }

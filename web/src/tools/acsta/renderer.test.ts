@@ -13,6 +13,7 @@ test('the preview drops resolution when frames are slow and gets it back when th
   expect(nextScale(0.55, 40)).toBe(0.5);
   expect(nextScale(0.5, 200)).toBe(0.5);
   expect(nextScale(0.7, 25)).toBe(0.7);
+  expect(nextScale(1, 33.4)).toBe(1); // a browser held to 30 frames a second is not a slow one
   expect(nextScale(0.5, 10)).toBeCloseTo(0.55);
   expect(nextScale(0.98, 10)).toBe(1);
 });

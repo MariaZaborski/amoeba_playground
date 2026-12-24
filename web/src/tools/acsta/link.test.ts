@@ -18,7 +18,7 @@ const keychain: AcstaProject = {
   background: 'color',
   backgroundColor: '#1a2b3c',
   frame: '9:16',
-  turn: -7.25,
+  turn: -1.25,
   pitch: 30,
   spinning: false,
 };
@@ -64,4 +64,10 @@ test('a link cannot start the turn for people who prefer reduced motion', () => 
   const still = defaultProject(true);
   expect(projectFromLink(linkJson(base), still, { reducedMotion: true })?.spinning).toBe(false);
   expect(projectFromLink(linkJson(base), still)?.spinning).toBe(true);
+});
+
+test('a turn of many times round is read as the angle it ends at', () => {
+  const read = (turn: number) => projectFromLink(JSON.stringify({ version: 1, tool: 'acsta', turn }), defaultProject(true))!.turn;
+  expect(read(1 + 6 * Math.PI)).toBeCloseTo(1);
+  expect(Math.abs(read(1e300))).toBeLessThan(2 * Math.PI);
 });

@@ -4,15 +4,17 @@
 //   build)
 //
 // Without a GPU it takes some minutes, so it can also run one part at a time: piece, scenes, links,
-// export, clear or still.
+// export, video, clear, still or trouble.
 //
 // Checks: a flat disc opens as an acrylic standee in its own colour; dragging turns the piece; the same view drawn
 // twice gives the same pixels; undo takes back a slider and a drag, one step each; a fully transparent PNG and a JPEG
 // get their messages; a very wide and a one-pixel picture draw; plain and transparent backgrounds; a keychain's hole
 // is open with the ring through it; a copied link gives the same pixels on the same drawing, and each tool points
-// another tool's link there; the home page lists the tool, also for a shared picture; the ZIP and the GIF hold one turn, the APNG its transparency and the still the same bytes
-// every time; an export locks the controls and can be cancelled; nothing is sent over the network once the page has
-// loaded (fetching the site's own scripts and wasm modules is the one allowed exception); no CSP or console errors.
+// another tool's link there; the home page lists the tool, also for a shared picture; the ZIP and the GIF hold one
+// turn, the APNG its transparency and the still the same bytes every time; an export locks the controls, can be
+// cancelled and is not disturbed by an estimate; a failed cut and a missing module are explained, and turning works
+// after the graphics were lost; nothing is sent over the network once the page has loaded (fetching the site's own
+// scripts and wasm modules is the one allowed exception); no CSP or console errors.
 //
 // Needs Chromium for Playwright (`pnpm -C web exec playwright install chromium`). Exit code 0 when every check
 // passes, 1 when one fails, 2 when Playwright cannot be loaded.
@@ -20,7 +22,7 @@ import { readFileSync } from 'node:fs';
 
 const url = process.argv[2] ?? process.env.SMOKE_URL ?? 'https://amoeba-playground-deploy.pages.dev/acsta/';
 const part = process.argv[3];
-const PARTS = ['piece', 'scenes', 'links', 'export', 'clear', 'still'];
+const PARTS = ['piece', 'scenes', 'links', 'export', 'video', 'clear', 'still', 'trouble'];
 if (part && !PARTS.includes(part)) throw new Error(`no part ${part}: use ${PARTS.join(', ')}`);
 const runs = (name) => !part || part === name;
 const DISC = [255, 125, 134];
@@ -239,6 +241,69 @@ try {
     check('undoing a drag turns the piece back, in one step', (await look(page)).digest === first.digest && (await undo.isDisabled()));
   }
 
+  if (runs('trouble')) {
+    // What the page says when something goes wrong, and only that. The browser's own errors about it do not count.
+    const visit = async (before) => {
+      const tab = await context.newPage();
+      await before(tab);
+      await tab.goto(new URL(await packed({ version: 1, tool: 'acsta', background: 'color' }), url).href, { waitUntil: 'networkidle' });
+      await tab.setInputFiles('input[type=file]', { name: 'disc.png', mimeType: 'image/png', buffer: Buffer.from(disc) });
+      return tab;
+    };
+    const shows = (tab, text) => tab.getByText(text).first().waitFor({ timeout: 10000 }).then(() => true, () => false);
+
+    phase = 'failed cut';
+    const refused = await visit((tab) =>
+      tab.addInitScript(() => {
+        const post = Worker.prototype.postMessage;
+        Worker.prototype.postMessage = function (message, ...rest) {
+          post.call(this, message.request ? { ...message, request: { ...message.request, version: 99 } } : message, ...rest);
+        };
+      }),
+    );
+    const said = await shows(refused, "The acrylic couldn't be cut");
+    check('a cut that fails is explained, and the page stops saying it is opening', said && (await refused.getByText('Opening…').count()) === 0);
+    await refused.close();
+
+    phase = 'no module';
+    const without = await visit((tab) => tab.route('**/amoeba-core*.wasm', (route) => route.abort()));
+    const told = await shows(without, "The cutting module didn't load");
+    await without.waitForTimeout(500);
+    check('a missing module is explained, and the page stops saying it is opening', told && (await without.getByText('Opening…').count()) === 0);
+    await without.close();
+
+    phase = 'graphics lost';
+    const lost = await openWith({ background: 'color' }, 'disc.png', disc);
+    const graphics = (call) => lost.evaluate((call) => {
+      window.lose ??= document.querySelector('canvas').getContext('webgl2').getExtension('WEBGL_lose_context');
+      window.lose[call]();
+    }, call);
+    const { x, y, width, height } = await lost.locator('canvas').boundingBox();
+    const [midX, midY] = [x + width / 2, y + height / 2];
+    await lost.mouse.move(midX, midY);
+    await lost.mouse.down();
+    await lost.mouse.move(midX + 10, midY);
+    await graphics('loseContext');
+    await lost.locator('canvas').waitFor({ state: 'hidden', timeout: 5000 });
+    await lost.evaluate(() => document.querySelector('canvas').releasePointerCapture(1)); // as a browser may, with the canvas gone
+    await lost.mouse.move(5, 5);
+    await lost.mouse.up();
+    await graphics('restoreContext');
+    await lost.locator('canvas').waitFor({ timeout: 10000 });
+    await settle(lost);
+    const back = await look(lost);
+    await lost.mouse.move(midX, midY);
+    await lost.mouse.move(midX + 30, midY);
+    await settle(lost);
+    const idle = await look(lost);
+    await lost.mouse.down();
+    await lost.mouse.move(midX + 90, midY);
+    await lost.mouse.up();
+    await settle(lost);
+    check('graphics lost during a drag leave the turning as it was', idle.digest === back.digest && (await look(lost)).digest !== back.digest);
+    await lost.close();
+  }
+
   if (runs('scenes')) {
     phase = 'leaning';
     const leaning = await openWith({ background: 'transparent', turn: 0, margin: 2 }, 'leaning.png', await picture(600, 600, 'leaning'));
@@ -251,6 +316,24 @@ try {
     });
     check('a drawing that stands on one side stays inside the picture', edges.every((n) => n === 0), edges.join(', '));
     await leaning.close();
+
+    phase = 'white';
+    const white = await openWith({ background: 'color', backgroundColor: '#ffffff', turn: 0 }, 'disc.png', disc);
+    const rim = await white.evaluate((ink) => {
+      const c = document.querySelector('canvas');
+      const g = Object.assign(document.createElement('canvas'), { width: c.width, height: 1 }).getContext('2d');
+      g.drawImage(c, 0, -Math.round(c.height * 0.45));
+      const { data } = g.getImageData(0, 0, c.width, 1);
+      let darkest = 255;
+      for (let x = 0; x < c.width / 2; x++) {
+        const [r, green, b] = data.slice(4 * x);
+        if (r - green > 60 && Math.abs(green - ink[1]) < 60) return { background: data[1], darkest };
+        darkest = Math.min(darkest, Math.max(r, green, b));
+      }
+      return { background: data[1], darkest: 255 };
+    }, DISC);
+    check('on white, the clear edge still shows', rim.background - rim.darkest >= 40, `${rim.darkest} on ${rim.background}`);
+    await white.close();
 
     phase = 'specks';
     await open(page, 'specks.png', await picture(1920, 1920, 'specks'));
@@ -384,6 +467,43 @@ try {
     const names = [...zip.bytes.toString('latin1').matchAll(/PK\x01\x02[\s\S]{42}([\w-]+\.png)/g)].map((m) => m[1]);
     check('the ZIP holds 90 frames of one turn', names.length === 90 && zip.name === 'acsta-turn-15fps.zip', `${zip.name}, ${names.length} frames`);
 
+    // An estimate for another format, held up by its module, must not draw into the export that follows it.
+    await exporting.evaluate(() => {
+      const wait = window.setTimeout.bind(window);
+      window.setTimeout = (f, ms, ...rest) => wait(f, ms === 0 ? 100 : ms, ...rest); // longer pauses within each frame
+    });
+    let release;
+    let asked = false;
+    const held = new Promise((ok) => (release = ok));
+    await exporting.route('**/amoeba-export*.wasm', async (route) => {
+      asked = true;
+      await held;
+      await route.continue();
+    });
+    await choose(exporting, 'GIF');
+    for (let i = 0; i < 40 && !asked; i++) await exporting.waitForTimeout(250);
+    await exporting.locator('dialog label.format', { hasText: 'PNG frames' }).click();
+    await exporting.waitForTimeout(600);
+    const [again] = await Promise.all([
+      exporting.waitForEvent('download', { timeout: 90000 }),
+      exporting.getByRole('button', { name: 'Download frames (ZIP)' }).click().then(() => exporting.waitForTimeout(500)).then(release),
+    ]);
+    check('an estimate still running does not change the export', asked && readFileSync(await again.path()).equals(zip.bytes), `module held: ${asked}`);
+
+    await exporting.close();
+  }
+
+  if (runs('video')) {
+    phase = 'video';
+    const exporting = await openWith({ turn: 0.4 }, 'disc.png', disc, undefined, draft);
+    await choose(exporting, 'GIF');
+    await exporting.locator('dialog summary').click();
+    check('the dialog names its sliders', await exporting.getByRole('slider', { name: 'Colors' }).isVisible());
+    await exporting.locator('dialog label.format', { hasText: 'This frame' }).click();
+    const note = await exporting.locator('dialog .options').innerText();
+    check('the note about the still names no frame number', /full size/.test(note) && !/frame \d/.test(note), note);
+    await exporting.locator('dialog').getByRole('button', { name: 'Cancel' }).click();
+
     const gif = await download(exporting, 'GIF', 'Download GIF');
     check('the GIF has the 90 frames of one turn', gifFrames(gif.bytes) === 90 && gif.name === 'acsta-turn.gif', `${gif.name}, ${gifFrames(gif.bytes)} frames, ${gif.bytes.length} bytes`);
 
@@ -424,33 +544,6 @@ try {
     await still.getByRole('button', { name: 'Cancel', exact: true }).click();
     check('cancelling the still saves no file', !(await unwanted));
     await still.close();
-
-    // An estimate for another format, held up by its module, must not draw into the export that follows it.
-    phase = 'late estimate';
-    const late = await openWith({ background: 'color' }, 'disc.png', disc);
-    const plain = await download(late, 'This frame', 'Download frame (PNG)');
-    await late.evaluate(() => {
-      const wait = window.setTimeout.bind(window);
-      window.setTimeout = (f, ms, ...rest) => wait(f, ms === 0 ? 200 : ms, ...rest); // longer pauses within the picture
-    });
-    let release;
-    let asked = false;
-    const held = new Promise((ok) => (release = ok));
-    await context.route('**/amoeba-export*.wasm', async (route) => {
-      asked = true;
-      await held;
-      await route.continue();
-    });
-    await choose(late, 'GIF');
-    for (let i = 0; i < 40 && !asked; i++) await late.waitForTimeout(250);
-    await late.locator('dialog label.format', { hasText: 'This frame' }).click();
-    await late.waitForTimeout(600);
-    const [file] = await Promise.all([
-      late.waitForEvent('download', { timeout: 60000 }),
-      late.getByRole('button', { name: 'Download frame (PNG)' }).click().then(() => late.waitForTimeout(300)).then(release),
-    ]);
-    check('an estimate still running does not change the export', asked && readFileSync(await file.path()).equals(plain.bytes), `module held: ${asked}`);
-    await late.close();
   }
 
   const origin = new URL(url).origin;

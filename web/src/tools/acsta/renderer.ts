@@ -24,7 +24,7 @@ export interface AcstaRenderer {
   draw(p: AcstaProject, size: Size, opts?: { samples?: number; scale?: number }): void;
   /** Adds one sample to the last picture; false once it has 48. */
   refine(): boolean;
-  /** draw with many samples, yielding to the browser every 4. Once `signal` is aborted it draws nothing more. */
+  /** draw with many samples, yielding to the browser before every 4. Once `signal` is aborted it draws nothing more. */
   drawClean(p: AcstaProject, size: Size, samples: number, signal?: AbortSignal): Promise<void>;
   onLost(cb: () => void): void;
   onRestored(cb: () => void): void;
@@ -101,7 +101,7 @@ export function eyeDistance(points: [number, number][], pitch: number, across: n
 
 /** The next frame's resolution, as a part of the full one, from how long the last frame took. */
 export function nextScale(scale: number, frameMs: number): number {
-  if (frameMs > 33) return Math.max(0.5, scale * 0.85);
+  if (frameMs > 36) return Math.max(0.5, scale * 0.85);
   return frameMs < 20 ? Math.min(1, scale * 1.1) : scale;
 }
 
@@ -306,7 +306,7 @@ export function createRenderer(canvas: HTMLCanvasElement): AcstaRenderer | null 
       gl.uniform2f(at('u_base'), scene.base.width / 2, scene.base.depth / 2);
       gl.uniform1f(at('u_baseHalf'), BASE_THICKNESS / 2);
       gl.uniform1i(at('u_baseShape'), { oval: 0, rectangle: 1, rounded: 2 }[p.base]);
-      gl.uniform1f(at('u_turn'), p.turn);
+      gl.uniform1f(at('u_turn'), p.turn % (2 * Math.PI)); // as links read it, so that they give the same picture
       gl.uniform1f(at('u_white'), p.white);
       gl.uniform3fv(at('u_light'), scene.light);
       gl.uniform1f(at('u_power'), p.lightStrength);
@@ -413,7 +413,7 @@ export function createRenderer(canvas: HTMLCanvasElement): AcstaRenderer | null 
       if (!gpu || !piece) throw new Error('the graphics are not available');
       start(p, size, 1);
       for (let i = 0; i < count; i++) {
-        if (i > 0 && i % 4 === 0) {
+        if (i % 4 === 0) {
           gl.flush();
           await new Promise((ok) => setTimeout(ok, 0));
           if (signal?.aborted) return;

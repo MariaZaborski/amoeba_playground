@@ -133,6 +133,8 @@
   const grid = $derived(sliding ? drawing?.quickGrid : drawing?.grid);
   // The drawing's number and the request: the first tells an answer for this drawing from one for the drawing before.
   const wanted = $derived(grid ? `${drawing!.number} ${JSON.stringify(plateRequest(project, grid))}` : null);
+  // From choosing a file until its plate is cut, or cannot be.
+  const waiting = $derived(opening || (drawing !== null && !noCore && !cutFailed && !answered.startsWith(`${drawing.number} `)));
   const ready = $derived(piece !== null && answered === wanted && !sliding && !opening);
 
   $effect(() => {
@@ -379,7 +381,7 @@
     if (result.ok) save(result.blob, fileName);
     else if (result.reason === 'unsupported') message = t('impact.exportUnsupported');
     else if (result.reason === 'failed') message = t('impact.exportFailed');
-    else if (result.reason === 'tooLarge') message = t('impact.tooLarge');
+    else if (result.reason === 'tooLarge') message = t('impact.tooLargeStill');
   }
 
   function save(blob: Blob, name: string) {
@@ -400,7 +402,7 @@
     if (!renderer) return;
     const number = ++opened;
     opening = true;
-    message = t('acsta.opening');
+    message = '';
     try {
       const image = await decodeStill(file);
       const next = prepareDrawing(image);
@@ -411,6 +413,7 @@
         return;
       }
       drawing = { ...next, number };
+      cutFailed = false;
       if (linkNote === t('acsta.link.waiting')) linkNote = '';
     } catch {
       if (number === opened) message = t('acsta.decodeFailed');
@@ -497,6 +500,7 @@
         onpointermove={onPointerMove}
         onpointerup={onPointerEnd}
         onpointercancel={onPointerEnd}
+        onlostpointercapture={onPointerEnd}
         onkeydown={onCanvasKey}
       ></canvas>
       {#if piece === null && !noWebgl && !noCore}
@@ -521,6 +525,7 @@
         <button type="button" class="primary" disabled={!ready} onclick={openExport}>{t('impact.export')}</button>
       {/if}
       <div class="status" role="status">
+        {#if waiting}<p>{t('acsta.opening')}</p>{/if}
         {#if message}<p>{message}</p>{/if}
         {#if cutFailed}<p>{t('acsta.cutFailed')}</p>{/if}
         {#if piece && drawing?.opaque}<p>{t('acsta.opaque')}</p>{/if}
@@ -551,7 +556,7 @@
     hasSound={false}
     width={exportSize.width}
     height={exportSize.height}
-    frameNumber={1}
+    frameNumber={null}
     linesHere={false}
     {estimate}
     onexport={startExport}
