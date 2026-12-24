@@ -16,8 +16,8 @@
     chosen,
     onfiles,
     job,
-    small,
-    source,
+    smalls,
+    sources,
     options,
   }: {
     open: boolean;
@@ -33,9 +33,9 @@
     chosen: string[];
     onfiles: (ids: string[]) => void;
     job: PrintJob;
-    /** The small copy of the picture a plan is made from. */
-    small: Uint8Array;
-    source: KitSource;
+    /** The small copies of the pictures that a plan is made from. */
+    smalls: Uint8Array[];
+    sources: KitSource[];
     options: Snippet;
   } = $props();
 
@@ -58,11 +58,10 @@
   // The plan follows the settings, a moment after they stop changing.
   $effect(() => {
     if (!open || progress) return;
-    const wanted = JSON.parse(jobJson) as PrintJob;
-    const picture = small;
+    const wanted = { job: JSON.parse(jobJson) as PrintJob, smalls };
     const timer = setTimeout(async () => {
       try {
-        const answer = await maker.plan(wanted, picture);
+        const answer = await maker.plan(wanted);
         if (!answer) return;
         plan = answer;
         failed = answer.ok ? null : 'plan';
@@ -79,7 +78,7 @@
     failed = null;
     progress = { done: 0, total: files.length };
     try {
-      const zip = await maker.make(JSON.parse(jobJson) as PrintJob, small, source, (p) => (progress = p));
+      const zip = await maker.make({ job: JSON.parse(jobJson) as PrintJob, smalls }, sources, files.length, (p) => (progress = p));
       if (zip) save(zip, `${files[0].split('_')[0]}_kit.zip`);
     } catch (e) {
       console.warn('The print kit could not be made.', e);

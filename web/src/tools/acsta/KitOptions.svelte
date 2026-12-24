@@ -30,6 +30,14 @@
       <button type="button" aria-pressed={kit.inks === inks} onclick={() => set({ inks })}>{inks.toUpperCase()}</button>
     {/each}
   </div>
+  {#if kit.inks === 'cmyk' || kit.files.includes('pages')}
+    <label>
+      <span class="name">{t('kit.acsta.press')}</span>
+      <select value={kit.press} onchange={(e) => set({ press: e.currentTarget.value as AcstaKit['press'] })}>
+        {#each ['fogra39', 'gracol'] as const as id (id)}<option value={id}>{t(`kit.acsta.press.${id}`)}</option>{/each}
+      </select>
+    </label>
+  {/if}
   {@render toggle('blackOnly')}
   <label>
     <span class="name">{t('kit.dpi')}</span>
@@ -67,6 +75,7 @@
   {@render toggle('mirrored')}
   {#if standee}{@render toggle('baseApart')}{/if}
   {@render toggle('notes')}
+  {@render toggle('inches')}
   <label>
     <span class="name">{t('kit.language')}</span>
     <select value={kit.language} onchange={(e) => set({ language: e.currentTarget.value as AcstaKit['language'] })}>

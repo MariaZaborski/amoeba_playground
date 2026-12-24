@@ -15,7 +15,7 @@ vec3 through(int plate, vec3 p, vec3 d) {
   vec3 inside = refract(e, vec3(0.0, 0.0, sign(into.normal.z)), 1.0 / IOR), start = q + e * into.t + inside * STEP;
   if (leavePlate(plate, start, inside).cut) return EDGE_SHADOW;
   vec3 light = vec3(0.9);
-  if (plate == 0) light *= passInk(inkAt((start + inside * ((-u_half - start.z) / inside.z)).xy, u_artLod));
+  light *= printAt(plate, (start + inside * ((-halfThickness(plate) - start.z) / inside.z)).xy, u_artLod, 1.0).pass;
   return light;
 }
 

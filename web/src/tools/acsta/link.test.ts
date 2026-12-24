@@ -15,6 +15,7 @@ const keychain: AcstaProject = {
   holeAt: 0.42,
   holeDiameter: 4,
   white: 0.2,
+  back: 'white',
   lightTurn: 120,
   lightStrength: 1.6,
   tableLight: 1,
@@ -76,4 +77,10 @@ test('a turn of many times round is read as the angle it ends at', () => {
   const read = (turn: number) => projectFromLink(JSON.stringify({ version: 1, tool: 'acsta', turn }), defaultProject(true))!.turn;
   expect(read(1 + 6 * Math.PI)).toBeCloseTo(1);
   expect(Math.abs(read(1e300))).toBeLessThan(2 * Math.PI);
+});
+
+test("a link leaves the back's own picture out: whoever opens it keeps their back", () => {
+  const json = linkJson({ ...defaultProject(true), back: 'own' });
+  expect(projectFromLink(json, defaultProject(true))?.back).toBe('same');
+  expect(projectFromLink(linkJson({ ...defaultProject(true), back: 'white' }), defaultProject(true))?.back).toBe('white');
 });

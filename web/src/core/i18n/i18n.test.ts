@@ -21,8 +21,9 @@ test('each Japanese text keeps the placeholders of its English text', () => {
   for (const [key, text] of Object.entries(en)) expect(placeholders(ja[key as keyof typeof ja]), key).toEqual(placeholders(text));
 });
 
-test('unchecked Japanese opens only when the address asks for it', () => {
-  expect(chooseLang('', 'ja', ['ja-JP'], false)).toBe('en');
+test('unchecked Japanese opens when the address or a saved choice asks for it, not for the browser alone', () => {
+  expect(chooseLang('', null, ['ja-JP'], false)).toBe('en');
+  expect(chooseLang('', 'ja', [], false)).toBe('ja');
   expect(chooseLang('?lang=ja', null, [], false)).toBe('ja');
 });
 

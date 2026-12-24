@@ -21,6 +21,7 @@
   import { followFrames, framesFor, type HeldFrames } from './frames';
   import { FILES, KIT_CHECKS, PROFILES, SMALL_SIDE, defaultKit, profileOf, risoJob, type ProfileId, type RisoKit } from './kit';
   import KitOptions from './KitOptions.svelte';
+  import KitPages, { type KitPage } from './KitPages.svelte';
   import { linkJson, projectFromLink } from './link';
   import { defaultProject, risoRequest, type RisoProject } from './project';
   import { createRenderer, outputSize, type RisoFrames, type RisoRenderer } from './renderer';
@@ -60,8 +61,9 @@
   let kitOpen = $state(false);
   let kit = $state.raw<RisoKit>(loadSettings(KIT_KEY, defaultKit(), KIT_CHECKS));
   let kitName = $state('');
-  /** The open picture's file, its full size, and the small copy a kit is planned from. */
-  let source = $state.raw<{ file: File; size: { width: number; height: number }; small: ImageData } | null>(null);
+  let source = $state.raw<KitPage | null>(null); // the open picture
+  let kitPages = $state.raw<KitPage[]>([]); // it and the other pages of the print
+  const kitSmalls = $derived(kitPages.map(({ small }) => new Uint8Array(small.data)));
 
   let exportOpen = $state(false);
   let exportSettings = $state<ExportSettings>(defaultSettings(1, 1));
@@ -203,6 +205,21 @@
     return context.getImageData(0, 0, width, height);
   }
 
+  async function readPages(files: File[]): Promise<KitPage[]> {
+    const read: KitPage[] = [];
+    for (const file of files.filter((f) => acceptStill(f.type))) {
+      try {
+        const size = await probeSize(file);
+        const image = await decodeStill(file, async () => size);
+        read.push({ file, size, small: smallCopy(image) });
+        image.close();
+      } catch {
+        // left out, and the list says so
+      }
+    }
+    return read;
+  }
+
   // ---------- export ----------
 
   /** What an export or estimate draws: the project and its frames as they were when it started. */
@@ -332,6 +349,7 @@
       renderer.setPicture(image, image.width, image.height);
       page = { width: image.width, height: image.height };
       source = { file, size, small: smallCopy(image) };
+      kitPages = [source];
       kitName = nameOf(file);
       image.close();
       separatedFor = '';
@@ -522,11 +540,15 @@
       fileTypes={FILES}
       chosen={kit.files}
       onfiles={(files) => setKit({ ...kit, files: files as RisoKit['files'] })}
-      job={risoJob(project, kit, kitName, source.size, { width: source.small.width, height: source.small.height })}
-      small={new Uint8Array(source.small.data)}
-      source={{ file: source.file, crop: { x: 0, y: 0 } }}
+      job={risoJob(project, kit, kitName, kitPages.map(({ size, small }) => ({ ...size, small: { width: small.width, height: small.height } })))}
+      smalls={kitSmalls}
+      sources={kitPages.map(({ file, size }) => ({ file, crop: { x: 0, y: 0, ...size } }))}
     >
-      {#snippet options()}<KitOptions {kit} onchange={setKit} />{/snippet}
+      {#snippet options()}
+        <KitOptions {kit} count={kitPages.length} onchange={setKit}>
+          {#snippet pages()}{#if source}<KitPages pages={kitPages} own={source} read={readPages} onchange={(next) => (kitPages = next)} />{/if}{/snippet}
+        </KitOptions>
+      {/snippet}
     </KitDialog>
   {/if}
 
@@ -590,6 +612,7 @@
     min-height: 0;
     overflow: auto;
     display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
     place-items: center;
     padding: clamp(0.75rem, 3vw, 2.25rem);
   }

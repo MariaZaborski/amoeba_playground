@@ -4,8 +4,8 @@ import ja from './ja.json';
 export type Lang = 'en' | 'ja';
 
 /**
- * Japanese is offered to users only once a fluent reader has checked ja.json (docs/decisions.md, 2026-12-03). Until
- * then it opens only with `?lang=ja` in the address, for the reader, and says it is a draft.
+ * Whether a fluent reader has checked ja.json (docs/decisions.md, 2026-12-24). Until then Japanese is there for
+ * anyone who picks it and says it is a draft, but the browser's language alone does not turn it on.
  */
 export const JAPANESE_CHECKED = false;
 
@@ -14,13 +14,13 @@ const catalogs: Record<Lang, Record<string, string>> = { en, ja };
 
 /**
  * The language to show: `?lang=` first, then a choice saved on this device, then, once Japanese is checked, the
- * browser's preferred languages; English otherwise. Unchecked Japanese needs `?lang=ja`.
+ * browser's preferred languages; English otherwise.
  */
 export function chooseLang(search: string, saved: string | null, preferred: readonly string[], checked: boolean): Lang {
   const asked = new URLSearchParams(search).get('lang');
   if (asked === 'en' || asked === 'ja') return asked;
-  if (!checked) return 'en';
   if (saved === 'en' || saved === 'ja') return saved;
+  if (!checked) return 'en';
   return preferred.find((l) => /^(en|ja)\b/i.test(l))?.slice(0, 2).toLowerCase() === 'ja' ? 'ja' : 'en';
 }
 
@@ -42,11 +42,6 @@ const lang = startLang();
 /** The language the page shows. */
 export function currentLang(): Lang {
   return lang;
-}
-
-/** Whether to show the language switch: when Japanese is checked, or for the reader looking at the draft. */
-export function offerLanguages(): boolean {
-  return JAPANESE_CHECKED || lang === 'ja';
 }
 
 /** Saves the choice on this device and reloads the page in that language. */

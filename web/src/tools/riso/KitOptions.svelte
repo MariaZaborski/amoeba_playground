@@ -1,9 +1,18 @@
 <script lang="ts">
   // What a riso studio may want changed, for core/print/KitDialog.svelte.
   import { t } from '../../core/i18n';
-  import { BLEEDS, BORDERS, DPI, LANGUAGES, LPI, SHEETS, SIDE, SOLID_LIMITS, TRIMS, trimOf, type RisoKit, type TrimId } from './kit';
+  import type { Snippet } from 'svelte';
+  import { BLEEDS, BORDERS, DPI, GAINS, LANGUAGES, LPI, SHEETS, SIDE, SOLID_LIMITS, TRIMS, trimOf, type RisoKit, type TrimId } from './kit';
 
-  let { kit, onchange }: { kit: RisoKit; onchange: (kit: RisoKit) => void } = $props();
+  interface Props {
+    kit: RisoKit;
+    /** How many pages the print has. */
+    count: number;
+    /** The list of pages. */
+    pages: Snippet;
+    onchange: (kit: RisoKit) => void;
+  }
+  let { kit, count, pages, onchange }: Props = $props();
 
   type Toggle = { [K in keyof RisoKit]: RisoKit[K] extends boolean ? K : never }[keyof RisoKit];
   type Choice = Exclude<keyof RisoKit, Toggle | 'files' | 'trimWidth' | 'trimHeight'>;
@@ -68,6 +77,22 @@
 </fieldset>
 
 <fieldset class="group">
+  <legend>{t('kit.riso.pages')}</legend>
+  {@render pages()}
+  {#if count > 1}
+    <div class="row" role="group" aria-label={t('kit.riso.layout')}>
+      {#each ['booklet', 'sides'] as const as layout (layout)}
+        <button type="button" aria-pressed={kit.layout === layout} onclick={() => set({ layout })}>{t(`kit.riso.layout.${layout}`)}</button>
+      {/each}
+    </div>
+    {#if kit.layout === 'booklet'}{@render toggle('rightToLeft')}{/if}
+    <p class="note">{t(`kit.riso.layoutNote.${kit.layout}`)}</p>
+  {:else}
+    <p class="note">{t('kit.riso.pagesNote')}</p>
+  {/if}
+</fieldset>
+
+<fieldset class="group">
   <legend>{t('kit.riso.paper')}</legend>
   <div class="pair">
     {@render choice('sheet', t('kit.riso.sheet'), Object.keys(SHEETS), (id: string) => t(`kit.riso.sheet.${id}`))}
@@ -84,6 +109,8 @@
     {@render choice('solidLimit', t('kit.riso.solidLimit'), SOLID_LIMITS, share)}
   </div>
   <p class="note">{t('kit.riso.solidNote')}</p>
+  {@render choice('gain', t('kit.riso.gain'), GAINS, (v: number) => (v === 0 ? t('kit.riso.gain.none') : `${Math.round(50 + v * 100)}%`))}
+  <p class="note">{t('kit.riso.gainNote')}</p>
   {@render toggle('dots')}
   {#if kit.dots}{@render choice('lpi', t('kit.riso.lpi'), LPI, (v: number) => `${v} lpi`)}{/if}
   <p class="note">{t('kit.riso.dotsNote')}</p>

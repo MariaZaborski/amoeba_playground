@@ -5,6 +5,7 @@ uniform vec2 u_size;      // coverage texture size
 uniform vec3 u_ink[3];    // linear RGB of the inks in use
 uniform int u_inks;
 uniform int u_linePlate;  // -1: line art is split like any colour
+uniform bool u_linesApart; // line art has an ink of its own, which has no part in the colours
 
 /** Inks overprinted on white, multiplicatively. */
 vec3 overprint(vec3 cov) {
@@ -23,7 +24,8 @@ float separationError(vec3 cov, vec3 target) {
 
 /**
  * The colour under a line: the mean of nearby pixels that are not line art (12 directions, 3 radii). Deep inside a
- * black area there are none, and it keeps its own colour, so the other inks make the black richer.
+ * black area there are none, and it keeps its own colour, so the other inks make the black richer; or, when lines have
+ * an ink of their own, it stays bare.
  */
 vec3 fillUnderLine(vec2 at, vec3 own) {
   vec3 sum = vec3(0.0);
@@ -75,7 +77,7 @@ void main() {
   vec3 g = onWhite(texture(u_picture, at / u_size));
   if (u_linePlate >= 0) {
     float line = lineMask(g);
-    if (line > 0.02) g = mix(g, fillUnderLine(at, g), line);
+    if (line > 0.02) g = mix(g, fillUnderLine(at, u_linesApart ? vec3(1.0) : g), line);
   }
-  outColor = vec4(solve(sqrt(toLinear(g))), 1.0);
+  outColor = vec4(solve(sqrt(toLinear(g))), 0.0); // the fourth ink prints only lines
 }

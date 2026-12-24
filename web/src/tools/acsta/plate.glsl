@@ -9,8 +9,13 @@ precision highp sampler2D;
 uniform sampler2D u_field;  // distance to the piece's cut, negative inside
 uniform vec4 u_box;         // what u_field covers: lower left corner, size
 uniform sampler2D u_art;    // the drawing, premultiplied
+uniform sampler2D u_back;   // the back's drawing in the same place, as it lies when seen from the front
+uniform bool u_ownBack;     // which is another one than the front's
+uniform sampler2D u_mask;   // where white may go, as alpha, in the same place too
+uniform sampler2D u_baseArt; // the drawing on the base, premultiplied, its top at the far side
 uniform vec4 u_artBox;
 uniform float u_artLod;     // the mip level that suits the pass
+uniform float u_baseLod;
 uniform float u_half;       // half the piece's thickness
 uniform float u_lift;       // height of the piece's own zero above the table
 uniform bool u_keychain;    // a ring and no base
@@ -171,12 +176,39 @@ float reflected(float cosine) {
   return 0.0387 + 0.9613 * m2 * m2 * m;
 }
 
-// The ink is printed on the piece's back face, with the white behind it.
-bool isPrinted(int plate, Hit hit) { return plate == 0 && !hit.cut && hit.normal.z < 0.0; }
+// The front's ink is printed on the piece's back face, then the white and then the back's ink. The base is printed
+// underneath, white last.
+bool isPrinted(int plate, Hit hit) { return !hit.cut && hit.normal.z < 0.0; }
 vec3 fromScreen(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); }
-vec4 inkAt(vec2 p, float lod) {
-  vec4 ink = textureLod(u_art, (p - u_artBox.xy) / u_artBox.zw, lod);
-  return ink.a < 0.004 ? vec4(0.0) : vec4(fromScreen(ink.rgb / ink.a), ink.a);
+vec4 straight(vec4 ink) { return ink.a < 0.004 ? vec4(0.0) : vec4(fromScreen(ink.rgb / ink.a), ink.a); }
+
+struct Print {
+  vec4 ink;      // the colour seen from one side, and how much of the acrylic the print covers
+  float white;   // opacity of the white in it
+  float stopped; // the share of light it holds back
+  vec3 pass;     // what is left of light that goes through
+};
+const vec3 WHITE = vec3(0.9);
+
+// The print at a point of a plate, seen from its front (side 1) or its back (-1).
+Print printAt(int plate, vec2 p, float lod, float side) {
+  vec4 front, back = vec4(0.0);
+  float white = u_white;
+  if (plate == 1) {
+    front = straight(textureLod(u_baseArt, vec2(0.5 + 0.5 * p.x / u_base.x, 0.5 - 0.5 * p.y / u_base.y), u_baseLod));
+  } else {
+    vec2 uv = (p - u_artBox.xy) / u_artBox.zw;
+    front = straight(textureLod(u_art, uv, lod));
+    back = straight(textureLod(u_back, uv, lod));
+    white *= textureLod(u_mask, uv, lod).a;
+  }
+  vec4 near = side > 0.0 ? front : back, far = side > 0.0 ? back : front;
+  Print r;
+  float covered = max(front.a, back.a);
+  vec3 under = mix(far.rgb, WHITE, white); // where the nearer ink leaves gaps
+  r.ink = vec4(covered > 0.0 ? mix(under, near.rgb, near.a / covered) : WHITE, covered);
+  r.white = white;
+  r.stopped = covered * mix(0.12, 1.0, white);
+  r.pass = (1.0 - r.stopped) * mix(vec3(1.0), front.rgb, front.a) * (u_ownBack ? mix(vec3(1.0), back.rgb, back.a) : vec3(1.0));
+  return r;
 }
-float stoppedBy(vec4 ink) { return ink.a * mix(0.12, 1.0, u_white); }
-vec3 passInk(vec4 ink) { return (1.0 - stoppedBy(ink)) * mix(vec3(1.0), ink.rgb, ink.a); }

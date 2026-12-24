@@ -20,6 +20,8 @@ export interface AcstaProject {
   holeDiameter: number;
   /** Opacity of the white behind the ink, 0 to 1. */
   white: number;
+  /** What is behind the white: the front's drawing again, nothing, or a picture of its own, which links leave out. */
+  back: 'same' | 'white' | 'own';
   /** Where the light comes from, in degrees: 0 is straight behind the piece, negative is left. */
   lightTurn: number;
   lightStrength: number;
@@ -49,6 +51,7 @@ export function defaultProject(reducedMotion: boolean): AcstaProject {
     holeAt: 0,
     holeDiameter: 3,
     white: 1,
+    back: 'same',
     lightTurn: -38,
     lightStrength: 1,
     tableLight: 10,

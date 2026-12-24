@@ -7,15 +7,15 @@ uniform float u_pad;          // margin around the page
 uniform float u_scale;        // drawing-buffer pixels per canvas pixel
 uniform int u_view;           // 0 print, 1 the original over paper
 uniform int u_inks;
-uniform vec3 u_ink[3];        // linear RGB
-uniform float u_density[3];   // per plate
+uniform vec3 u_ink[4];        // linear RGB
+uniform float u_density[4];   // per plate
 uniform int u_linePlate;      // -1 for none
 uniform vec3 u_paper;
 uniform vec4 u_background;    // linear RGB and alpha; alpha 0 leaves it transparent
 uniform int u_binding;        // 0 none, 1 left, 2 right
 
-uniform mat3x2 u_plate[3];    // page point to the plate point drawn there, canvas pixels, y-up (renderer.ts plateSampling)
-uniform uint u_grainSeed[3];
+uniform mat3x2 u_plate[4];    // page point to the plate point drawn there, canvas pixels, y-up (renderer.ts plateSampling)
+uniform uint u_grainSeed[4];
 
 uniform int u_creases;
 uniform vec2 u_creasePoint[4];
@@ -25,7 +25,7 @@ uniform vec2 u_cornerPoint;
 uniform float u_cornerSize;   // canvas pixels; negative when no corner is torn
 
 uniform int u_screen;         // 0 grain, 1 dots
-uniform float u_screenAngle[3];
+uniform float u_screenAngle[4];
 uniform float u_cell;         // grain or dot size, canvas pixels
 uniform float u_coverageScale;
 uniform float u_lineTexture;
@@ -225,7 +225,7 @@ void main() {
   vec3 col = u_paper * (1.0 - u_fibre * 0.14 * fibre);
   float edgeRub = 1.0 - smoothstep(0.0, 0.08 * shortSide(), e.distance);
   float fade = 1.0 - u_fade * (0.35 + 0.35 * fbm(g.q * 0.003, u_wearSeed + 120u) + 0.3 * edgeRub);
-  for (int i = 0; i < 3; i++) {
+  for (int i = 0; i < 4; i++) {
     if (i >= u_inks) break;
     float ink = plateInk(i, g.q) * (1.0 - g.crack) * (1.0 - e.rim);
     col *= 1.0 - ink * (1.0 - u_ink[i]) * 0.93 * fade;

@@ -14,12 +14,23 @@ export interface PieceData {
   art: OffscreenCanvas;
   field: Float32Array;
   plate: Extract<PlateResult, { ok: true }>;
+  /** The back's own drawing, in the front's place and turned over, if it has one. */
+  back: OffscreenCanvas | null;
+}
+
+/** Pictures that change nothing about the cut. */
+export interface Extras {
+  /** Where white may go, as alpha, laid over the drawing; null is everywhere. */
+  mask: OffscreenCanvas | null;
+  /** The drawing on the base. */
+  baseArt: OffscreenCanvas | null;
 }
 
 type Size = { width: number; height: number };
 
 export interface AcstaRenderer {
   setPiece(piece: PieceData): void;
+  setExtras(extras: Extras): void;
   /** Starts the picture over with `samples` samples, at `scale` of `size`. */
   draw(p: AcstaProject, size: Size, opts?: { samples?: number; scale?: number }): void;
   /** Adds one sample to the last picture; false once it has 48. */
@@ -41,6 +52,10 @@ const WIRE_RADIUS = 0.7;
 /** Clear pixels around the drawing in its texture: two of the pixels of mip level 5, the smallest the shaders read,
  * so that the drawing ends at its box instead of smearing past it. */
 const ART_BORDER = 64;
+/** The base's texture, on its longer side, and the clear acrylic along its edge and slot in millimetres, as in the
+ * print files. */
+const BASE_SIDE = 1024;
+const BASE_RIM = 1;
 
 // The scene for a piece of size 100, in millimetres. It scales with the size.
 const EYE_DISTANCE = 320;
@@ -164,6 +179,10 @@ interface Gpu {
   show: Program;
   field: WebGLTexture;
   art: WebGLTexture;
+  back: WebGLTexture;
+  mask: WebGLTexture;
+  baseArt: WebGLTexture;
+  none: WebGLTexture;
   rims: WebGLTexture;
   table: WebGLTexture;
   tableTarget: WebGLFramebuffer;
@@ -183,6 +202,8 @@ export function createRenderer(canvas: HTMLCanvasElement): AcstaRenderer | null 
   let piece: PieceData | null = null; // kept to rebuild the textures after a context loss
   let rimLengths: [number, number] = [0, 0];
   let rimsFor = '';
+  let extras: Extras = { mask: null, baseArt: null };
+  let baseFor = '';
   let current: { project: AcstaProject; width: number; height: number } | null = null;
   let samples = 0;
 
@@ -197,28 +218,72 @@ export function createRenderer(canvas: HTMLCanvasElement): AcstaRenderer | null 
     gpu = tryBuild(gl);
     if (!gpu) return; // still lost: the page keeps showing the notice
     if (piece) upload(gpu, piece);
+    uploadMask(gpu);
     restoredCallbacks.forEach((cb) => cb());
   };
   canvas.addEventListener('webglcontextlost', onContextLost);
   canvas.addEventListener('webglcontextrestored', onContextRestored);
 
-  function upload(g: Gpu, { art, field, plate }: PieceData) {
+  /** A picture to a texture, with clear pixels around it. */
+  function uploadPicture(texture: WebGLTexture, picture: OffscreenCanvas | null, border: number, around: string | null = null) {
+    const max = (gl.getParameter(gl.MAX_TEXTURE_SIZE) as number) - 2 * border;
+    const k = picture ? Math.min(1, max / Math.max(picture.width, picture.height)) : 1;
+    const [w, h] = picture ? [picture.width, picture.height].map((side) => Math.max(1, Math.round(side * k))) : [1, 1];
+    const canvas = picture ? new OffscreenCanvas(w + 2 * border, h + 2 * border) : new OffscreenCanvas(1, 1);
+    const context = canvas.getContext('2d')!;
+    if (around) {
+      context.fillStyle = around;
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      if (picture) context.clearRect(border, border, w, h);
+    }
+    if (picture) context.drawImage(picture, border, border, w, h);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true); // so filtering never blends in the colour of clear pixels
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.generateMipmap(gl.TEXTURE_2D);
+  }
+
+  /** The mask has its own size, so its border is the art's share of it. */
+  function uploadMask(g: Gpu) {
+    baseFor = '';
+    if (!extras.mask || !piece) return uploadPicture(g.mask, null, 0, '#fff');
+    const { width, height } = piece.art;
+    const fitted = new OffscreenCanvas(width, height);
+    fitted.getContext('2d')!.drawImage(extras.mask, 0, 0, width, height);
+    uploadPicture(g.mask, fitted, ART_BORDER, '#fff');
+  }
+
+  /** The base's drawing: it covers the base, but for clear acrylic along the edge and around the slot. */
+  function uploadBase(g: Gpu, p: AcstaProject, base: { width: number; depth: number; corner: number }, tab: number) {
+    if (!extras.baseArt) return uploadPicture(g.baseArt, null, 0);
+    const k = BASE_SIDE / Math.max(base.width, base.depth);
+    const canvas = new OffscreenCanvas(Math.max(1, Math.round(base.width * k)), Math.max(1, Math.round(base.depth * k)));
+    const { width, height } = canvas;
+    const context = canvas.getContext('2d')!;
+    const rim = BASE_RIM * k;
+    context.beginPath();
+    if (p.base === 'oval') context.ellipse(width / 2, height / 2, width / 2 - rim, height / 2 - rim, 0, 0, 2 * Math.PI);
+    else context.roundRect(rim, rim, width - 2 * rim, height - 2 * rim, p.base === 'rounded' ? Math.max(0, base.corner * k - rim) : 0);
+    const [slotWide, slotDeep] = [tab * k + 2 * rim, p.thickness * k + 2 * rim];
+    context.rect((width - slotWide) / 2, (height - slotDeep) / 2, slotWide, slotDeep);
+    context.clip('evenodd');
+    const { baseArt: art } = extras;
+    const cover = Math.max(width / art.width, height / art.height);
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(art, (width - art.width * cover) / 2, (height - art.height * cover) / 2, art.width * cover, art.height * cover);
+    uploadPicture(g.baseArt, canvas, 0);
+  }
+
+  function upload(g: Gpu, { art, field, plate, back }: PieceData) {
     rimsFor = '';
     gl.bindTexture(gl.TEXTURE_2D, g.field);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.R16F, plate.grid[0], plate.grid[1], 0, gl.RED, gl.FLOAT, field);
 
-    const max = (gl.getParameter(gl.MAX_TEXTURE_SIZE) as number) - 2 * ART_BORDER;
-    const k = Math.min(1, max / Math.max(art.width, art.height));
-    const [w, h] = [art.width, art.height].map((side) => Math.max(1, Math.round(side * k)));
-    const bordered = new OffscreenCanvas(w + 2 * ART_BORDER, h + 2 * ART_BORDER);
-    bordered.getContext('2d')!.drawImage(art, ART_BORDER, ART_BORDER, w, h);
-    gl.bindTexture(gl.TEXTURE_2D, g.art);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true); // so filtering never blends in the colour of clear pixels
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, bordered);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-    gl.generateMipmap(gl.TEXTURE_2D);
+    uploadPicture(g.art, art, ART_BORDER);
+    uploadPicture(g.back, back, ART_BORDER);
   }
 
   /** Everything about the scene that follows from the project and the piece. */
@@ -281,11 +346,23 @@ export function createRenderer(canvas: HTMLCanvasElement): AcstaRenderer | null 
       rimsFor = wantedRims;
     }
 
+    const wantedBase = JSON.stringify([p.base, p.thickness, scene.base, scene.tab]);
+    if (wantedBase !== baseFor) {
+      uploadBase(g, p, scene.base, scene.tab);
+      baseFor = wantedBase;
+    }
+    const own = p.back === 'own' && piece.back !== null;
+
     const use: Use = (program, texelMm) => {
       const { at } = program;
       gl.useProgram(program.program);
       bind(0, g.field, at('u_field'));
       bind(1, g.art, at('u_art'));
+      bind(3, own ? g.back : p.back === 'white' ? g.none : g.art, at('u_back'));
+      bind(4, g.mask, at('u_mask'));
+      bind(5, g.baseArt, at('u_baseArt'));
+      gl.uniform1i(at('u_ownBack'), own ? 1 : 0);
+      gl.uniform1f(at('u_baseLod'), Math.max(0, Math.log2((BASE_SIDE / Math.max(scene.base.width, scene.base.depth)) * texelMm)));
       gl.uniform4fv(at('u_box'), plate.box);
       gl.uniform4fv(at('u_artBox'), scene.artBox);
       gl.uniform1f(at('u_artLod'), Math.max(0, Math.log2(scene.artPerMm * texelMm)));
@@ -389,7 +466,13 @@ export function createRenderer(canvas: HTMLCanvasElement): AcstaRenderer | null 
       piece = next;
       samples = 0;
       current = null;
-      if (gpu) upload(gpu, next);
+      if (!gpu) return;
+      upload(gpu, next);
+      if (extras.mask) uploadMask(gpu);
+    },
+    setExtras(next) {
+      extras = next;
+      if (gpu) uploadMask(gpu);
     },
     draw(p, size, { samples: count = 2, scale = 1 } = {}) {
       if (!gpu || !piece) return;
@@ -465,6 +548,12 @@ function build(gl: WebGL2RenderingContext): Gpu {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     return t;
   };
+  /** One pixel, white or clear. */
+  const whole = (value: number) => {
+    const t = texture(gl.LINEAR_MIPMAP_LINEAR, gl.LINEAR);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4).fill(value));
+    return t;
+  };
   const target = (t: WebGLTexture) => {
     const f = gl.createFramebuffer()!;
     gl.bindFramebuffer(gl.FRAMEBUFFER, f);
@@ -483,6 +572,10 @@ function build(gl: WebGL2RenderingContext): Gpu {
     show: program(VERTEX_SOURCE, versioned(showSource)),
     field: texture(gl.LINEAR, gl.LINEAR),
     art: texture(gl.LINEAR_MIPMAP_LINEAR, gl.LINEAR),
+    back: texture(gl.LINEAR_MIPMAP_LINEAR, gl.LINEAR),
+    mask: whole(255),
+    baseArt: whole(0),
+    none: whole(0),
     rims: texture(gl.NEAREST, gl.NEAREST),
     table,
     tableTarget: target(table),

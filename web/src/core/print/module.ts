@@ -1,12 +1,13 @@
 // The print module, amoeba-print (hs/wasm/Print.hs): loaded only when someone asks for a print kit, and only in the
 // kit's worker. It makes one kit at a time, file by file and piece by piece.
-import type { KitPlan, PrintJob } from '../contract';
+import type { BookSides, KitCheck, KitPlan, PrintJob } from '../contract';
 import { instantiateGhcWasm, type BuildOutput } from '../ghcWasm';
 
 export interface PrintModule {
   memory: WebAssembly.Memory;
   printAlloc(bytes: number): number;
   printFree(pointer: number): void;
+  printSides(bookJson: string): string;
   printPlan(jobJson: string, small: number, bytes: number): string;
   printBegin(pixels: number, bytes: number): boolean;
   /** The next piece's length; -1 at the end of a file, -2 on a failure. */
@@ -36,7 +37,7 @@ function withBuffer<T>(m: PrintModule, bytes: number, use: (pointer: number, vie
   }
 }
 
-/** Plans a kit. `small` is the plate's alpha grid for Acsta, a small RGBA copy of the picture for riso. */
+/** Plans a kit. `small` is the plate's alpha grid for Acsta, small RGBA copies of the pages one after the other for riso. */
 export function planKit(m: PrintModule, job: PrintJob, small: Uint8Array): KitPlan {
   return withBuffer(m, small.length, (pointer, view) => {
     view().set(small);
@@ -44,7 +45,47 @@ export function planKit(m: PrintModule, job: PrintJob, small: Uint8Array): KitPl
   });
 }
 
-/** Makes the files of the last plan. `fill` writes the picture's RGBA, top row first, `bytes` in all. */
+/** One job for the print module, and which of the pictures that came with the whole it takes. */
+export interface Part { job: PrintJob; pick: <T>(pictures: T[]) => T[] }
+
+/** The jobs in a job whose `pages` are all the pages of its book: one for each side of its sheets. */
+export function partsOf(m: PrintModule, job: PrintJob): Part[] {
+  if (job.tool !== 'riso' || !job.book) return [{ job, pick: (pictures) => pictures }];
+  const { book, pages } = job;
+  const answer = JSON.parse(m.printSides(JSON.stringify(book))) as BookSides;
+  if (!answer.ok) throw new Error(answer.error.message);
+  return answer.sides.map((places, side) => ({
+    job: { ...job, book: { ...book, side }, pages: places.map((page) => (page === null ? null : pages[page])) },
+    pick: (pictures) => places.flatMap((page) => (page === null ? [] : [pictures[page]])),
+  }));
+}
+
+export function joined(parts: Uint8Array[]): Uint8Array {
+  if (parts.length === 1) return parts[0];
+  const all = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
+  parts.reduce((at, part) => (all.set(part, at), at + part.length), 0);
+  return all;
+}
+
+/** Plans every part of a job: all the files, and each thing to look at once, where it is worst. */
+export function planParts(m: PrintModule, job: PrintJob, smalls: Uint8Array[]): KitPlan {
+  const files: string[] = [];
+  const checks = new Map<string, KitCheck>();
+  for (const part of partsOf(m, job)) {
+    const plan = planKit(m, part.job, joined(part.pick(smalls)));
+    if (!plan.ok) return plan;
+    files.push(...plan.files);
+    for (const check of plan.checks) {
+      const key = `${check.code} ${check.ink}`;
+      const known = checks.get(key);
+      const worse = known && (check.code === 'lowResolution' ? check.value < known.value : check.value > known.value);
+      if (!known || worse) checks.set(key, check);
+    }
+  }
+  return { ok: true, version: 1, files, checks: [...checks.values()] };
+}
+
+/** Makes the files of the last plan. `fill` writes the pictures' pixels one after the other, `bytes` in all. */
 export function* makeFiles(m: PrintModule, names: string[], bytes: number, fill: (pixels: Uint8Array) => void): Generator<{ name: string; data: Blob }> {
   const begun = withBuffer(m, bytes, (pointer, view) => {
     fill(view());

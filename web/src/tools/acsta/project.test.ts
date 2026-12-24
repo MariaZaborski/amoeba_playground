@@ -17,6 +17,7 @@ test('a new project is a standee turning on the cutting mat', () => {
     holeAt: 0,
     holeDiameter: 3,
     white: 1,
+    back: 'same',
     lightTurn: -38,
     lightStrength: 1,
     tableLight: 10,

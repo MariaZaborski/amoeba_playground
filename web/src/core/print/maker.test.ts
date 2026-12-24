@@ -2,9 +2,8 @@ import { expect, test } from 'vitest';
 import type { KitPlan, PrintJob } from '../contract';
 import { createKitMaker, type Ask, type KitWorker, type Reply } from './maker';
 
-const job = (name: string) => ({ name }) as PrintJob;
-const small = new Uint8Array(1);
-const source = { file: new Blob([]), crop: { x: 0, y: 0 } };
+const order = (name: string) => ({ job: { name } as PrintJob, smalls: [new Uint8Array(1)] });
+const sources = [{ pixels: new Uint8Array(1) }];
 const plan: KitPlan = { ok: true, version: 1, files: ['a'], checks: [] };
 
 function fakes() {
@@ -22,7 +21,7 @@ test('no worker starts before the first plan', () => expect(fakes().workers).toH
 
 test('of the plans asked for while one is made, only the newest is made', async () => {
   const { workers, maker } = fakes();
-  const answers = [maker.plan(job('1'), small), maker.plan(job('2'), small), maker.plan(job('3'), small)];
+  const answers = [maker.plan(order('1')), maker.plan(order('2')), maker.plan(order('3'))];
   expect(await answers[1]).toBeNull();
   workers[0].answer({ id: 1, plan });
   expect(await answers[0]).toEqual(plan);
@@ -35,20 +34,20 @@ test('of the plans asked for while one is made, only the newest is made', async 
 test('a finished kit ends its worker, and the next plan starts another', async () => {
   const { workers, maker } = fakes();
   const seen: number[] = [];
-  const made = maker.make(job('1'), small, source, (p) => seen.push(p.done));
+  const made = maker.make(order('1'), sources, 1, (p) => seen.push(p.done));
   workers[0].answer({ id: 1, progress: { done: 1, total: 1 } });
   const zip = new Blob(['zip']);
   workers[0].answer({ id: 1, zip });
   expect(await made).toBe(zip);
   expect(seen).toEqual([1]);
   expect(workers[0].ended).toBe(true);
-  void maker.plan(job('2'), small);
+  void maker.plan(order('2'));
   expect(workers).toHaveLength(2);
 });
 
 test('stopping answers null and ends the worker', async () => {
   const { workers, maker } = fakes();
-  const made = maker.make(job('1'), small, source, () => {});
+  const made = maker.make(order('1'), sources, 1, () => {});
   maker.stop();
   expect(await made).toBeNull();
   expect(workers[0].ended).toBe(true);
@@ -56,7 +55,7 @@ test('stopping answers null and ends the worker', async () => {
 
 test('a worker that breaks is an error, not a wait without end', async () => {
   const { workers, maker } = fakes();
-  const planned = maker.plan(job('1'), small);
+  const planned = maker.plan(order('1'));
   workers[0].fail();
   await expect(planned).rejects.toThrow('did not load');
 });

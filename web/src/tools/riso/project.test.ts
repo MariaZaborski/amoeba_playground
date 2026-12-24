@@ -59,9 +59,18 @@ test('manga keeps line art solid when another slot held it', () => {
 
 test('the darkest ink has dots at 45 degrees and the line art prints last', () => {
   const p = { ...defaultProject(true), inks: ['yellow', 'black', 'fluorescent-pink'] } as RisoProject;
-  expect(screenAngles(p)).toEqual([15, 45, 75]);
+  expect(screenAngles(p).slice(0, 3)).toEqual([15, 45, 75]);
   expect(lastInk(p)).toBe(1);
   expect(lastInk({ ...p, linePlate: 2 })).toBe(2);
   expect(lastInk({ ...p, linePlate: 'none' })).toBe(1);
   expect(screenAngles(applyManga(p))[0]).toBe(45);
+});
+
+test('an ink for lines alone is the last one, whatever the line plate was', () => {
+  const p = base({ inks: ['yellow', null, 'blue'], lineInk: 'black', linePlate: 'none' });
+  expect(activeInks(p)).toEqual(['yellow', 'blue', 'black']);
+  expect(linePlateIndex(p)).toBe(2);
+  expect(lastInk(p)).toBe(2);
+  expect(screenAngles(p).slice(0, 3)).toEqual([75, 45, 0]);
+  expect(risoRequest(p).inks).toBe(3);
 });

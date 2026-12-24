@@ -38,6 +38,7 @@ const FIELDS: { [K in keyof AcstaProject]: Check } = {
   holeAt: between(RANGES.holeAt),
   holeDiameter: between(RANGES.holeDiameter),
   white: between(RANGES.white),
+  back: oneOf('same', 'white'), // nobody else has the picture of an own one
   lightTurn: between(RANGES.lightTurn),
   lightStrength: between(RANGES.lightStrength),
   tableLight: between(RANGES.tableLight),

@@ -1,6 +1,6 @@
 // The print shop kit's settings, the starting points for them, and the job that the print module gets
 // (contract/README.md, "Print kits"). What shops ask for: docs/research/2026-12-24-acrylic-print-shops.md.
-import type { AcstaFile, AcstaJob, KitLanguage } from '../../core/contract';
+import type { AcstaFile, AcstaJob, KitLanguage, PictureSize } from '../../core/contract';
 import { isBoolean, matches, numberIn, oneOf, someOf } from '../../core/print/settings';
 import type { Drawing } from './drawing';
 import { plateRequest, type AcstaProject } from './project';
@@ -17,6 +17,7 @@ export const PLAY = [0, 0.5] as const;
 
 const everything: AcstaKit = {
   inks: 'cmyk',
+  press: 'fogra39',
   blackOnly: true,
   dpi: 350,
   whiteShades: false,
@@ -28,12 +29,13 @@ const everything: AcstaKit = {
   mirrored: false,
   baseApart: false,
   play: 0.1,
+  inches: false,
   language: 'en',
   notes: true,
   files: [...FILES],
 };
 
-export type ProfileId = 'everything' | 'japan' | 'drawnLine' | 'picture' | 'international' | 'brazil';
+export type ProfileId = 'everything' | 'japan' | 'drawnLine' | 'picture' | 'international' | 'america' | 'brazil';
 
 /** Each profile sets every option but the ones about the piece itself: the play of the slot and the white's shades. */
 export const PROFILES: Record<ProfileId, Partial<AcstaKit>> = (() => {
@@ -44,6 +46,7 @@ export const PROFILES: Record<ProfileId, Partial<AcstaKit>> = (() => {
     drawnLine: { ...common, inks: 'rgb', language: 'ja', redCut: true, cutWidth: 0.35, notes: false, files: ['psd', 'art', 'white', 'cutline', 'preview', 'info'] },
     picture: { ...common, inks: 'rgb', files: ['art', 'preview'] },
     international: { ...common, dpi: 300, files: ['pdf', 'art', 'white', 'svg', 'preview', 'info'] },
+    america: { ...common, inks: 'rgb', press: 'gracol', dpi: 300, whiteShrink: 0, inches: true, files: ['art', 'white', 'svg', 'pdf', 'preview', 'info'] },
     brazil: { ...common, dpi: 300, language: 'pt', files: ['pages', 'art', 'svg', 'dxf', 'preview', 'info'] },
   } satisfies Record<ProfileId, Partial<AcstaKit>>;
 })();
@@ -54,6 +57,7 @@ export const profileOf = (kit: AcstaKit): ProfileId | null => (Object.keys(PROFI
 
 export const KIT_CHECKS: { [K in keyof AcstaKit]: (v: unknown) => boolean } = {
   inks: oneOf(['cmyk', 'rgb']),
+  press: oneOf(['fogra39', 'gracol']),
   blackOnly: isBoolean,
   dpi: oneOf(DPI),
   whiteShades: isBoolean,
@@ -65,6 +69,7 @@ export const KIT_CHECKS: { [K in keyof AcstaKit]: (v: unknown) => boolean } = {
   mirrored: isBoolean,
   baseApart: isBoolean,
   play: numberIn(...PLAY),
+  inches: isBoolean,
   language: oneOf(LANGUAGES),
   notes: isBoolean,
   files: someOf(FILES),
@@ -81,7 +86,10 @@ export function sourceCrop(crop: Drawing['crop'], natural: { width: number; heig
   return { x: across.start, y: down.start, width: across.length, height: down.length };
 }
 
-export function acstaJob(p: AcstaProject, kit: AcstaKit, name: string, drawing: Drawing, art: { width: number; height: number }): AcstaJob {
+/** The sizes of the job's pictures; null for the ones it does not have. */
+export interface Pictures { art: PictureSize; back: PictureSize | null; baseArt: PictureSize | null; whiteMask: PictureSize | null }
+
+export function acstaJob(p: AcstaProject, kit: AcstaKit, name: string, drawing: Pick<Drawing, 'grid'>, pictures: Pictures): AcstaJob {
   return {
     version: 1,
     tool: 'acsta',
@@ -90,7 +98,7 @@ export function acstaJob(p: AcstaProject, kit: AcstaKit, name: string, drawing: 
     thickness: p.thickness,
     white: p.white,
     base: p.base,
-    art,
+    ...pictures,
     options: kit,
   };
 }

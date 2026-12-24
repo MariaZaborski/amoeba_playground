@@ -48,7 +48,7 @@ void main() {
       if (k == RING) return;
       vec3 q = layFlat(k, o) + layFlatDir(k, d) * hit.t, f = layFlatDir(k, d);
       light *= 1.0 - reflected(-dot(f, hit.normal));
-      if (isPrinted(k, hit)) light *= passInk(inkAt(q.xy, u_artLod));
+      if (isPrinted(k, hit)) light *= printAt(k, q.xy, u_artLod, 1.0).pass;
       bent = bent || hit.cut;
       o = standUp(k, q - hit.normal * STEP);
       d = standUpDir(k, refract(f, hit.normal, 1.0 / IOR));
@@ -58,7 +58,7 @@ void main() {
       vec3 q = layFlat(k, o), f = layFlatDir(k, d);
       Hit hit = leavePlate(k, q, f);
       q += f * hit.t;
-      if (isPrinted(k, hit)) light *= passInk(inkAt(q.xy, u_artLod));
+      if (isPrinted(k, hit)) light *= printAt(k, q.xy, u_artLod, 1.0).pass;
       bent = bent || hit.cut;
       vec3 out_ = refract(f, -hit.normal, IOR);
       if (dot(out_, out_) < 0.5) {

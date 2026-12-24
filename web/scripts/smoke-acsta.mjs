@@ -4,7 +4,7 @@
 //   build)
 //
 // Without a GPU it takes some minutes, so it can also run one part at a time: piece, scenes, links,
-// export, kit, video, clear, still or trouble.
+// export, kit, extras, video, clear, still or trouble.
 //
 // Checks: a flat disc opens as an acrylic standee in its own colour; dragging turns the piece; the same view drawn
 // twice gives the same pixels; undo takes back a slider and a drag, one step each; a fully transparent PNG and a JPEG
@@ -13,7 +13,8 @@
 // another tool's link there; the home page lists the tool, also for a shared picture; the ZIP and the GIF hold one
 // turn, the APNG its transparency and the still the same bytes every time; an export locks the controls, can be
 // cancelled and is not disturbed by an estimate; the print kit loads its module only when it is opened, warns about a
-// small picture, saves the files of a profile and can be stopped; a failed cut and a missing module are explained, and turning works
+// small picture, saves the files of a profile and can be stopped; a back and a
+// base with pictures of their own and a white painted by hand show on the piece and are in the kit; a failed cut and a missing module are explained, and turning works
 // after the graphics were lost; nothing is sent over the network once the page has loaded (fetching the site's own
 // scripts and wasm modules is the one allowed exception); no CSP or console errors.
 //
@@ -23,7 +24,7 @@ import { readFileSync } from 'node:fs';
 
 const url = process.argv[2] ?? process.env.SMOKE_URL ?? 'https://amoeba-playground-deploy.pages.dev/acsta/';
 const part = process.argv[3];
-const PARTS = ['piece', 'scenes', 'links', 'export', 'kit', 'video', 'clear', 'still', 'trouble'];
+const PARTS = ['piece', 'scenes', 'links', 'export', 'kit', 'extras', 'video', 'clear', 'still', 'trouble'];
 if (part && !PARTS.includes(part)) throw new Error(`no part ${part}: use ${PARTS.join(', ')}`);
 const runs = (name) => !part || part === name;
 const DISC = [255, 125, 134];
@@ -106,7 +107,7 @@ async function settle(on) {
 }
 
 const open = async (on, name, bytes, mimeType = 'image/png') => {
-  await on.setInputFiles('input[type=file]', { name, mimeType, buffer: Buffer.from(bytes) });
+  await on.setInputFiles('input[type=file] >> nth=0', { name, mimeType, buffer: Buffer.from(bytes) });
 };
 
 const openPiece = async (on, name, bytes, mimeType) => {
@@ -249,7 +250,7 @@ try {
     check('the same view drawn twice gives the same pixels', again.digest === first.digest);
 
     phase = 'turn';
-    const box = await page.locator('canvas').boundingBox();
+    const box = await page.locator('canvas[tabindex]').boundingBox();
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.down();
     await page.mouse.move(box.x + box.width / 2 + 50, box.y + box.height / 2, { steps: 5 });
@@ -281,7 +282,7 @@ try {
       const tab = await context.newPage();
       await before(tab);
       await tab.goto(new URL(await packed({ version: 1, tool: 'acsta', background: 'color' }), url).href, { waitUntil: 'networkidle' });
-      await tab.setInputFiles('input[type=file]', { name: 'disc.png', mimeType: 'image/png', buffer: Buffer.from(disc) });
+      await tab.setInputFiles('input[type=file] >> nth=0', { name: 'disc.png', mimeType: 'image/png', buffer: Buffer.from(disc) });
       return tab;
     };
     const shows = (tab, text) => tab.getByText(text).first().waitFor({ timeout: 10000 }).then(() => true, () => false);
@@ -312,18 +313,18 @@ try {
       window.lose ??= document.querySelector('canvas').getContext('webgl2').getExtension('WEBGL_lose_context');
       window.lose[call]();
     }, call);
-    const { x, y, width, height } = await lost.locator('canvas').boundingBox();
+    const { x, y, width, height } = await lost.locator('canvas[tabindex]').boundingBox();
     const [midX, midY] = [x + width / 2, y + height / 2];
     await lost.mouse.move(midX, midY);
     await lost.mouse.down();
     await lost.mouse.move(midX + 10, midY);
     await graphics('loseContext');
-    await lost.locator('canvas').waitFor({ state: 'hidden', timeout: 5000 });
+    await lost.locator('canvas[tabindex]').waitFor({ state: 'hidden', timeout: 5000 });
     await lost.evaluate(() => document.querySelector('canvas').releasePointerCapture(1)); // as a browser may, with the canvas gone
     await lost.mouse.move(5, 5);
     await lost.mouse.up();
     await graphics('restoreContext');
-    await lost.locator('canvas').waitFor({ timeout: 10000 });
+    await lost.locator('canvas[tabindex]').waitFor({ timeout: 10000 });
     await settle(lost);
     const back = await look(lost);
     await lost.mouse.move(midX, midY);
@@ -430,7 +431,7 @@ try {
     }, disc);
     await shared.goto(new URL('/?shared', url).href, { waitUntil: 'networkidle' });
     await shared.locator('.shared').getByRole('link', { name: 'Acsta studio' }).click({ timeout: 5000 }).catch(() => {});
-    const taken = await shared.locator('canvas:not([hidden])').waitFor({ timeout: 20000 }).then(() => true, () => false);
+    const taken = await shared.locator('canvas[tabindex]:not([hidden])').waitFor({ timeout: 20000 }).then(() => true, () => false);
     check('a picture shared to the app opens in Acsta', taken && new URL(shared.url()).pathname === '/acsta/', shared.url());
     await shared.close();
 
@@ -478,7 +479,7 @@ try {
     await settle(exporting);
     await choose(exporting, 'PNG frames');
     await exporting.keyboard.press('Control+z');
-    await exporting.setInputFiles('input[type=file]', { name: 'box.png', mimeType: 'image/png', buffer: Buffer.from(await picture(300, 300, 'box')) });
+    await exporting.setInputFiles('input[type=file] >> nth=0', { name: 'box.png', mimeType: 'image/png', buffer: Buffer.from(await picture(300, 300, 'box')) });
     await exporting.waitForTimeout(1500);
     await exporting.locator('dialog').getByRole('button', { name: 'Cancel' }).click();
     await settle(exporting);
@@ -536,16 +537,16 @@ try {
     await shop.waitForTimeout(500);
     const early = fetched.length;
     await shop.getByRole('button', { name: 'Print kit' }).click();
-    await shop.getByRole('button', { name: 'Save ZIP (10 files)' }).waitFor({ timeout: 60000 });
+    await shop.getByRole('button', { name: 'Save ZIP (12 files)' }).waitFor({ timeout: 60000 });
     check('the print module loads when the kit opens, not before', early === 0 && fetched.length > 0, `${early} before, ${fetched.length} after`);
     const told = await shop.locator('dialog .checks').innerText();
     check('a small picture gets a warning with its resolution', /only 152 dpi/.test(told), told);
     await shop.getByText('Shop in Brazil').click();
-    const save = shop.getByRole('button', { name: 'Save ZIP (6 files)' });
+    const save = shop.getByRole('button', { name: 'Save ZIP (8 files)' });
     await save.waitFor({ timeout: 10000 });
     const [file] = await Promise.all([shop.waitForEvent('download', { timeout: PATIENCE }), save.click()]);
     const names = zipNames(readFileSync(await file.path())).join(' ');
-    const wanted = ['artwork.png', 'cut.svg', 'cut.dxf', 'pages.pdf', 'preview.png', 'info.txt'].map((n) => `my-disc_${n}`).join(' ');
+    const wanted = ['artwork.png', 'artwork-back.png', 'cut.svg', 'cut.dxf', 'pages.pdf', 'preview.png', 'preview-back.png', 'info.txt'].map((n) => `my-disc_${n}`).join(' ');
     check('the kit has the files of its profile', file.suggestedFilename() === 'my-disc_kit.zip' && names === wanted, `${file.suggestedFilename()}: ${names}`);
 
     let unwanted = false;
@@ -556,6 +557,42 @@ try {
     await shop.waitForTimeout(1500);
     check('a stopped kit saves no file, and another can be made', !unwanted && (await save.isEnabled()));
     await shop.close();
+  }
+
+  if (runs('extras')) {
+    phase = 'extras';
+    const own = await openWith({}, 'disc.png', disc);
+    const front = await look(own);
+    const box = Buffer.from(await picture(300, 200, 'box'));
+    const give = async (name) => {
+      const [chooser] = await Promise.all([own.waitForEvent('filechooser'), own.getByRole('button', { name }).click()]);
+      await chooser.setFiles({ name: 'box.png', mimeType: 'image/png', buffer: box });
+    };
+    await give('Another drawing…');
+    await own.getByText('box.png, fitted').waitFor({ timeout: 30000 });
+    await give('Put a picture on the base…');
+    await own.getByText('box.png covers the base').waitFor({ timeout: 30000 });
+    await settle(own);
+    const dressed = await look(own);
+    check('a picture on the base shows', dressed.digest !== front.digest);
+    await own.getByRole('button', { name: 'Paint the white…' }).click();
+    await own.getByLabel('Brush size').fill('30');
+    const place = await own.locator('dialog.brush canvas').boundingBox();
+    await own.mouse.click(place.x + place.width / 2, place.y + place.height / 2);
+    await own.getByRole('button', { name: 'Use this white' }).click();
+    await own.getByText('Some parts have no white').waitFor({ timeout: 10000 });
+    await settle(own);
+    const painted = await look(own);
+    check('the disc changes where the brush took its white away', !painted.pixel.every((v, i) => v === dressed.pixel[i]), `${dressed.pixel} to ${painted.pixel}`);
+
+    await own.getByRole('button', { name: 'Print kit' }).click();
+    await own.locator('.profiles').getByText('US shop').click();
+    const all = own.getByRole('button', { name: 'Save ZIP (10 files)' });
+    await all.waitFor({ timeout: 60000 });
+    const [file] = await Promise.all([own.waitForEvent('download', { timeout: PATIENCE }), all.click()]);
+    const names = zipNames(readFileSync(await file.path())).join(' ');
+    check('the kit has the back and the base', ['artwork-back.png', 'artwork-base.png', 'white-base.png', 'preview-back.png'].every((n) => names.includes(n)), names);
+    await own.close();
   }
 
   if (runs('video')) {
