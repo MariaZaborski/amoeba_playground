@@ -22,8 +22,12 @@
       "width": 48,
       "height": 72
     },
+    "back": null,
+    "baseArt": null,
+    "whiteMask": null,
     "options": {
       "inks": "rgb",
+      "press": "fogra39",
       "blackOnly": true,
       "dpi": 150,
       "whiteShades": true,
@@ -35,6 +39,7 @@
       "mirrored": true,
       "baseApart": false,
       "play": 0.1,
+      "inches": false,
       "language": "pt",
       "notes": false,
       "files": [

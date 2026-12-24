@@ -3,7 +3,8 @@
 
 -- | Splitting a picture into riso inks for the print files ("Print kits" in contract/README.md). It follows the
 -- preview's separate.frag, at print resolution: the coverage of each ink whose overprint on white comes closest to
--- the picture, with line art lifted out and printed solid by one ink.
+-- the picture, with line art lifted out and printed solid by one ink. That ink may be one of those the picture is
+-- split into, or one more that prints nothing else: the next index after the table's inks.
 module Amoeba.Print.Separation
   ( Table
   , inkTable
@@ -92,9 +93,9 @@ inkTable n inks = Table n $ BI.unsafeCreate (3 * n * n * n) $ \out -> allocaArra
     eighth k = fromIntegral k / 8
     sq v = v * v
 
--- | How much of ink `c` a colour (sRGB on white, 0 to 1) takes, from 0 to 1.
+-- | How much of ink `c` a colour (sRGB on white, 0 to 1) takes, from 0 to 1. Inks past the table's take none.
 coverageOf :: Table -> Int -> Float -> Float -> Float -> Float
-coverageOf (Table n cells) c r g b = mix fb (mix fg (row 0 0) (row 1 0)) (mix fg (row 0 1) (row 1 1)) / 255
+coverageOf (Table n cells) c r g b = if c > 2 then 0 else mix fb (mix fg (row 0 0) (row 1 0)) (mix fg (row 0 1) (row 1 1)) / 255
   where
     (ir, fr) = cell r
     (ig, fg) = cell g
@@ -138,9 +139,10 @@ data Guide = Guide
   }
 
 -- | The guide from the small copy, the inks' densities, which of them prints line art (-1 for none), the tone above
--- which an ink counts as solid, and how many of the copy's pixels make a disc that only large areas hold.
-guideFor :: Table -> [Double] -> Int -> Double -> Double -> Image -> Guide
-guideFor table densities linePlate limit radius small@(Image w h _ _) = Guide (w, h) fill near solids
+-- which an ink counts as solid, and how many of the copy's pixels make a disc that only large areas hold. With
+-- `apart`, line art has an ink of its own, and no other ink is needed under a black area.
+guideFor :: Table -> [Double] -> Int -> Bool -> Double -> Double -> Image -> Guide
+guideFor table densities linePlate apart limit radius small@(Image w h _ _) = Guide (w, h) fill near solids
   where
     pixelsOf = imageRows small 0 h
     lineMap = imageRows (pixels 1 (\p to -> onWhite p >>= \(r, g, b) -> pokeByteOff to 0 (byte (lineOf r g b))) small) 0 h
@@ -150,8 +152,10 @@ guideFor table densities linePlate limit radius small@(Image w h _ _) = Guide (w
       | otherwise = BI.unsafeCreate (3 * w * h) $ \out -> BU.unsafeUseAsCString pixelsOf $ \from ->
           forM_ [0 .. h - 1] $ \j -> forM_ [0 .. w - 1] $ \i -> do
             own@(r0, g0, b0) <- onWhite (from `plusPtr` (4 * (j * w + i)))
-            let -- Deep inside a black area there is nothing beside it: it stays black, split like any colour.
-                go [] !r !g !b !s = let t = smooth 0.5 6 s; q = max 0.001 s in pure (r0 + (r / q - r0) * t, g0 + (g / q - g0) * t, b0 + (b / q - b0) * t)
+            let -- Deep inside a black area there is nothing beside it: it stays black, split like any colour, or goes
+                -- bare when the line art's own ink has it all.
+                (br, bg, bb) = if apart then (1, 1, 1) else (r0, g0, b0)
+                go [] !r !g !b !s = let t = smooth 0.5 6 s; q = max 0.001 s in pure (br + (r / q - br) * t, bg + (g / q - bg) * t, bb + (b / q - bb) * t)
                 go ((dx, dy) : rest) r g b s = do
                   let (x, y) = (max 0 (min (w - 1) (i + dx)), max 0 (min (h - 1) (j + dy)))
                       v = 1 - smooth 0.05 0.3 (lineAt x y)

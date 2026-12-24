@@ -25,8 +25,12 @@
       "width": 48,
       "height": 72
     },
+    "back": null,
+    "baseArt": null,
+    "whiteMask": null,
     "options": {
       "inks": "cmyk",
+      "press": "fogra39",
       "blackOnly": true,
       "dpi": 150,
       "whiteShades": false,
@@ -38,6 +42,7 @@
       "mirrored": false,
       "baseApart": true,
       "play": 0.1,
+      "inches": false,
       "language": "ja",
       "notes": true,
       "files": [

@@ -6,7 +6,7 @@
 module Main (main) where
 
 import Amoeba.Print.Kit (KitFile)
-import Amoeba.Print.Session (Plan, planAnswer, planError, planFiles, planJob)
+import Amoeba.Print.Session (Plan, bookAnswer, planAnswer, planError, planFiles, planJob)
 import Control.Exception (SomeException, evaluate, try)
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Lazy as BL
@@ -37,6 +37,7 @@ state = unsafePerformIO (newIORef (State Nothing [] B.empty ""))
 
 foreign export javascript "printAlloc sync" printAlloc :: Int -> IO (Ptr Word8)
 foreign export javascript "printFree sync" printFree :: Ptr Word8 -> IO ()
+foreign export javascript "printSides sync" printSides :: JSString -> IO JSString
 foreign export javascript "printPlan sync" printPlan :: JSString -> Ptr Word8 -> Int -> IO JSString
 foreign export javascript "printBegin sync" printBegin :: Ptr Word8 -> Int -> IO Bool
 foreign export javascript "printNext sync" printNext :: IO Int
@@ -62,6 +63,9 @@ printPlan job p n = do
   let made = planJob (BL.fromStrict (TE.encodeUtf8 (T.pack (fromJSString job)))) alpha
   writeIORef state (State (either (const Nothing) Just made) [] B.empty "")
   pure (toJSString (T.unpack (TE.decodeUtf8 (BL.toStrict (either planError planAnswer made)))))
+
+printSides :: JSString -> IO JSString
+printSides book = pure (toJSString (T.unpack (TE.decodeUtf8 (BL.toStrict (bookAnswer (BL.fromStrict (TE.encodeUtf8 (T.pack (fromJSString book)))))))))
 
 -- | Takes the pixels for the last plan. False when there is none, or they are not as many as it said.
 printBegin :: Ptr Word8 -> Int -> IO Bool

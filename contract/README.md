@@ -226,7 +226,7 @@ Validation, checked in this order; the first failure is reported. As in `evaluat
 | `frames` | integer, 1 to 8: the frames of the boil loop, 1 when it is off | `badValue` |
 | `misregistration` | number, 0 to 16, in reference pixels | `badValue` |
 | `folds`, `tears` | number, 0 to 1 | `badValue` |
-| `inks` | integer, 1 to 3 | `badValue` |
+| `inks` | integer, 1 to 4 | `badValue` |
 | `linePlate` | integer, -1 to `inks - 1`: the ink that carries line art, -1 for none | `badValue` |
 
 **Reference pixels** are pixels of a picture whose long side is 1200 px; the page scales them by `longSide / 1200`. Offsets are y-down, like the picture. Crease points are fractions of the page, y-down.
@@ -340,7 +340,7 @@ In the wasm module, the page writes the alpha into memory from `coreAlloc(n)`, c
 
 ## Golden files
 
-`contract/examples/NAME.request.json` is written by hand. `contract/examples/NAME.result.json` is written by the Haskell `golden` command and never by hand. Both test suites load every pair. Integers and strings must match exactly; other numbers within `1e-9`. `contract/links/NAME.input.json` (`{timing, link}`) and `NAME.result.json` work the same way for `readLink`. `contract/riso/NAME.request.json` and `NAME.result.json` work the same way for `risoFrames`. `contract/plate/NAME.input.json` (`{request, alpha}`, where `alpha` is rows of `#` for 255, `+` for 60 and `.` for 0) and `NAME.result.json` work the same way for `cutPlate`; their result also has `fieldCrc`, the CRC-32 of the field's bytes, 0 on an error. `contract/print/NAME.input.json` (`{job, colors, rows}`, a picture as rows of letters with an RGBA color for each) and `NAME.result.json` work the same way for print kits, with that picture also as the small copy; their result also has `crcs`, the CRC-32 of every file.
+`contract/examples/NAME.request.json` is written by hand. `contract/examples/NAME.result.json` is written by the Haskell `golden` command and never by hand. Both test suites load every pair. Integers and strings must match exactly; other numbers within `1e-9`. `contract/links/NAME.input.json` (`{timing, link}`) and `NAME.result.json` work the same way for `readLink`. `contract/riso/NAME.request.json` and `NAME.result.json` work the same way for `risoFrames`. `contract/plate/NAME.input.json` (`{request, alpha}`, where `alpha` is rows of `#` for 255, `+` for 60 and `.` for 0) and `NAME.result.json` work the same way for `cutPlate`; their result also has `fieldCrc`, the CRC-32 of the field's bytes, 0 on an error. `contract/print/NAME.input.json` (`{job, colors, rows}`, a picture as rows of letters with an RGBA color for each; `more` holds the rows of the job's other pictures, `mask` the white mask as rows of `#` for 255 and `.` for 0) and `NAME.result.json` work the same way for print kits, with that picture also as the small copy; their result also has `crcs`, the CRC-32 of every file.
 
 ## GIF and APNG export
 
@@ -378,24 +378,30 @@ What the module does with them:
 A third module, `amoeba-print` (`hs/wasm/Print.hs`), makes the files a print shop needs. The page loads it, in a worker, only when someone opens the print kit. One kit at a time:
 
 ```
+printSides(bookJson) -> { "ok": true, "sides": [[page or null, ...], ...] } or an error as in evaluate
 printPlan(jobJson, pointer, n) -> { "ok": true, "version": 1, "files": [names], "checks": [{ "code", "value", "ink" }] } or an error as in evaluate
-printBegin(pointer, n) -> ok      -- the picture's own pixels, for the last plan
+printBegin(pointer, n) -> ok      -- the pictures' own pixels, one after the other, for the last plan
 printNext() -> length             -- the next piece of the current file; -1 at the end of each file, -2 on a failure
 printTake(pointer)                -- copies that piece out
 printError() -> reason
 ```
 
-Bytes go through `printAlloc(n)` and `printFree(pointer)`. The plan needs only a small copy of the picture: for Acsta the plate's alpha grid, for riso RGBA. `printBegin` takes straight RGBA of the size the job names. The same job and pixels give the same bytes, natively and in wasm.
+Bytes go through `printAlloc(n)` and `printFree(pointer)`. The plan needs only a small copy of the picture: for Acsta the plate's alpha grid, for riso RGBA. `printBegin` takes straight RGBA of the sizes the job names, in the order the job lists them; a white mask has one byte per pixel. The same job and pixels give the same bytes, natively and in wasm.
 
 A job has `version` 1, `tool`, `name` (the start of every file's name, cut to 20 plain letters, digits and dashes) and `options`. Lengths are millimetres. Every field is required. `options.files` lists the wanted files; codes it does not know are ignored. `language` is `"en"`, `"ja"` or `"pt"`: the info sheet's words and the layers' names. Nobody has checked a Japanese sheet, so `"ja"` gives Japanese layer names and an English sheet.
 
 ### `tool: "acsta"`
 
-`plate` is a plate request, whose alpha the plan gets. `thickness` (1 to 15), `white` (0 to 1), `base` (`"oval"`, `"rectangle"`, `"rounded"`). `art` is the drawing's size in pixels, each side 1 to 30000.
+`plate` is a plate request, whose alpha the plan gets. `thickness` (1 to 15), `white` (0 to 1), `base` (`"oval"`, `"rectangle"`, `"rounded"`). `art` is the drawing's size in pixels, each side 1 to 30000. `back`, `baseArt` and `whiteMask` are the sizes of three more pictures, or null:
+
+- `back` is the back's drawing as someone behind the piece sees it. It is turned over and fitted in the middle of the front's place, as large as it goes. The plate's alpha must cover both. White lies under what either side covers.
+- `baseArt` covers the base, seen from above with the front of the piece at the bottom, and leaves 1 mm clear along the edge and around the slot. It has white of its own.
+- `whiteMask` lies over the front's place: white stays where a byte is 128 or more.
 
 | Option | Values | Meaning |
 |---|---|---|
-| `inks` | `"cmyk"`, `"rgb"` | What the PSD and the layered PDF are in. CMYK is computed for coated paper (FOGRA39), at most 300% ink. `pages` is always CMYK |
+| `inks` | `"cmyk"`, `"rgb"` | What the PSD and the layered PDF are in. At most 300% ink. `pages` is always CMYK |
+| `press` | `"fogra39"`, `"gracol"` | The coated paper CMYK is computed for: FOGRA39, or GRACoL 2006 (CGATS TR 006) |
 | `blackOnly` | bool | Greys and black print with black ink alone |
 | `dpi` | int, 150 to 1200 | |
 | `whiteShades` | bool | The white follows the drawing's alpha. Otherwise it is solid wherever alpha is 77 or more |
@@ -408,14 +414,17 @@ A job has `version` 1, `tool`, `name` (the start of every file's name, cut to 20
 | `baseApart` | bool | The base in files of its own |
 | `play` | 0 to 1 | How much larger than the tab the slot is: `tab + play` by `thickness + play` |
 | `notes` | bool | A layer with the sizes |
+| `inches` | bool | Sizes in inches, with millimetres beside them on the info sheet |
 
-Files: `art` (`_artwork.png`), `white` (`_white.png`), `cutline` (`_cutline.png`, always a 0.35 mm red line), `svg` and `dxf` (`_cut`), `psd` and `pdf` (`_layers`), `pages` (`_pages.pdf`, one page each for the drawing, the white and the cut, by the rules of PDF/X-1a:2001), `preview` (`_preview.png`), `info` (`_info.txt`). The tab goes as deep below y = 0 as the sheet is thick. The cut line is the plate's outline as Bézier curves, without the tremble the grid leaves in it and within 0.15 mm of it.
+Files: `art` (`_artwork.png`, and `_artwork-back.png` and `_artwork-base.png` if the job has those drawings), `white` (`_white.png`, `_white-base.png`), `cutline` (`_cutline.png`, always a 0.35 mm red line), `svg` and `dxf` (`_cut`), `psd` and `pdf` (`_layers`), `pages` (`_pages.pdf`, one page each for the drawing, the white and the cut, by the rules of PDF/X-1a:2001), `preview` (`_preview.png`, `_preview-back.png`), `info` (`_info.txt`). The tab goes as deep below y = 0 as the sheet is thick. The cut line is the plate's outline as Bézier curves, without the tremble the grid leaves in it and within 0.15 mm of it.
 
-Checks: `lowResolution` (dpi, under 250), `margin` (under 2), `bridges` (count), `narrow` (a part under about 4 mm wide), `small` (shorter side, under 30), `hole` (outside 2.5 to 4), `leaning` (how far the weight is from the base's middle), `seeThrough` (percent of the drawing), `noWhite`, `partWhite` (percent).
+Checks: `twoSides` (there is a drawing on the back), `lowResolution` (dpi, under 250), `margin` (under 2), `bridges` (count), `narrow` (a part under about 4 mm wide), `small` (shorter side, under 30), `hole` (outside 2.5 to 4), `leaning` (how far the weight is from the base's middle), `seeThrough` (percent of the drawing), `noWhite`, `partWhite` (percent).
 
 ### `tool: "riso"`
 
-`picture` is the picture's size (sides 1 to 30000), `small` the small copy's (1 to 1024). `inks` has 1 to 3 of `{ "file", "name", "rgb": [r, g, b], "density" }`, `linePlate` is the index of the ink that prints line art or -1, `paper` is the proof's paper in RGB.
+`pages` has the picture of the side the job is about, or two side by side for a folded sheet: each `{ "width", "height", "small": { "width", "height" } }` (sides 1 to 30000, the small copy's 1 to 1024) or null for a blank page. `inks` has 1 to 4 of `{ "file", "name", "rgb": [r, g, b], "density" }`, `linePlate` is the index of the ink that prints line art or -1, `paper` is the proof's paper in RGB. With `linesOnly` the last of several inks is `linePlate`, prints line art alone and takes no part in the colour separation; a fourth ink must be one.
+
+`book` is null for a single picture, else `{ "kind", "pages", "rightToLeft", "side" }`: `"sides"` puts one page on each side of a sheet, `"booklet"` two, in the order that folding the sheets into each other needs; 2 to 64 pages, `side` from 0. `printSides` takes a book and answers with every side that has something on it, its page indices from left to right and null for blanks; the page then plans and makes one job per side. In a booklet `trim` is the size of one page, and there is no bleed at the fold. Files of a book carry the side in their names, such as `_1front`; those for the whole book (`steps`, `info`) come with the first side.
 
 | Option | Values | Meaning |
 |---|---|---|
@@ -427,10 +436,11 @@ Checks: `lowResolution` (dpi, under 250), `margin` (under 2), `bridges` (count),
 | `marks` | `"none"`, `"crop"`, `"registration"` | Registration includes crop marks |
 | `dpi` | int, 150 to 600 | |
 | `solidLimit` | 0.5 to 1 | The darkest tone of a large solid, one that a 10 mm disc fits in. Lines and small shapes stay at 1 |
-| `dots` | bool | Round dots of pure black and white, at `lpi` (20 to 200) lines per inch, the darkest ink at 45°, then 75° and 15° |
+| `dots` | bool | Round dots of pure black and white, at `lpi` (20 to 200) lines per inch, the darkest ink at 45°, then 75° and 15°; an ink for lines only takes 0° |
+| `gain` | 0 to 0.25 | How much darker a 50% tone prints. The files are lightened so that tones print as meant; lines and solids stay |
 | `listed` | bool | Print in the listed order. Otherwise the lightest ink first and the line art last |
 
-Files: per ink, in printing order `n`: `pdf`, `psd`, `png` (`_n_<file>`), grey pages of one size where black is ink; `together` (`_all-inks.pdf`, a page per ink); `proof` (`_proof.png`, the inks multiplied on the paper at 150 dpi, without the machine's flaws); `info`.
+Files: per ink, in printing order `n`: `pdf`, `psd`, `png` (`_n_<file>`), grey pages of one size where black is ink; `together` (`_all-inks.pdf`, a page per ink); `proof` (`_proof.png`, the inks multiplied on the paper at 150 dpi, without the machine's flaws); `steps` (`_steps.pdf`, tone steps from 0 to 100% for a test print); `info`.
 
 The separation is the preview's (`web/src/tools/riso/separate.frag`), from a table with 33 steps a side, with the project's densities and without its flaws or its solid coverage: the machine adds those. Line art is solid where its mask is over one half. Tones under 1.5% are left out.
 

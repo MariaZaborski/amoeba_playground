@@ -66,7 +66,7 @@ data RisoResult = RisoResult
 -- Limits from the validation table.
 maxFrames, maxInks :: Int
 maxFrames = 8
-maxInks = 3
+maxInks = 4
 
 maxMisregistration :: Double
 maxMisregistration = 16
@@ -84,7 +84,7 @@ parseRisoRequest bytes = do
   unless (m >= 0 && m <= maxMisregistration) $ badValue "misregistration" "misregistration must be from 0 to 16"
   unless (inUnit folds) $ badValue "folds" "folds must be from 0 to 1"
   unless (inUnit tears) $ badValue "tears" "tears must be from 0 to 1"
-  unless (inks >= 1 && inks <= fromIntegral maxInks) $ badValue "inks" "inks must be from 1 to 3"
+  unless (inks >= 1 && inks <= fromIntegral maxInks) $ badValue "inks" "inks must be from 1 to 4"
   unless (linePlate >= -1 && linePlate < inks) $ badValue "linePlate" "linePlate must be -1 or one of the inks in use"
   pure
     RisoRequest

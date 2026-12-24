@@ -9,6 +9,7 @@ module Amoeba.Print.Pdf
   ) where
 
 import Amoeba.Export.Deflate (zlibParts)
+import Amoeba.Print.Color (Press (..))
 import Amoeba.Print.Image (Image (..), pixels, plane)
 import Amoeba.Print.Path (Path (..), Point, Segment (..))
 import Amoeba.Print.Png (filtered)
@@ -31,8 +32,8 @@ data PdfKind = Layered | FlatX1a
 data Object = Object Int [B.ByteString] (Maybe [B.ByteString])
 
 -- | One page per sheet. Pictures must already be in the given space.
-pdfFile :: PdfKind -> InkSpace -> Text -> [Sheet] -> [B.ByteString]
-pdfFile kind space title sheets = start : write (B.length start) [] objects
+pdfFile :: PdfKind -> Press -> InkSpace -> Text -> [Sheet] -> [B.ByteString]
+pdfFile kind press space title sheets = start : write (B.length start) [] objects
   where
     start = (if kind == FlatX1a then "%PDF-1.3\n%" else "%PDF-1.6\n%") <> B.pack [0xe2, 0xe3, 0xcf, 0xd3] <> "\n"
 
@@ -79,13 +80,18 @@ pdfFile kind space title sheets = start : write (B.length start) [] objects
       [ Object 1 catalog Nothing
       , Object 2 info Nothing
       , Object 3 (["<< /Type /Pages /Count ", shown (length sheets), " /Kids ["] ++ intersperse " " [ref (pageAt p) | p <- [0 .. length sheets - 1]] ++ ["] >>"]) Nothing
-      , Object 4 ["<< /Type /OutputIntent /S /GTS_PDFX /OutputConditionIdentifier (FOGRA39) /RegistryName (http://www.color.org) /OutputCondition (Offset printing on coated paper) /Info (Coated FOGRA39) >>"] Nothing
+      , Object 4 ["<< /Type /OutputIntent /S /GTS_PDFX /OutputConditionIdentifier (", condition, ") /RegistryName (http://www.color.org) /OutputCondition (Offset printing on coated paper) /Info (", conditionName, ") >>"] Nothing
       ]
         ++ [Object (groupAt i) ["<< /Type /OCG /Name ", textString name, " >>"] Nothing | kind == Layered, (i, name) <- zip [0 ..] names]
         ++ [Object (spotAt i) (separation ink) Nothing | (i, ink) <- zip [0 ..] spots]
         -- Everything overprints: a spot plate under the art must not be cut out by it.
         ++ [Object statesAt ["<< /Type /ExtGState /OP true /op true /OPM 1 >>"] Nothing]
         ++ concat [page (pageAt p) sheet | (p, sheet) <- zip [0 ..] sheets]
+
+    -- As the ICC's registry of printing conditions names them.
+    (condition, conditionName) = case press of
+      Fogra39 -> ("FOGRA39", "Coated FOGRA39")
+      Gracol -> ("CGATS TR 006", "Coated GRACoL 2006")
 
     catalog =
       ["<< /Type /Catalog /Pages 3 0 R"]

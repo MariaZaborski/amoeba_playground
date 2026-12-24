@@ -7,7 +7,8 @@ import Amoeba.Export.Crc (adler32)
 import Amoeba.Export.Deflate (zlibParts)
 import Amoeba.Plate
 import Amoeba.Print.Acsta
-import Amoeba.Print.Color (rgbToCmyk)
+import Amoeba.Print.Book
+import Amoeba.Print.Color (Press (..), rgbToCmyk)
 import Amoeba.Print.Image
 import Amoeba.Print.Kit (Kit (..), Tongue (..), fileStem)
 import Amoeba.Print.Path
@@ -19,7 +20,8 @@ import Amoeba.Print.Sheet
 import Data.Bits (shiftL, (.|.))
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Char8 as BC
-import Data.Maybe (isNothing)
+import Data.List (sort)
+import Data.Maybe (catMaybes, isNothing)
 import qualified Data.Text as T
 import Data.Word (Word8)
 import ExportSpec (inflate)
@@ -56,11 +58,33 @@ spec = describe "print kits" $ do
             | (i, j) <- [(i, j) | j <- [0 .. h - 1], i <- [0 .. w - 1]]
             , B.index white (j * w + i) > 0
             ]
+    it "leaves white out where the mask says so, and prints the back turned over" $ do
+      -- An opaque drawing; its back is red on the left as seen from behind; white only in the left half.
+      let (w, h) = (40, 40)
+          fill f = B.concat [f i | _ <- [1 .. h], i <- [0 .. w - 1]]
+          r = PlateRequest w h 0.5 2 Standee Nothing Nothing
+          base' = job r 3 0.1
+          made = base' {jobArt = (w, h), jobBack = Just (w, h), jobMask = Just (w, h), jobOptions = (jobOptions base') {optDpi = 150, optFiles = ["art", "white"]}}
+          front = fromBytes w h 4 (B.replicate (4 * w * h) 255)
+          back = fromBytes w h 4 (fill (\i -> B.pack (if i < 20 then [255, 0, 0, 255] else [0, 0, 255, 255])))
+          mask = fromBytes w h 1 (fill (\i -> B.singleton (if i < 20 then 255 else 0)))
+      case planAcsta made (B.replicate (w * h) 255) of
+        Left _ -> expectationFailure "no plate"
+        Right plan -> do
+          let files = [(T.drop 2 name, unpng (B.concat parts)) | (name, parts) <- kitFiles (acstaKit made plan [front, back, mask])]
+              inked rows = [(i, px) | row <- [rows !! (length rows `div` 2 - 30)], (i, px) <- zip [0 :: Int ..] row, last px > 0]
+              Just backs = inked <$> lookup "artwork-back.png" files
+              Just whites = inked <$> lookup "white.png" files
+              middle = let xs = map fst backs in (minimum xs + maximum xs) `div` 2
+          [take 3 px | (i, px) <- backs, i < middle - 3] `shouldSatisfy` all (== [0, 0, 255])
+          [take 3 px | (i, px) <- backs, i > middle + 3] `shouldSatisfy` all (== [255, 0, 0])
+          whites `shouldSatisfy` (not . null)
+          map fst whites `shouldSatisfy` all (<= middle + 2)
     it "never lays more ink than coated paper takes" $
-      property $ \r g b -> let (c, m, y, k) = rgbToCmyk True (r, g, b) in sum (map fromIntegral [c, m, y, k]) <= (3 * 255 + 8 :: Int)
+      forAll (elements [Fogra39, Gracol]) $ \press r g b -> let (c, m, y, k) = rgbToCmyk press True (r, g, b) in sum (map fromIntegral [c, m, y, k]) <= (3 * 255 + 8 :: Int)
     it "prints black with black ink alone, and white with none" $ do
-      rgbToCmyk True (0, 0, 0) `shouldBe` (0, 0, 0, 255)
-      rgbToCmyk True (255, 255, 255) `shouldBe` (0, 0, 0, 0)
+      map (\press -> rgbToCmyk press True (0, 0, 0)) [Fogra39, Gracol] `shouldBe` [(0, 0, 0, 255), (0, 0, 0, 255)]
+      map (\press -> rgbToCmyk press True (255, 255, 255)) [Fogra39, Gracol] `shouldBe` [(0, 0, 0, 0), (0, 0, 0, 0)]
 
   describe "riso" $ do
     let pinkBlue = [(1, 0.06, 0.45), (0, 0.19, 0.53)]
@@ -76,7 +100,7 @@ spec = describe "print kits" $ do
       let (w, h) = (64, 64)
           pink = [255, 71, 177, 255]
           picture = fromBytes w h 4 (B.pack (concat [if i >= 30 && i < 34 then [0, 0, 0, 255] else pink | _ <- [1 .. h], i <- [0 .. w - 1]]))
-          guide = guideFor table [1, 1] 1 1 3 picture
+          guide = guideFor table [1, 1] 1 False 1 3 picture
           plate c = imageRows (platePixels table guide 1 1 1 c (0, 0) (w, h) picture) 32 1
       B.unpack (B.take 4 (B.drop 30 (plate 1))) `shouldBe` [255, 255, 255, 255]
       B.unpack (B.take 4 (B.drop 30 (plate 0))) `shouldSatisfy` all (> 235)
@@ -85,7 +109,7 @@ spec = describe "print kits" $ do
       let (w, h) = (80, 80)
           one = inkTable 17 [(0, 0, 0)]
           picture = fromBytes w h 4 (B.pack (concat [if i < 40 || i == 60 || i == 61 then [0, 0, 0, 255] else [255, 255, 255, 255] | _ <- [1 .. h], i <- [0 .. w - 1]]))
-          guide = guideFor one [1] 0 0.8 8 picture
+          guide = guideFor one [1] 0 False 0.8 8 picture
           row j = imageRows (platePixels one guide 0 1 0.8 0 (0, 0) (w, h) picture) j 1
       B.index (row 40) 20 `shouldBe` 204
       B.index (row 0) 0 `shouldBe` 204
@@ -96,6 +120,27 @@ spec = describe "print kits" $ do
        in conjoin [counterexample "grey" (B.all (`elem` [0, 255]) dots), near 0.03 share (fromIntegral v / 255)]
     it "prints the lightest ink first and the line art last" $
       printOrder (risoJob [(0, 0, 0), (255, 232, 0), (0, 120, 191)] 2) `shouldBe` [1, 0, 2]
+    it "gives a line ink the lines alone, and takes them off the color inks" $ do
+      let (w, h) = (64, 64)
+          picture = fromBytes w h 4 (B.pack (concat [if i >= 20 && i < 44 then [0, 0, 0, 255] else [255, 71, 177, 255] | _ <- [1 .. h], i <- [0 .. w - 1]]))
+          three = inkTable 17 (pinkBlue ++ [(0, 0, 0)])
+          guide = guideFor three [1, 1, 1] 2 True 1 3 picture
+          at c i = B.index (imageRows (platePixels three guide 2 1 1 c (0, 0) (w, h) picture) 32 1) i
+      map (`at` 32) [0, 1, 2] `shouldBe` [0, 0, 255]
+      at 2 5 `shouldBe` 0
+    it "prints a tone as it was meant once the files make up for the gain" $ forAll (choose (0, 0.25)) $ \gain -> forAll (choose (0, 1)) $ \t ->
+      near 1e-6 (printed gain (compensated gain t)) t
+    it "puts every page of a book on one side, once" $ forAll genBook $ \b ->
+      sort (catMaybes (concatMap snd (bookSides b))) === [0 .. bookPages b - 1]
+    it "folds a booklet so that its pages follow each other" $ forAll genBook $ \b0 -> let b = b0 {bookFolded = True} in
+      -- Pages that share a leaf's two faces: the inner page of the front is behind the outer one of the back.
+      conjoin
+        [ counterexample (show (front, back)) ((and [abs (p - q) == 1 | (Just p, Just q) <- zip front (reverse back)]) && spine)
+        | (name, front) <- bookSides b
+        , Just sheet <- [T.stripSuffix "front" name]
+        , Just back <- [lookup (sheet <> "back") (bookSides b)]
+        , let spine = and [(p > q) /= bookRightToLeft b | [Just p, Just q] <- [front]]
+        ]
     it "gives every plate the same page, with the picture in the middle" $ property $ \wide -> forAll (choose (30, 260)) $ \a -> forAll (choose (30, 260)) $ \b ->
       let made = risoJob [(0, 0, 0)] 0
           o = (risoOptions made) {risoTrim = (a, b), risoFill = wide}
@@ -118,7 +163,7 @@ spec = describe "print kits" $ do
       let black = Ink Nothing (0, 0, 0, 255) (0, 0, 0)
           spot = Ink (Just "CutContour") (0, 255, 0, 0) (236, 0, 140)
           sheet = Sheet 150 (60, 40) (1, 1, 9, 6) [Layer "A" (Tint (0, 0) black (Image 60 40 1 (\_ n -> B.replicate (60 * n) 9))), Layer "B" (Picture (1, 1) (Image 20 20 5 (\_ n -> B.replicate (100 * n) 9))), Layer "C" (Lines (Stroke spot 0.1) [circle (4, 4) 2])]
-      mapM_ (\kind -> badOffsets (B.concat (pdfFile kind Cmyk "x" [sheet, sheet])) `shouldBe` []) [Layered, FlatX1a]
+      mapM_ (\kind -> badOffsets (B.concat (pdfFile kind Fogra39 Cmyk "x" [sheet, sheet])) `shouldBe` []) [Layered, FlatX1a]
     it "resamples to the same size without a change" $ forAll genPicture $ \(w, h, rgba) ->
       let opaque = B.pack [if i `mod` 4 == 3 then 255 else v | (i, v) <- zip [0 :: Int ..] (B.unpack rgba)]
        in imageRows (resample False (w, h) (fromBytes w h 4 opaque)) 0 h === opaque
@@ -129,20 +174,53 @@ spec = describe "print kits" $ do
       property $ \name -> let stem = fileStem "acsta" (T.pack name) in T.length stem <= 20 && not (T.null stem) && T.all (`elem` ("-" <> ['a' .. 'z'] <> ['A' .. 'Z'] <> ['0' .. '9'])) stem
     it "makes only the files that were asked for" $ do
       let made = risoJob [(0, 0, 0), (0, 120, 191)] 0
-          names wanted = map fst (kitFiles (risoKit made {risoOptions = (risoOptions made) {risoFiles = wanted}} ([], [0, 0]) (fromBytes 20 30 4 B.empty)))
+          names wanted = map fst (kitFiles (risoKit made {risoOptions = (risoOptions made) {risoFiles = wanted}} ([], [0, 0]) [fromBytes 20 30 4 B.empty]))
       names ["psd"] `shouldBe` ["zine_1_ink.psd", "zine_2_ink.psd"]
       names [] `shouldBe` []
+
+-- | The pixels of a PNG with four channels and unfiltered or simply filtered rows.
+unpng :: B.ByteString -> [[[Word8]]]
+unpng png = rows (B.replicate stride 0) raw
+  where
+    chunks bs
+      | B.length bs < 12 = []
+      | otherwise = let n = be (B.take 4 bs) in (B.take 4 (B.drop 4 bs), B.take n (B.drop 8 bs)) : chunks (B.drop (12 + n) bs)
+    be = B.foldl' (\n b -> n * 256 + fromIntegral b) 0
+    parts = chunks (B.drop 8 png)
+    width = maybe 0 (be . B.take 4) (lookup "IHDR" parts)
+    stride = 4 * width
+    raw = maybe B.empty id (inflate (B.drop 2 (B.concat [d | ("IDAT", d) <- parts])))
+    rows above bs = case B.uncons bs of
+      Nothing -> []
+      Just (filter', rest) ->
+        let row = B.pack (undo filter' (B.unpack above) (B.unpack (B.take stride rest)))
+         in [B.unpack (B.take 4 (B.drop (4 * i) row)) | i <- [0 .. width - 1]] : rows row (B.drop stride rest)
+    undo f above row = out
+      where
+        out = [v + guess f a b c | (v, a, b, c) <- zip4' row (replicate 4 0 ++ out) above (replicate 4 0 ++ above)]
+    zip4' (a : as) (b : bs) (c : cs) (d : ds) = (a, b, c, d) : zip4' as bs cs ds
+    zip4' _ _ _ _ = []
+    guess :: Word8 -> Word8 -> Word8 -> Word8 -> Word8
+    guess f a b c = case f of
+      0 -> 0
+      1 -> a
+      2 -> b
+      3 -> fromIntegral ((fromIntegral a + fromIntegral b :: Int) `div` 2)
+      _ -> let [x, y, z] = map fromIntegral [a, b, c] :: [Int]; p = x + y - z; (pa, pb, pc) = (abs (p - x), abs (p - y), abs (p - z)) in if pa <= pb && pa <= pc then a else if pb <= pc then b else c
 
 near :: Double -> Double -> Double -> Property
 near by a b = counterexample (show a <> " is not " <> show b) (abs (a - b) <= by)
 
 job :: PlateRequest -> Double -> Double -> AcstaJob
-job r deep play = AcstaJob "x" r deep 1 "oval" (10, 10) (Options Cmyk True 300 False 0.1 False False 0.1 True False False play En False [])
+job r deep play = AcstaJob "x" r deep 1 "oval" (10, 10) Nothing Nothing Nothing (Options Cmyk Fogra39 True 300 False 0.1 False False 0.1 True False False play False En False [])
 
 risoJob :: [(Word8, Word8, Word8)] -> Int -> RisoJob
 risoJob inks line =
-  RisoJob "zine" (20, 30) (20, 30) [RisoInk "ink" "Ink" rgb 1 | rgb <- inks] line (255, 255, 255) $
-    RisoOptions (297, 420) (277, 400) (100, 150) True 3 "sheet" "none" 150 0.85 False 71 False En []
+  RisoJob "zine" [Just (RisoPage (20, 30) (20, 30))] Nothing [RisoInk "ink" "Ink" rgb 1 | rgb <- inks] line False (255, 255, 255) $
+    RisoOptions (297, 420) (277, 400) (100, 150) True 3 "sheet" "none" 150 0.85 False 71 0 False En []
+
+genBook :: Gen Book
+genBook = Book <$> arbitrary <*> choose (2, 64) <*> arbitrary <*> pure 0
 
 genPicture :: Gen (Int, Int, B.ByteString)
 genPicture = do

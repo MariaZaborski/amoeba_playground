@@ -27,8 +27,10 @@ library
                     Amoeba.Plate.Grid
                     Amoeba.Plate.Outline
                     Amoeba.Print.Acsta
+                    Amoeba.Print.Book
                     Amoeba.Print.Color
                     Amoeba.Print.Fogra39
+                    Amoeba.Print.Gracol
                     Amoeba.Print.Image
                     Amoeba.Print.Kit
                     Amoeba.Print.Lettering
@@ -111,6 +113,6 @@ executable amoeba-print
   main-is:          Print.hs
   if arch(wasm32)
     build-depends:  amoeba, base, bytestring, text, ghc-experimental
-    ghc-options:    -no-hs-main -optl-mexec-model=reactor "-optl-Wl,--export=printAlloc,--export=printFree,--export=printPlan,--export=printBegin,--export=printNext,--export=printTake,--export=printError"
+    ghc-options:    -no-hs-main -optl-mexec-model=reactor "-optl-Wl,--export=printAlloc,--export=printFree,--export=printSides,--export=printPlan,--export=printBegin,--export=printNext,--export=printTake,--export=printError"
   else
     buildable:      False

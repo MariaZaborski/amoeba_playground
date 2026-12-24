@@ -3,14 +3,17 @@
     "version": 1,
     "tool": "riso",
     "name": "Zine",
-    "picture": {
-      "width": 48,
-      "height": 72
-    },
-    "small": {
-      "width": 48,
-      "height": 72
-    },
+    "pages": [
+      {
+        "width": 48,
+        "height": 72,
+        "small": {
+          "width": 48,
+          "height": 72
+        }
+      }
+    ],
+    "book": null,
     "inks": [
       {
         "file": "fluopink",
@@ -34,6 +37,7 @@
       }
     ],
     "linePlate": 1,
+    "linesOnly": false,
     "paper": [
       244,
       239,
@@ -60,6 +64,7 @@
       "solidLimit": 0.85,
       "dots": false,
       "lpi": 71,
+      "gain": 0,
       "listed": false,
       "language": "en",
       "files": [

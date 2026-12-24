@@ -232,7 +232,16 @@ fitCubics tolerance ps from to = go (IM.fromDistinctAscList (zip [0 ..] ps)) 0 (
           | otherwise = refine (left - 1) (zipWith (closer curve) run ts)
           where
             curve = leastSquares run ts leave arrive
-            (e, k) = maximum (zip (zipWith (\p t -> norm (cubicAt curve t .-. p)) run ts) [0 ..])
+            (e, k) = maximum (zip (zipWith (\p t -> norm (cubicAt curve t .-. p)) run ts) [0 ..] ++ zip (zipWith between (zip run ts) (drop 1 (zip run ts))) [0 ..])
+            -- The curve can pass by the points and still swing out from one to the next.
+            between (p, t) (r, u) = toSegment p r (cubicAt curve ((t + u) / 2))
+
+-- | How far a point is from the straight line between two others.
+toSegment :: Point -> Point -> Point -> Double
+toSegment p q x = norm (x .-. p .-. t *. along)
+  where
+    along = q .-. p
+    t = max 0 (min 1 (dot (x .-. p) along / max 1e-12 (dot along along)))
 
 -- | Each point's share of the way along the points.
 chordLengths :: [Point] -> [Double]
@@ -265,8 +274,9 @@ leastSquares ps ts leave arrive = (p, p .+. alpha *. leave, q .+. beta *. arrive
     x1 = total (\(_, b, r) -> dot b r)
     det = c00 * c11 - c01 * c01
     third = norm (q .-. p) / 3
+    long = sum (zipWith (\u v -> norm (v .-. u)) ps (drop 1 ps)) -- handles longer than the run itself make loops
     (alpha, beta)
-      | abs det < 1e-12 || a < 1e-3 * third || b < 1e-3 * third = (third, third)
+      | abs det < 1e-12 || a < 1e-3 * third || b < 1e-3 * third || max a b > long = (third, third)
       | otherwise = (a, b)
       where
         a = (x0 * c11 - x1 * c01) / det

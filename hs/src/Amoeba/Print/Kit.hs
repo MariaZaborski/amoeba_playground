@@ -80,17 +80,17 @@ said _ en _ = en
 sheetText :: [Text] -> [B.ByteString]
 sheetText ls = [B.pack [0xef, 0xbb, 0xbf], TE.encodeUtf8 (T.concat (map (<> "\r\n") ls))]
 
--- | A dimension line at a height, from one x to another, with its length written under it.
-across :: Double -> Double -> Double -> [[Point]]
-across y = dimension y (y - 4)
+-- | A dimension line at a height, from one x to another, with its length written under it, in inches or millimetres.
+across :: Bool -> Double -> Double -> Double -> [[Point]]
+across inches y = dimension inches y (y - 4)
 
 -- | The same at an x, from one y to another, with its length written upwards on its left.
-upward :: Double -> Double -> Double -> [[Point]]
-upward x from to = map (map (\(a, b) -> (-b, a))) (dimension (-x) (1.6 - x) from to)
+upward :: Bool -> Double -> Double -> Double -> [[Point]]
+upward inches x from to = map (map (\(a, b) -> (-b, a))) (dimension inches (-x) (1.6 - x) from to)
 
-dimension :: Double -> Double -> Double -> Double -> [[Point]]
-dimension y baseline from to =
+dimension :: Bool -> Double -> Double -> Double -> Double -> [[Point]]
+dimension inches y baseline from to =
   [[(from, y), (to, y)], [(from, y - 1), (from, y + 1)], [(to, y - 1), (to, y + 1)]]
     ++ lettering ((from + to - letteringWidth 2.4 text) / 2, baseline) 2.4 text
   where
-    text = T.unpack (num 1 (to - from)) ++ " mm"
+    text = T.unpack (if inches then num 2 ((to - from) / 25.4) <> " in" else num 1 (to - from) <> " mm")

@@ -13,7 +13,8 @@
 -- sorted by file name. A links input is an object with @timing@ and @link@. A plate input is an
 -- object with @request@ and @alpha@ (rows of @#@, @+@ and @.@), and its result
 -- also has @fieldCrc@. A print input is an object with @job@, @colors@ (one-letter names of RGBA colors) and
--- @rows@ (those letters, a picture), and its result is the plan with @crcs@, one for each file.
+-- @rows@ (those letters, a picture), perhaps with @more@ pictures of the job as such rows and @mask@, where white may
+-- go, as rows of @#@ and @.@; its result is the plan with @crcs@, one for each file.
 module Main (main) where
 
 import Amoeba.Api (cutPlateJson, evaluateJson, readLinkJson, risoFramesJson)
@@ -65,18 +66,25 @@ kinds =
               Just (Object answer) -> encode (KM.insert "fieldCrc" (toJSON (if B.null field then 0 else crc32 field)) answer)
               _ -> result
       _ -> notAnInput
-    -- The picture stands for itself and for the small copy the plan is made from.
+    -- The pictures stand for themselves and for the small copies the plan is made from.
     printInput input = case decode input of
       Just (Object o) | Just (Array rows) <- KM.lookup "rows" o, Just (Object colors) <- KM.lookup "colors" o ->
         let color c = maybe [0, 0, 0, 0] (maybe [0, 0, 0, 0] id . decode . encode) (KM.lookup (K.fromString [c]) colors)
-            pixels = [color c | String row <- toList rows, c <- T.unpack row]
+            picture more = [color c | String row <- toList more, c <- T.unpack row]
+            pixels = picture rows
+            others = case KM.lookup "more" o of
+              Just (Array pictures) -> concat [concat (picture other) | Array other <- toList pictures]
+              _ -> []
+            mask = case KM.lookup "mask" o of
+              Just (Array lines_) -> [alphaOf c | String row <- toList lines_, c <- T.unpack row]
+              _ -> []
             job = part "job" o
             small = case decode job of
               Just (Object j) | KM.lookup "tool" j == Just (String "acsta") -> concatMap (drop 3) pixels
-              _ -> concat pixels
+              _ -> concat pixels ++ others
          in case planJob job (B.pack small) of
               Left e -> planError e
-              Right plan -> case (decode (planAnswer plan), planFiles plan (B.pack (concat pixels))) of
+              Right plan -> case (decode (planAnswer plan), planFiles plan (B.pack (concat pixels ++ others ++ mask))) of
                 (Just (Object answer), Just files) -> encode (KM.insert "crcs" (toJSON (map (crc32 . B.concat . snd) files)) answer)
                 _ -> notAnInput
       _ -> notAnInput
