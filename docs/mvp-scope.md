@@ -121,7 +121,7 @@ The MVP has two modes (black-and-white manga and risograph), an animated loop of
 ### Outputs
 
 - PNG of the simulation (still) and MP4/GIF of the loop.
-- Real separations according to the mode (table above), in a ZIP with standardized names.
+- Real separations according to the mode (table above), in a ZIP with standardized names. **(updated)** The print kit makes a grey page per ink as PDF, PSD or PNG, with marks, bleed, a limit for large solids and dots of pure black if a studio wants them, plus a proof and an info sheet. Black-and-white manga goes through the same kit, with one ink and dots.
 
 ### Haskell's part
 
@@ -142,7 +142,7 @@ CMYK mode and PSD (v1.1), zine and booklet imposition (Spectrolite already does 
 
 ## 3. Acsta studio
 
-Version 1 covers a standee with a base and a keychain, with a 3D preview for promotion and production files for any print shop. It comes after the riso tool, once the Haskell module, the WebAssembly build and CI are proven. **(updated)** The first release is the look for posting: the standee and the keychain in 3D, the turning loop and the stills. The print-shop files (white plate layers, SVG, PDF) come after it.
+Version 1 covers a standee with a base and a keychain, with a 3D preview for promotion and production files for any print shop. It comes after the riso tool, once the Haskell module, the WebAssembly build and CI are proven. **(updated)** The first release is the look for posting: the standee and the keychain in 3D, the turning loop and the stills. The print-shop files (white plate layers, SVG, PDF) came after it, as the print kit.
 
 | Phase | Scope |
 |---|---|
@@ -158,18 +158,19 @@ Version 1 covers a standee with a base and a keychain, with a 3D preview for pro
 ### Features of v1
 
 - **Cut line:** contour taken from the alpha, smoothed, with an offset in mm. **(updated)** In the first release. Loose parts of a drawing are joined with narrow bridges of clear acrylic, so the piece stays whole.
-- **白版 (white plate):** generated from the alpha with a shrink in mm; a brush to paint and erase areas by hand. **(updated)** The first release has one slider for how much white is behind the ink, from full to none; the plate itself and the brush come with the print files.
-- **Standee base:** ready-made shapes (oval, rectangle, rounded) with a slot sized by the acrylic thickness; accepts the artist's art. **(updated)** The first release has the three shapes, all clear; art on the base waits.
+- **白版 (white plate):** generated from the alpha with a shrink in mm; a brush to paint and erase areas by hand. **(updated)** The first release has one slider for how much white is behind the ink, from full to none; the plate itself is in the print kit, and the brush waits.
+- **Standee base:** ready-made shapes (oval, rectangle, rounded) with a slot sized by the acrylic thickness; accepts the artist's art. **(updated)** The first release has the three shapes, all clear, with a tab and a slot whose sizes can be set; art on the base waits.
 - **Keychain:** a placeable hole with configurable diameter and minimum margin. **(updated)** The hole, its ring and its place are in the first release.
-- **Generic print-shop parameters:** thickness (mm), DPI, cut offset, bleed and white shrink, with presets saved in the URL. **(updated)** The first release has size, thickness and clear margin; DPI, bleed and white shrink come with the print files.
+- **Generic print-shop parameters:** thickness (mm), DPI, cut offset, bleed and white shrink, with presets saved in the URL. **(updated)** The first release has size, thickness and clear margin; DPI, white shrink, slot play, colors and names are in the print kit, which remembers them on the device instead of the URL. There is no bleed: the art ends inside the clear margin.
 - **3D preview:** an extruded piece with translucent material, 360° rotation and adjustable light. **(updated)** In the first release, on a cutting mat, a plain colour or nothing. Light bends through the plate, gathers in its edges and carries the colours of the ink onto the table; the back shows the front mirrored.
 
 ### Outputs
 
-- Cut line as SVG.
-- PDF with separate layers: art, 白版 and cut.
+- Cut line as SVG. **(updated)** Also DXF.
+- PDF with separate layers: art, 白版 and cut. **(updated)** Also a PDF with a page per plate and a PSD with layers.
 - One PNG per layer.
-- MP4 and GIF of the 360° rotation. **(updated)** Also APNG with transparency, PNG frames in a ZIP and a still PNG. These are the first release's exports; the three above wait.
+- **(updated)** A picture of the piece with its sizes and an info sheet for the shop. All of these are in the print kit's ZIP.
+- MP4 and GIF of the 360° rotation. **(updated)** Also APNG with transparency, PNG frames in a ZIP and a still PNG. These were the first release's exports.
 
 ### Haskell's part
 
