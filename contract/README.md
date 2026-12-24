@@ -273,9 +273,66 @@ With y down, a positive `rotation` turns the plate clockwise as seen on the page
 
 `frames` has `frames` entries, each with `inks` plates in ink order; `creases` is in `k` order; `tornCorner` is `null` when there is none. Errors have the same shape as in `evaluate`.
 
+## Plate
+
+```
+cutPlate(request, alpha) -> result, field
+```
+
+Acsta studio cuts an acrylic plate from a drawing: the outline of the cut, the foot of a standee or the hole of a keychain, and the distance field the renderer follows light with. `alpha` is the drawing's alpha, one byte per cell, top row first. All lengths are millimetres, x to the right and **y up**.
+
+```json
+{ "version": 1, "piece": "keychain", "width": 440, "height": 380, "mmPerCell": 0.22727, "margin": 2.8, "hole": { "at": 0, "diameter": 3 } }
+```
+
+Validation, checked in this order; the first failure is reported. As in `evaluate`, text that does not parse as a JSON object with these fields and types is `badJson` at `""`. Unknown extra fields are ignored.
+
+| Field | Rule | Error code |
+|---|---|---|
+| `version` | equals 1 | `badVersion` |
+| `piece` | `"standee"` or `"keychain"` | `badValue` |
+| `width`, `height` | integer, 1 to 440 | `badValue` |
+| `mmPerCell` | number, 0.05 to 0.5 (a coarser grid would smooth small dots away) | `badValue` |
+| `margin` | number, 1 to 6: clear acrylic between the drawing and the cut | `badValue` |
+| `hole` | an object for a keychain, `null` for a standee | `badValue` |
+| `hole.at` | number, 0 to 1: where along the outline | `badValue` |
+| `hole.diameter` | number, 2 to 6 | `badValue` |
+| the alpha bytes | exactly `width × height` of them | `badValue` at `alpha` |
+| the alpha bytes | at least one is 26 or more | `emptyDrawing` at `alpha` |
+
+With `close = 4.5`. "Grow by d" keeps the cells within `d` of the set, "shrink by d" removes the cells within `d` of its outside; distances are Euclidean, between cell centres.
+
+```
+1. ink    = cells with alpha >= 26, on a grid padded on every side by ceil((margin + close + 12) / mmPerCell) cells
+2. plate  = grow(ink, margin + close), then shrink(close)
+3. joints = the minimum spanning tree over the plate's connected parts (4-connected), by the distance between their
+            nearest cells; each joint adds every cell within 2.5 of the segment between those two cells.
+            bridges = number of joints. If there are any: plate = grow(plate, close), then shrink(close)
+4. standee:  the lower edge of the drawing's lowest inked row lies margin + 1 above y = 0. Over the ink in the lowest 8% of the
+             inked rows (at least one), span = [leftmost, rightmost cell edge]. footWidth = max(25, span length); x = 0 is
+             the span's middle. Add the rectangle footWidth wide from y = 0 to margin + 5
+   keychain: x = 0, y = 0 is the middle of the alpha grid. Walk the plate's outline (made as in 6 and 7) clockwise from its highest
+             point (the leftmost on a tie) to the fraction `at` of its length. The hole's centre is that point moved
+             outward by diameter / 2. Add the disc of radius diameter / 2 + 2.5 around it
+5. fill every inner gap
+6. field   = signed distance, negative inside, then a box blur of radius 2 cells, twice
+7. outline = the zero line of the field by marching squares: one closed loop, counterclockwise, first point not repeated
+8. keychain: field = max(field, diameter / 2 - distance to the hole's centre). `outline` does not include the hole
+```
+
+```
+{ "ok": true, "version": 1, "grid": [w, h], "box": [x, y, width, height], "drawing": [x, y, width, height],
+  "outline": [[x, y], ...], "bridges": n, "footWidth": mm or null,
+  "hole": { "center": [x, y], "diameter": mm } or null }
+```
+
+`field` is `w × h` little-endian 32-bit floats, **bottom row first**, one per cell, covering `box`. `drawing` is where the alpha grid lies. Boxes give their lower left corner. Errors have the same shape as in `evaluate`, with an empty field.
+
+In the wasm module, the page writes the alpha into memory from `coreAlloc(n)`, calls `cutPlate(requestJson, pointer, n)`, which returns the result as JSON, and copies the field out with `coreTake(pointer)`, `4 · w · h` bytes. `coreFree(pointer)` frees what `coreAlloc` gave.
+
 ## Golden files
 
-`contract/examples/NAME.request.json` is written by hand. `contract/examples/NAME.result.json` is written by the Haskell `golden` command and never by hand. Both test suites load every pair. Integers and strings must match exactly; other numbers within `1e-9`. `contract/links/NAME.input.json` (`{timing, link}`) and `NAME.result.json` work the same way for `readLink`. `contract/riso/NAME.request.json` and `NAME.result.json` work the same way for `risoFrames`.
+`contract/examples/NAME.request.json` is written by hand. `contract/examples/NAME.result.json` is written by the Haskell `golden` command and never by hand. Both test suites load every pair. Integers and strings must match exactly; other numbers within `1e-9`. `contract/links/NAME.input.json` (`{timing, link}`) and `NAME.result.json` work the same way for `readLink`. `contract/riso/NAME.request.json` and `NAME.result.json` work the same way for `risoFrames`. `contract/plate/NAME.input.json` (`{request, alpha}`, where `alpha` is rows of `#` for 255, `+` for 60 and `.` for 0) and `NAME.result.json` work the same way for `cutPlate`; their result also has `fieldCrc`, the CRC-32 of the field's bytes, 0 on an error.
 
 ## GIF and APNG export
 
