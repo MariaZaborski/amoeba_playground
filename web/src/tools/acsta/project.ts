@@ -1,0 +1,72 @@
+// An Acsta project: every setting of the page, as plain data. Undo snapshots it and links carry it.
+import type { PlateRequest } from '../../core/contract';
+
+export interface AcstaProject {
+  piece: 'standee' | 'keychain';
+  /** The drawing's longer side, in millimetres. */
+  size: number;
+  /** Millimetres. */
+  thickness: number;
+  /** Clear acrylic between the drawing and the cut, in millimetres. */
+  margin: number;
+  base: 'oval' | 'rectangle' | 'rounded';
+  /** Where along the outline the hole is, 0 to 1 clockwise from the top. */
+  holeAt: number;
+  holeDiameter: number;
+  /** Opacity of the white behind the ink, 0 to 1. */
+  white: number;
+  /** Where the light comes from, in degrees: 0 is straight behind the piece, negative is left. */
+  lightTurn: number;
+  lightStrength: number;
+  /** How much brighter than in real life the light bent onto the table is. */
+  tableLight: number;
+  background: 'mat' | 'color' | 'transparent';
+  /** #rrggbb */
+  backgroundColor: string;
+  frame: 'square' | '4:5' | '9:16';
+  /** The piece's turn on the table, in radians. */
+  turn: number;
+  /** How far the camera looks down, in degrees. */
+  pitch: number;
+  spinning: boolean;
+}
+
+export function defaultProject(reducedMotion: boolean): AcstaProject {
+  return {
+    piece: 'standee',
+    size: 100,
+    thickness: 4,
+    margin: 2.8,
+    base: 'oval',
+    holeAt: 0,
+    holeDiameter: 3,
+    white: 1,
+    lightTurn: -38,
+    lightStrength: 1,
+    tableLight: 10,
+    background: 'mat',
+    backgroundColor: '#e8e2da',
+    frame: 'square',
+    turn: 0.5,
+    pitch: 13,
+    spinning: !reducedMotion,
+  };
+}
+
+/** What the Haskell core needs to cut this project's plate from a drawing on the given grid. */
+export function plateRequest(p: AcstaProject, d: { gridWidth: number; gridHeight: number }): PlateRequest {
+  return {
+    version: 1,
+    piece: p.piece,
+    width: d.gridWidth,
+    height: d.gridHeight,
+    mmPerCell: p.size / Math.max(d.gridWidth, d.gridHeight),
+    margin: p.margin,
+    hole: p.piece === 'keychain' ? { at: p.holeAt, diameter: p.holeDiameter } : null,
+  };
+}
+
+/** The size of exports, in pixels. */
+export function frameSize(frame: AcstaProject['frame']): { width: number; height: number } {
+  return { width: 1080, height: { square: 1080, '4:5': 1350, '9:16': 1920 }[frame] };
+}

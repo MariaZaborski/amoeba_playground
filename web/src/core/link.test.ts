@@ -21,6 +21,7 @@ test('text goes through a link and comes back the same', async () => {
 
 test('a link says which tool made it', () => {
   expect(linkTool(JSON.stringify({ version: 1, tool: 'riso', seed: 1 }))).toBe('riso');
+  expect(linkTool(JSON.stringify({ version: 1, tool: 'acsta', piece: 'standee' }))).toBe('acsta');
   expect(linkTool(JSON.stringify({ version: 1, intense: false, impacts: [], holds: [] }))).toBe('impact'); // Impact links have no tool field
 });
 
