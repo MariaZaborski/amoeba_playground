@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { alphaBounds, GRID_CELLS, gridSize, QUICK_CELLS } from './drawing';
+import { alphaBounds, GRID_CELLS, gridAlpha, gridSize, QUICK_CELLS } from './drawing';
 import { RANGES } from './link';
 
 const picture = (alphaAt: (x: number, y: number) => number) => {
@@ -31,4 +31,22 @@ test('a picture without transparency is opaque', () => {
 test('the quick grid stays as fine as the contract asks, at every size', () => {
   expect(QUICK_CELLS).toBeLessThan(GRID_CELLS);
   expect(RANGES.size[1] / QUICK_CELLS).toBeLessThanOrEqual(0.5);
+});
+
+test('one pixel of a large drawing is still on the grid', () => {
+  const [width, height] = [1920, 960];
+  const rgba = new Uint8ClampedArray(4 * width * height);
+  rgba[4 * (700 * width + 1301) + 3] = 200;
+  for (const cells of [GRID_CELLS, QUICK_CELLS]) {
+    const { alpha, gridWidth } = gridAlpha(rgba, width, height, cells);
+    const cell = Math.floor((700 * cells) / width) * gridWidth + Math.floor((1301 * cells) / width);
+    expect(alpha[cell]).toBe(200);
+    expect(alpha.filter((v) => v > 0).length).toBeLessThanOrEqual(4);
+  }
+});
+
+test('a drawing smaller than the grid fills the cells its pixels cover', () => {
+  const { alpha, gridWidth, gridHeight } = gridAlpha(new Uint8ClampedArray([0, 0, 0, 255, 0, 0, 0, 0]), 2, 1, 4);
+  expect([gridWidth, gridHeight]).toEqual([4, 2]);
+  expect(Array.from(alpha)).toEqual([255, 255, 0, 0, 255, 255, 0, 0]);
 });

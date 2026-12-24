@@ -47,6 +47,8 @@
   let view = $state({ width: 0, height: 0 }); // the room for the preview, in CSS pixels
   let spun = 0; // how far the piece has turned by itself since the project's angle
 
+  let opened = 0; // files opened so far; only the last one counts
+  let opening = $state(false);
   let dropping = $state(0);
   let message = $state('');
   let noWebgl = $state(false);
@@ -58,8 +60,7 @@
   let exportSettings = $state<ExportSettings>(defaultSettings(1, 1));
   let codecs = $state<VideoCodecChoice[]>([]);
   let estimate = $state<{ busy: boolean; bytes: number | null }>({ busy: false, bytes: null });
-  let estimateToken = 0;
-  let estimating = $state.raw<Promise<unknown> | null>(null); // an estimate drawing on the canvas, which an export waits for
+  let estimateAbort: AbortController | null = null; // stops the estimate that is drawing on the canvas
   let progress = $state<{ done: number; total: number } | null>(null);
   let exportAbort: AbortController | null = null;
 
@@ -73,8 +74,9 @@
     const k = Math.min(view.width / frame.width, view.height / frame.height, 1);
     return { width: Math.max(1, Math.floor(frame.width * k)), height: Math.max(1, Math.floor(frame.height * k)) };
   });
-  const busy = $derived(progress !== null); // an export is drawing; the project stays as it was when it started
-  const borrowed = $derived(exportOpen || busy || estimating !== null); // the canvas is an export's or an estimate's
+  const busy = $derived(progress !== null); // an export is drawing
+  // From opening the export dialog to the end of the export, the canvas is the export's and the piece stays as it is.
+  const locked = $derived(exportOpen || busy);
   const exportSize = $derived(draft ? { width: frame.width / 3, height: frame.height / 3 } : frame);
   const bridges = $derived(piece?.plate.bridges ?? 0);
 
@@ -98,13 +100,13 @@
   }
 
   function undo() {
-    if (busy) return;
+    if (locked) return;
     const step = history.undo();
     if (step?.kind === 'project') goTo(stepTo(step.before, step.after, project));
   }
 
   function redo() {
-    if (busy) return;
+    if (locked) return;
     const step = history.redo();
     if (step?.kind === 'project') goTo(stepTo(step.after, step.before, project));
   }
@@ -131,7 +133,7 @@
   const grid = $derived(sliding ? drawing?.quickGrid : drawing?.grid);
   // The drawing's number and the request: the first tells an answer for this drawing from one for the drawing before.
   const wanted = $derived(grid ? `${drawing!.number} ${JSON.stringify(plateRequest(project, grid))}` : null);
-  const ready = $derived(piece !== null && answered === wanted && !sliding);
+  const ready = $derived(piece !== null && answered === wanted && !sliding && !opening);
 
   $effect(() => {
     if (grid && wanted) ask?.(wanted, JSON.parse(wanted.slice(wanted.indexOf(' '))), grid.alpha);
@@ -162,8 +164,8 @@
       raf = requestAnimationFrame(tick);
       const elapsed = now - last;
       last = now;
-      if (borrowed) drawn = '';
-      if (!renderer || !piece || gpuLost || view.width === 0 || borrowed) return;
+      if (locked) drawn = '';
+      if (!renderer || !piece || gpuLost || view.width === 0 || locked) return;
       if (project.spinning && !drag) spun += (Math.min(elapsed, 100) / 1000) * SPIN;
       const p = atThisMoment();
       const size = { width: Math.round(shown.width * devicePixelRatio), height: Math.round(shown.height * devicePixelRatio) };
@@ -206,7 +208,7 @@
   }
 
   function onPointerDown(e: PointerEvent) {
-    if (e.button !== 0 || drag || busy) return;
+    if (e.button !== 0 || drag || locked) return;
     canvas.setPointerCapture(e.pointerId);
     settleTurn();
     drag = { id: e.pointerId, x: e.clientX, y: e.clientY, from: project };
@@ -224,7 +226,7 @@
 
   function onCanvasKey(e: KeyboardEvent) {
     const step = { ArrowLeft: [-10, 0], ArrowRight: [10, 0], ArrowUp: [0, -10], ArrowDown: [0, 10] }[e.key];
-    if (!step || busy) return;
+    if (!step || locked) return;
     e.preventDefault();
     settleTurn();
     commit(turned(project, step[0], step[1]));
@@ -237,10 +239,16 @@
 
   // ---------- preset links ----------
 
+  // A link that arrives during an export is read when it ends.
+  $effect(() => {
+    if (!locked) untrack(readHashLink);
+  });
+
   async function readHashLink() {
     const { hash } = location;
-    if (!hash.startsWith(LINK_PREFIX) || busy) return; // read again when the export ends
+    if (!hash.startsWith(LINK_PREFIX) || locked) return;
     const text = await decodeLink(hash);
+    if (locked) return;
     window.history.replaceState(null, '', location.pathname + location.search);
     const tool = text && linkTool(text);
     const other = tool && tool !== 'acsta' ? tool : null;
@@ -268,20 +276,20 @@
 
   // ---------- export ----------
 
-  /** Draws the project as it was when the export or estimate started. */
+  /** Draws the project as it was when the export or estimate started, until the signal is aborted. */
   type Draw = (turn: number, samples: number) => Promise<void>;
 
-  function drawer(): Draw {
+  function drawer(signal: AbortSignal): Draw {
     const p = atThisMoment();
     const size = exportSize;
     return (turn, samples) => {
       if (!renderer) throw new Error('the graphics are not available');
-      return renderer.drawClean({ ...p, turn }, size, draft ? 1 : samples);
+      return renderer.drawClean({ ...p, turn }, size, draft ? 1 : samples, signal);
     };
   }
 
   async function openExport() {
-    if (!ready || busy) return;
+    if (!ready || locked) return;
     settleTurn();
     const formats = exportFormats(project);
     const format = formats.includes(exportSettings.format) ? exportSettings.format : formats[0];
@@ -294,16 +302,16 @@
   $effect(() => {
     if (!exportOpen) return;
     const settings = $state.snapshot(exportSettings);
-    const token = ++estimateToken;
+    const abort = (estimateAbort = new AbortController());
     estimate = { busy: true, bytes: untrack(() => estimate.bytes) };
     const timer = setTimeout(async () => {
-      const run = estimateBytes(drawer(), settings).catch(() => null);
-      estimating = run;
-      const bytes = await run;
-      if (estimating === run) estimating = null;
-      if (token === estimateToken) estimate = { busy: false, bytes };
+      const bytes = await estimateBytes(drawer(abort.signal), settings).catch(() => null);
+      if (!abort.signal.aborted) estimate = { busy: false, bytes };
     }, 250);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      abort.abort();
+    };
   });
 
   async function estimateBytes(draw: Draw, settings: ExportSettings): Promise<number | null> {
@@ -324,23 +332,27 @@
   const animatedLook = ({ lossless, colors, dither, scale }: ExportSettings['apng']) => ({ colors: lossless ? 0 : colors, dither, scale });
 
   function startExport() {
+    if (busy) return;
+    const abort = (exportAbort = new AbortController());
+    const { signal } = abort;
     const settings = $state.snapshot(exportSettings);
     const timing = exportTiming(project, settings.format);
     const frameCount = timing.frameTimes.length;
-    const drawAt = drawer();
+    const drawAt = drawer(signal);
     const draw = (i: number) => drawAt(timing.turnAt(i), FRAME_SAMPLES);
     const drawAny = (i: number) => drawAt(timing.turnAt(i), 2); // to choose a palette from
-    const common = { canvas, frameCount, frameTimes: timing.frameTimes, durationUs: timing.durationUs, draw, onProgress };
+    const common = { canvas, frameCount, frameTimes: timing.frameTimes, durationUs: timing.durationUs, draw, onProgress, signal };
+    const run = (make: () => Promise<ExportResult>, fileName: string, total = frameCount) => runExport(abort, drawAt, make, fileName, total);
     if (settings.format === 'mp4') {
-      runExport(drawAt, (signal) => exportMp4({ ...common, codec: settings.mp4.codec, quality: settings.mp4.quality, signal }), 'acsta-turn.mp4', frameCount);
+      run(() => exportMp4({ ...common, codec: settings.mp4.codec, quality: settings.mp4.quality }), 'acsta-turn.mp4');
     } else if (settings.format === 'gif') {
-      runExport(drawAt, (signal) => exportAnimated({ ...common, drawAny, format: 'gif', ...settings.gif, signal }), 'acsta-turn.gif', frameCount);
+      run(() => exportAnimated({ ...common, drawAny, format: 'gif', ...settings.gif }), 'acsta-turn.gif');
     } else if (settings.format === 'apng') {
-      runExport(drawAt, (signal) => exportAnimated({ ...common, drawAny, format: 'apng', ...animatedLook(settings.apng), signal }), 'acsta-turn.png', frameCount);
+      run(() => exportAnimated({ ...common, drawAny, format: 'apng', ...animatedLook(settings.apng) }), 'acsta-turn.png');
     } else if (settings.format === 'zip') {
-      runExport(drawAt, (signal) => exportFrames({ canvas, frameCount, draw, onProgress, signal }), 'acsta-turn-15fps.zip', frameCount);
+      run(() => exportFrames(common), 'acsta-turn-15fps.zip');
     } else {
-      runExport(drawAt, async () => {
+      run(async () => {
         await drawAt(project.turn, STILL_SAMPLES);
         return { ok: true, blob: await canvasToPng(canvas) };
       }, 'acsta.png', 1);
@@ -349,23 +361,21 @@
 
   const onProgress = (done: number, total: number) => (progress = { done, total });
 
-  async function runExport(draw: Draw, run: (signal: AbortSignal) => Promise<ExportResult>, fileName: string, total: number) {
-    if (busy) return;
-    const abort = (exportAbort = new AbortController());
+  async function runExport(abort: AbortController, draw: Draw, make: () => Promise<ExportResult>, fileName: string, total: number) {
+    estimateAbort?.abort(); // it draws on the same canvas
     progress = { done: 0, total };
     exportOpen = false;
     message = '';
     let result: ExportResult;
     try {
-      await estimating; // the estimate draws on the same canvas
       await draw(project.turn, 1); // the encoders take their size from the canvas
-      result = await run(abort.signal);
+      result = await make();
     } catch (e) {
       result = { ok: false, reason: 'failed', detail: String(e) };
     }
     progress = null;
     exportAbort = null;
-    readHashLink();
+    if (abort.signal.aborted) return;
     if (result.ok) save(result.blob, fileName);
     else if (result.reason === 'unsupported') message = t('impact.exportUnsupported');
     else if (result.reason === 'failed') message = t('impact.exportFailed');
@@ -382,25 +392,30 @@
   // ---------- input ----------
 
   async function openFile(file: File | null) {
-    if (!file || busy) return;
+    if (!file || locked) return;
     if (!acceptStill(file.type)) {
       message = t('acsta.unsupported');
       return;
     }
     if (!renderer) return;
+    const number = ++opened;
+    opening = true;
     message = t('acsta.opening');
     try {
       const image = await decodeStill(file);
       const next = prepareDrawing(image);
       image.close();
+      if (number !== opened) return;
       if (!next) {
         message = t('acsta.empty');
         return;
       }
-      drawing = { ...next, number: (drawing?.number ?? 0) + 1 };
+      drawing = { ...next, number };
       if (linkNote === t('acsta.link.waiting')) linkNote = '';
     } catch {
-      message = t('acsta.decodeFailed');
+      if (number === opened) message = t('acsta.decodeFailed');
+    } finally {
+      if (number === opened) opening = false;
     }
   }
 
@@ -429,7 +444,6 @@
       });
     }
     createPlateClient().then((c) => (c ? (client = c) : (noCore = true)));
-    readHashLink();
     window.addEventListener('hashchange', readHashLink);
     takeSharedFile().then((file) => file && openFile(file));
     const stop = startDrawing();

@@ -24,8 +24,8 @@ export interface AcstaRenderer {
   draw(p: AcstaProject, size: Size, opts?: { samples?: number; scale?: number }): void;
   /** Adds one sample to the last picture; false once it has 48. */
   refine(): boolean;
-  /** draw with many samples, yielding to the browser every 4. */
-  drawClean(p: AcstaProject, size: Size, samples: number): Promise<void>;
+  /** draw with many samples, yielding to the browser every 4. Once `signal` is aborted it draws nothing more. */
+  drawClean(p: AcstaProject, size: Size, samples: number, signal?: AbortSignal): Promise<void>;
   onLost(cb: () => void): void;
   onRestored(cb: () => void): void;
   dispose(): void;
@@ -48,6 +48,8 @@ const EYE_DISTANCE = 320;
 const TABLE_HALF = 130;
 const HALF_VIEW = Math.tan((14 * Math.PI) / 180);
 const LIGHT_HEIGHT = 0.76;
+/** Room left at the sides of a wide piece. */
+const EDGE_ROOM = 1.05;
 
 /** The base that carries a foot, in millimetres. */
 export function baseSize(footWidth: number, drawingWidth: number): { width: number; depth: number } {
@@ -86,6 +88,15 @@ export function ringThrough(hole: { center: [number, number]; diameter: number }
   const away: [number, number] = length > 1e-6 ? [ax / length, ay / length] : [0, 1];
   const out = radius - bend / 2;
   return { center: [x + away[0] * out, y + away[1] * out], away, radius, wire: WIRE_RADIUS };
+}
+
+/**
+ * How far the eye must be from the point it looks at for these points to stay in the picture through a whole turn.
+ * Each is its distance from the axis and its height over that point; `across` is the tangent of half the view's width.
+ */
+export function eyeDistance(points: [number, number][], pitch: number, across: number): number {
+  const [low, level] = [Math.sin(pitch), Math.cos(pitch)];
+  return Math.max(...points.map(([out, up]) => up * low + Math.hypot(out * level, (EDGE_ROOM * out) / across)));
 }
 
 /** The next frame's resolution, as a part of the full one, from how long the last frame took. */
@@ -223,7 +234,6 @@ export function createRenderer(canvas: HTMLCanvasElement): AcstaRenderer | null 
     const ring = hole && ringThrough(hole, plate.outline, p.thickness);
     // A keychain's ring may be on any side of it: leave room all around, so that moving the hole moves nothing else.
     const reach = ring && hole ? p.size / 2 + p.margin + hole.diameter + 2 * ring.radius : 0;
-    const unit = Math.max(p.size / 100, (1.1 * reach) / (EYE_DISTANCE * HALF_VIEW));
     const lift = ring ? KEYCHAIN_LIFT - Math.min(...plate.outline.map(([, v]) => v)) : BASE_THICKNESS;
     const base = baseSize(plate.footWidth ?? 0, plate.drawing[2]);
     const [x, y, w, h] = plate.drawing;
@@ -235,6 +245,10 @@ export function createRenderer(canvas: HTMLCanvasElement): AcstaRenderer | null 
     const aim = ring ? lift : Math.max(0.44 * h, 0.2 * p.size);
     const aspect = size.width / size.height;
     const tan = HALF_VIEW * Math.max(1, 0.92 / aspect);
+    // A standee turns about the middle of its foot, which may be far from the middle of the drawing.
+    const ends: [number, number][] = [...plate.outline.map(([u, v]): [number, number] => [Math.abs(u), v + lift - aim]), [Math.hypot(base.width, base.depth) / 2, -aim]];
+    const needed = ring ? (1.1 * reach) / HALF_VIEW : eyeDistance(ends, pitch, tan * Math.min(1, aspect));
+    const unit = Math.max(p.size / 100, needed / EYE_DISTANCE);
     return {
       ring,
       lift,
@@ -394,13 +408,15 @@ export function createRenderer(canvas: HTMLCanvasElement): AcstaRenderer | null 
       show(gpu);
       return samples < FULL_SAMPLES;
     },
-    async drawClean(p, size, count) {
+    async drawClean(p, size, count, signal) {
+      if (signal?.aborted) return;
       if (!gpu || !piece) throw new Error('the graphics are not available');
       start(p, size, 1);
       for (let i = 0; i < count; i++) {
         if (i > 0 && i % 4 === 0) {
           gl.flush();
           await new Promise((ok) => setTimeout(ok, 0));
+          if (signal?.aborted) return;
         }
         if (!gpu) throw new Error('the graphics were lost');
         sample(gpu);

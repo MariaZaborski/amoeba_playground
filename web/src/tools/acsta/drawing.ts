@@ -49,13 +49,24 @@ export function gridSize(width: number, height: number, cells: number): { width:
   return { width: along(width), height: along(height) };
 }
 
-function alphaGrid(art: OffscreenCanvas, cells: number): AlphaGrid {
-  const { width, height } = gridSize(art.width, art.height, cells);
-  const small = new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true })!;
-  small.imageSmoothingQuality = 'high';
-  small.drawImage(art, 0, 0, width, height);
-  const alpha = small.getImageData(0, 0, width, height).data.filter((_, i) => i % 4 === 3);
-  return { alpha: new Uint8Array(alpha), gridWidth: width, gridHeight: height };
+/** A drawing's alpha on the grid. Each cell takes the most opaque pixel it covers, so that no speck gets lost. */
+export function gridAlpha(rgba: Uint8ClampedArray, width: number, height: number, cells: number): AlphaGrid {
+  const { width: gridWidth, height: gridHeight } = gridSize(width, height, cells);
+  const alpha = new Uint8Array(gridWidth * gridHeight);
+  const covered = (cell: number, side: number, along: number) => [Math.floor((cell * side) / along), Math.ceil(((cell + 1) * side) / along)];
+  const columns = Array.from({ length: gridWidth }, (_, i) => covered(i, width, gridWidth));
+  for (let j = 0; j < gridHeight; j++) {
+    const [top, bottom] = covered(j, height, gridHeight);
+    for (let i = 0; i < gridWidth; i++) {
+      const [left, right] = columns[i];
+      let most = 0;
+      for (let y = top; y < bottom; y++) {
+        for (let x = left; x < right; x++) most = Math.max(most, rgba[4 * (y * width + x) + 3]);
+      }
+      alpha[j * gridWidth + i] = most;
+    }
+  }
+  return { alpha, gridWidth, gridHeight };
 }
 
 /** Crops the picture and samples its alpha; null when nothing in it is visible. */
@@ -68,5 +79,6 @@ export function prepareDrawing(image: ImageBitmap): Drawing | null {
   const { x, y, width, height, opaque } = bounds;
   const art = new OffscreenCanvas(width, height);
   art.getContext('2d')!.drawImage(image, x, y, width, height, 0, 0, width, height);
-  return { art, grid: alphaGrid(art, GRID_CELLS), quickGrid: alphaGrid(art, QUICK_CELLS), opaque };
+  const { data } = whole.getImageData(x, y, width, height);
+  return { art, grid: gridAlpha(data, width, height, GRID_CELLS), quickGrid: gridAlpha(data, width, height, QUICK_CELLS), opaque };
 }

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { baseSize, evenlySpaced, nextScale, ringThrough, sampleOffset } from './renderer';
+import { baseSize, eyeDistance, evenlySpaced, nextScale, ringThrough, sampleOffset } from './renderer';
 
 test('the base is wider than the foot and grows with the drawing', () => {
   expect(baseSize(25, 40)).toEqual({ width: 45, depth: 30 });
@@ -62,5 +62,22 @@ test('the wire clears the hole, front to back', () => {
       const across = center[1] - Math.sqrt(radius * radius - z * z) - 1.5;
       expect(Math.abs(across) + wire).toBeLessThanOrEqual(diameter / 2 + 1e-9);
     }
+  }
+});
+
+test('the eye stands back until a piece that reaches far to one side stays in the picture all the way round', () => {
+  const corners: [number, number][] = [[-10, -40], [95, 60], [95, -40]];
+  const across = 0.23;
+  for (const pitch of [0.03, 0.23, 0.87]) {
+    const distance = eyeDistance(corners, pitch, across);
+    let widest = 0;
+    for (const [x, up] of corners) {
+      for (let turn = 0; turn < 6.29; turn += 0.01) {
+        const depth = distance - up * Math.sin(pitch) - x * Math.sin(turn) * Math.cos(pitch);
+        widest = Math.max(widest, Math.abs(x * Math.cos(turn)) / (depth * across));
+      }
+    }
+    expect(widest).toBeLessThan(1);
+    expect(widest).toBeGreaterThan(0.9); // and no farther than it needs to
   }
 });

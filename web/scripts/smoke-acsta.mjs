@@ -4,7 +4,7 @@
 //   build)
 //
 // Without a GPU it takes some minutes, so it can also run one part at a time: piece, scenes, links,
-// export or clear.
+// export, clear or still.
 //
 // Checks: a flat disc opens as an acrylic standee in its own colour; dragging turns the piece; the same view drawn
 // twice gives the same pixels; undo takes back a slider and a drag, one step each; a fully transparent PNG and a JPEG
@@ -20,7 +20,7 @@ import { readFileSync } from 'node:fs';
 
 const url = process.argv[2] ?? process.env.SMOKE_URL ?? 'https://amoeba-playground-deploy.pages.dev/acsta/';
 const part = process.argv[3];
-const PARTS = ['piece', 'scenes', 'links', 'export', 'clear'];
+const PARTS = ['piece', 'scenes', 'links', 'export', 'clear', 'still'];
 if (part && !PARTS.includes(part)) throw new Error(`no part ${part}: use ${PARTS.join(', ')}`);
 const runs = (name) => !part || part === name;
 const DISC = [255, 125, 134];
@@ -41,8 +41,9 @@ const check = (name, ok, detail = '') => {
 };
 
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-// Reduced motion: the piece starts still. A small window keeps software drawing quick.
-const context = await browser.newContext({ acceptDownloads: true, reducedMotion: 'reduce', viewport: { width: 860, height: 420 } });
+// Reduced motion: the piece starts still. A small window keeps software drawing quick. Without the service worker, this
+// script sees and can hold up every request.
+const context = await browser.newContext({ acceptDownloads: true, serviceWorkers: 'block', reducedMotion: 'reduce', viewport: { width: 860, height: 420 } });
 const page = await context.newPage();
 
 const consoleErrors = [];
@@ -64,6 +65,15 @@ const picture = (width, height, shape, type = 'image/png') =>
       const g = c.getContext('2d');
       g.fillStyle = `rgb(${colour})`;
       if (shape === 'box') g.fillRect(0, 0, width, height);
+      if (shape === 'leaning') {
+        // Stands on its left edge, with the rest reaching out to the right.
+        g.fillRect(0, 0, width, height / 2);
+        g.fillRect(0, 0, width / 6, height);
+      }
+      if (shape === 'specks') {
+        g.fillRect(width / 4, height / 4, width / 2, height / 2);
+        for (const [x, y] of [[20, 20], [width - 20, 20], [20, height - 20], [width - 20, height - 20]]) g.fillRect(x, y, 1, 1);
+      }
       if (shape === 'disc') {
         g.arc(width / 2, height / 2, width / 2, 0, Math.PI * 2);
         g.fill();
@@ -230,6 +240,22 @@ try {
   }
 
   if (runs('scenes')) {
+    phase = 'leaning';
+    const leaning = await openWith({ background: 'transparent', turn: 0, margin: 2 }, 'leaning.png', await picture(600, 600, 'leaning'));
+    const edges = await leaning.evaluate(() => {
+      const c = document.querySelector('canvas');
+      const g = Object.assign(document.createElement('canvas'), { width: c.width, height: c.height }).getContext('2d');
+      g.drawImage(c, 0, 0);
+      const inked = (x) => g.getImageData(x, 0, 1, c.height).data.filter((v, i) => i % 4 === 3 && v > 40).length;
+      return [inked(0), inked(c.width - 1)];
+    });
+    check('a drawing that stands on one side stays inside the picture', edges.every((n) => n === 0), edges.join(', '));
+    await leaning.close();
+
+    phase = 'specks';
+    await open(page, 'specks.png', await picture(1920, 1920, 'specks'));
+    check('specks of one pixel are part of the piece', await says('4 loose parts were joined'));
+
     phase = 'transparent';
     await open(page, 'nothing.png', await picture(300, 300, 'nothing'));
     check('a fully transparent picture is explained', await says('This picture is fully transparent'));
@@ -329,6 +355,18 @@ try {
     const exporting = await openWith({ turn: 0.4 }, 'disc.png', disc, undefined, draft);
     const before = await look(exporting);
 
+    // Nothing changes the piece behind the open dialog.
+    await exporting.getByRole('button', { name: 'Keychain', exact: true }).click();
+    await exporting.getByRole('button', { name: 'Standee', exact: true }).click();
+    await settle(exporting);
+    await choose(exporting, 'PNG frames');
+    await exporting.keyboard.press('Control+z');
+    await exporting.setInputFiles('input[type=file]', { name: 'box.png', mimeType: 'image/png', buffer: Buffer.from(await picture(300, 300, 'box')) });
+    await exporting.waitForTimeout(1500);
+    await exporting.locator('dialog').getByRole('button', { name: 'Cancel' }).click();
+    await settle(exporting);
+    check('undo and a new file wait while the export dialog is open', (await look(exporting)).digest === before.digest);
+
     const startZip = async () => {
       await choose(exporting, 'PNG frames');
       await exporting.getByRole('button', { name: 'Download frames (ZIP)' }).click();
@@ -356,7 +394,6 @@ try {
     const mp4 = await Promise.race([made, refused]);
     console.log(`INFO  MP4: ${mp4 ? `downloaded ${mp4}` : 'this browser cannot encode it'}`);
     await exporting.close();
-
   }
 
   if (runs('clear')) {
@@ -370,14 +407,50 @@ try {
     const partly = await partlyClear(apng.bytes);
     check('the APNG keeps partly transparent pixels', apng.name === 'acsta-turn.png' && apng.bytes.includes('acTL') && partly.pixels > 500, `${apng.name}, ${partly.pixels} of ${partly.width}×${partly.height}`);
     await clear.close();
+  }
 
+  if (runs('still')) {
     phase = 'still';
     const still = await openWith({ background: 'transparent' }, 'disc.png', disc);
     const one = await download(still, 'This frame', 'Download frame (PNG)');
     const two = await download(still, 'This frame', 'Download frame (PNG)');
     const { width, height } = await partlyClear(one.bytes);
     check('the still is 1080×1080, and the same bytes every time', width === 1080 && height === 1080 && one.name === 'acsta.png' && one.bytes.equals(two.bytes), `${one.name}, ${width}×${height}, ${one.bytes.length} bytes`);
+
+    phase = 'cancelled still';
+    await choose(still, 'This frame');
+    const unwanted = still.waitForEvent('download', { timeout: 20000 }).then(() => true, () => false);
+    await still.getByRole('button', { name: 'Download frame (PNG)' }).click();
+    await still.getByRole('button', { name: 'Cancel', exact: true }).click();
+    check('cancelling the still saves no file', !(await unwanted));
     await still.close();
+
+    // An estimate for another format, held up by its module, must not draw into the export that follows it.
+    phase = 'late estimate';
+    const late = await openWith({ background: 'color' }, 'disc.png', disc);
+    const plain = await download(late, 'This frame', 'Download frame (PNG)');
+    await late.evaluate(() => {
+      const wait = window.setTimeout.bind(window);
+      window.setTimeout = (f, ms, ...rest) => wait(f, ms === 0 ? 200 : ms, ...rest); // longer pauses within the picture
+    });
+    let release;
+    let asked = false;
+    const held = new Promise((ok) => (release = ok));
+    await context.route('**/amoeba-export*.wasm', async (route) => {
+      asked = true;
+      await held;
+      await route.continue();
+    });
+    await choose(late, 'GIF');
+    for (let i = 0; i < 40 && !asked; i++) await late.waitForTimeout(250);
+    await late.locator('dialog label.format', { hasText: 'This frame' }).click();
+    await late.waitForTimeout(600);
+    const [file] = await Promise.all([
+      late.waitForEvent('download', { timeout: 60000 }),
+      late.getByRole('button', { name: 'Download frame (PNG)' }).click().then(() => late.waitForTimeout(300)).then(release),
+    ]);
+    check('an estimate still running does not change the export', asked && readFileSync(await file.path()).equals(plain.bytes), `module held: ${asked}`);
+    await late.close();
   }
 
   const origin = new URL(url).origin;
