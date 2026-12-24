@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { baseSize, evenlySpaced, nextScale, sampleOffset } from './renderer';
+import { baseSize, evenlySpaced, nextScale, ringThrough, sampleOffset } from './renderer';
 
 test('the base is wider than the foot and grows with the drawing', () => {
   expect(baseSize(25, 40)).toEqual({ width: 45, depth: 30 });
@@ -35,4 +35,32 @@ test('points are spread evenly along a loop', () => {
   const { points, length } = evenlySpaced([[0, 0], [3, 0], [3, 1], [0, 1]], 8);
   expect(length).toBe(8);
   expect(Array.from(points)).toEqual([0, 0, 1, 0, 2, 0, 3, 0, 3, 1, 2, 1, 1, 1, 0, 1]);
+});
+
+/** A plate 40 wide whose top is at y = 0, with a round tab of radius 4 around (10, 1.5). */
+const TABBED: [number, number][] = [
+  [-20, -20],
+  [20, -20],
+  [20, 0],
+  ...Array.from({ length: 41 }, (_, i): [number, number] => [10 + 4 * Math.cos((i * Math.PI) / 40), 1.5 + 4 * Math.sin((i * Math.PI) / 40)]),
+  [-20, 0],
+];
+
+test('the ring points away from the plate, through the hole', () => {
+  const ring = ringThrough({ center: [10, 1.5], diameter: 3 }, TABBED, 4);
+  expect(ring.away[0]).toBeCloseTo(0);
+  expect(ring.away[1]).toBeCloseTo(1);
+  expect(ring.radius).toBe(7);
+  expect(ring.center[0]).toBeCloseTo(10);
+  expect(ring.center[1]).toBeGreaterThan(8);
+});
+
+test('the wire clears the hole, front to back', () => {
+  for (const [thickness, diameter] of [[2, 2], [4, 3], [6, 3], [10, 4], [10, 6]]) {
+    const { center, radius, wire } = ringThrough({ center: [10, 1.5], diameter }, TABBED, thickness);
+    for (const z of [0, thickness / 2]) {
+      const across = center[1] - Math.sqrt(radius * radius - z * z) - 1.5;
+      expect(Math.abs(across) + wire).toBeLessThanOrEqual(diameter / 2 + 1e-9);
+    }
+  }
 });

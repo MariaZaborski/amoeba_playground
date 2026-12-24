@@ -23,8 +23,8 @@ void main() {
   v_light = vec3(0.0);
 
   uint id = uint(gl_VertexID);
-  int plate = id % 4u == 0u ? 1 : 0;
-  float share = plate == 1 ? 0.25 : 0.75;
+  int plate = !u_keychain && id % 4u == 0u ? 1 : 0;
+  float share = u_keychain ? 1.0 : plate == 1 ? 0.25 : 0.75;
 
   float a = random(id, 0u) * 6.283, r = sqrt(random(id, 1u)) * 0.03;
   vec3 side = normalize(cross(u_light, vec3(0.0, 1.0, 0.0))), up = cross(side, u_light);
@@ -43,8 +43,9 @@ void main() {
   for (int i = 0; i < 9; i++) {
     if (inside < 0) {
       int k;
-      Hit hit = enterEither(o, d, k);
+      Hit hit = meetFirst(o, d, k);
       if (hit.t < 0.0) break;
+      if (k == RING) return;
       vec3 q = layFlat(k, o) + layFlatDir(k, d) * hit.t, f = layFlatDir(k, d);
       light *= 1.0 - reflected(-dot(f, hit.normal));
       if (isPrinted(k, hit)) light *= passInk(inkAt(q.xy, u_artLod));

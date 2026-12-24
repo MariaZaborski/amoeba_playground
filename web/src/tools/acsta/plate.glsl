@@ -1,4 +1,5 @@
-// Light through two flat plates: the piece (plate 0) and its base (plate 1). Lengths are millimetres, y is up.
+// Light through flat plates: the piece (plate 0) and, under a standee, its base (plate 1). A keychain hangs from a
+// steel ring instead. Lengths are millimetres, y is up.
 // Object space turns with the piece. Each plate is traced lying flat, its outline in xy and its thickness along z,
 // against the distance to its cut; the piece's distance comes from cutPlate and is only read here.
 precision highp float;
@@ -11,7 +12,11 @@ uniform sampler2D u_art;    // the drawing, premultiplied
 uniform vec4 u_artBox;
 uniform float u_artLod;     // the mip level that suits the pass
 uniform float u_half;       // half the piece's thickness
-uniform float u_lift;       // height of the piece's lowest point above the table
+uniform float u_lift;       // height of the piece's own zero above the table
+uniform bool u_keychain;    // a ring and no base
+uniform vec2 u_ringCenter;  // in the piece's plane, as u_ringAway, which points from the hole to it
+uniform vec2 u_ringAway;
+uniform vec2 u_ringSize;    // its radius and its wire's
 uniform vec2 u_base;        // half the base's width and depth
 uniform float u_baseHalf;   // half the base's thickness
 uniform int u_baseShape;    // 0 oval, 1 rectangle, 2 rounded rectangle
@@ -30,10 +35,10 @@ vec3 toObject(vec3 v) { float c = cos(u_turn), s = sin(u_turn); return vec3(c * 
 vec3 toWorld(vec3 v) { float c = cos(u_turn), s = sin(u_turn); return vec3(c * v.x + s * v.z, v.y, -s * v.x + c * v.z); }
 
 // Between object space and a plate's own flat space. The base's thickness is the object's y.
-vec3 layFlat(int plate, vec3 p) { return plate == 0 ? vec3(p.x, p.y - u_lift, p.z) : vec3(p.x, p.z, p.y - u_baseHalf); }
-vec3 layFlatDir(int plate, vec3 d) { return plate == 0 ? d : d.xzy; }
-vec3 standUp(int plate, vec3 p) { return plate == 0 ? vec3(p.x, p.y + u_lift, p.z) : vec3(p.x, p.z + u_baseHalf, p.y); }
-vec3 standUpDir(int plate, vec3 d) { return plate == 0 ? d : d.xzy; }
+vec3 layFlat(int plate, vec3 p) { return plate == 1 ? vec3(p.x, p.z, p.y - u_baseHalf) : vec3(p.x, p.y - u_lift, p.z); }
+vec3 layFlatDir(int plate, vec3 d) { return plate == 1 ? d.xzy : d; }
+vec3 standUp(int plate, vec3 p) { return plate == 1 ? vec3(p.x, p.z + u_baseHalf, p.y) : vec3(p.x, p.y + u_lift, p.z); }
+vec3 standUpDir(int plate, vec3 d) { return plate == 1 ? d.xzy : d; }
 float halfThickness(int plate) { return plate == 0 ? u_half : u_baseHalf; }
 
 // Distance from a point of a plate's plane to its cut, negative inside.
@@ -118,12 +123,36 @@ Hit leavePlate(int plate, vec3 o, vec3 d) {
   return Hit(toFace, faceNormal(plate, (o + d * toFace).xy, sign(d.z)), false);
 }
 
-// Where a ray in the air enters a plate first; `plate` says which.
-Hit enterEither(vec3 o, vec3 d, out int plate) {
-  Hit piece = enterPlate(0, layFlat(0, o), layFlatDir(0, d)), base = enterPlate(1, layFlat(1, o), layFlatDir(1, d));
-  plate = base.t >= 0.0 && (piece.t < 0.0 || base.t < piece.t) ? 1 : 0;
-  if (plate == 1) return base;
-  return piece;
+// Where a ray meets the ring, which stands at right angles to the piece. In the piece's flat space.
+Hit meetRing(vec3 o, vec3 d) {
+  float R = u_ringSize.x, wire = u_ringSize.y;
+  vec3 across = vec3(-u_ringAway.y, u_ringAway.x, 0.0), from = o - vec3(u_ringCenter, 0.0);
+  float b = dot(from, d), c = dot(from, from) - (R + wire) * (R + wire), inside = b * b - c;
+  if (inside < 0.0) return MISS;
+  float t = max(-b - sqrt(inside), 0.0), end = sqrt(inside) - b;
+  for (int i = 0; i < 40 && t < end; i++) {
+    vec3 p = from + d * t, flat_ = p - across * dot(p, across);
+    vec3 off = p - normalize(flat_ + 1e-6) * R;
+    float away = length(off) - wire;
+    if (away < 0.02) return Hit(t, normalize(off), false);
+    t += away;
+  }
+  return MISS;
+}
+
+const int RING = 2;
+
+// What a ray in the air meets first: `plate` says which plate, or RING.
+Hit meetFirst(vec3 o, vec3 d, out int plate) {
+  plate = 0;
+  Hit first = enterPlate(0, layFlat(0, o), layFlatDir(0, d)), other = MISS;
+  if (u_keychain) other = meetRing(layFlat(RING, o), layFlatDir(RING, d));
+  else other = enterPlate(1, layFlat(1, o), layFlatDir(1, d));
+  if (other.t >= 0.0 && (first.t < 0.0 || other.t < first.t)) {
+    plate = u_keychain ? RING : 1;
+    return other;
+  }
+  return first;
 }
 
 float reflected(float cosine) {
@@ -133,9 +162,10 @@ float reflected(float cosine) {
 
 // The ink is printed on the piece's back face, with the white behind it.
 bool isPrinted(int plate, Hit hit) { return plate == 0 && !hit.cut && hit.normal.z < 0.0; }
+vec3 fromScreen(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); }
 vec4 inkAt(vec2 p, float lod) {
   vec4 ink = textureLod(u_art, (p - u_artBox.xy) / u_artBox.zw, lod);
-  return ink.a < 0.004 ? vec4(0.0) : vec4(pow(ink.rgb / ink.a, vec3(2.2)), ink.a);
+  return ink.a < 0.004 ? vec4(0.0) : vec4(fromScreen(ink.rgb / ink.a), ink.a);
 }
 float stoppedBy(vec4 ink) { return ink.a * mix(0.12, 1.0, u_white); }
 vec3 passInk(vec4 ink) { return (1.0 - stoppedBy(ink)) * mix(vec3(1.0), ink.rgb, ink.a); }

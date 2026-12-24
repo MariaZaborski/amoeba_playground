@@ -1,5 +1,5 @@
-// Straight light on the table: how much of the lamp each point sees through the piece and its base, tinted by the
-// ink. Light that meets a cut edge is left to the light points of photon.vert.
+// Straight light on the table: how much of the lamp each point sees through the plates and past the ring, tinted by
+// the ink. Light that meets a cut edge is left to the light points of photon.vert.
 in vec2 v_uv;
 out vec4 o_light;
 uniform float u_table; // half the side of the square of table this map covers
@@ -25,7 +25,8 @@ void main() {
   for (int i = 0; i < 6; i++) { // a lamp 4 degrees across
     float a = float(i) * 2.399 + u_offset.x * 6.283, r = sqrt((float(i) + u_offset.y + 0.5) / 6.0) * 0.035;
     vec3 d = toObject(normalize(u_light + side * cos(a) * r + up * sin(a) * r));
-    sum += through(0, p, d) * through(1, p, d);
+    if (!u_keychain) sum += through(0, p, d) * through(1, p, d);
+    else if (meetRing(layFlat(RING, p), d).t < 0.0) sum += through(0, p, d);
   }
   o_light = vec4(sum / 6.0, 1.0);
 }

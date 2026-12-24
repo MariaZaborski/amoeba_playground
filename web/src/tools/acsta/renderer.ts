@@ -36,6 +36,9 @@ const MAP_SIZE = 512;
 const LIGHT_POINTS = 280 * 280;
 const RIM_POINTS = 1024;
 const BASE_THICKNESS = 4;
+const KEYCHAIN_LIFT = 15;
+const RING_RADIUS = 7;
+const WIRE_RADIUS = 0.7;
 /** Clear pixels around the drawing in its texture: two of the pixels of mip level 5, the smallest the shaders read,
  * so that the drawing ends at its box instead of smearing past it. */
 const ART_BORDER = 64;
@@ -50,6 +53,39 @@ const LIGHT_HEIGHT = 0.76;
 export function baseSize(footWidth: number, drawingWidth: number): { width: number; depth: number } {
   const width = Math.max(footWidth + 10, 0.6 * drawingWidth, 45);
   return { width, depth: Math.min(60, Math.max(30, 0.6 * width)) };
+}
+
+export interface Ring {
+  center: [number, number];
+  /** From the hole to the ring's centre. */
+  away: [number, number];
+  radius: number;
+  wire: number;
+}
+
+/**
+ * The ring through a keychain's hole, at right angles to the plate and pointing where its edge is closest. A thick
+ * plate gets a larger ring, whose wire stays straight enough to pass.
+ */
+export function ringThrough(hole: { center: [number, number]; diameter: number }, outline: [number, number][], thickness: number): Ring {
+  const [x, y] = hole.center;
+  const gap = hole.diameter / 2 - WIRE_RADIUS;
+  const half = thickness / 2;
+  const radius = Math.min(16, Math.max(RING_RADIUS, (half * half + 4 * gap * gap) / (4 * gap)));
+  const bend = radius - Math.sqrt(radius * radius - half * half); // of the wire, from the middle of the hole to its ends
+
+  // The tab's own edge is an arc around the hole, on the side away from the drawing.
+  const nearest = Math.min(...outline.map(([u, v]) => Math.hypot(u - x, v - y)));
+  let [ax, ay] = [0, 0];
+  for (const [u, v] of outline) {
+    if (Math.hypot(u - x, v - y) > nearest * 1.1) continue;
+    ax += u - x;
+    ay += v - y;
+  }
+  const length = Math.hypot(ax, ay);
+  const away: [number, number] = length > 1e-6 ? [ax / length, ay / length] : [0, 1];
+  const out = radius - bend / 2;
+  return { center: [x + away[0] * out, y + away[1] * out], away, radius, wire: WIRE_RADIUS };
 }
 
 /** The next frame's resolution, as a part of the full one, from how long the last frame took. */
@@ -183,7 +219,12 @@ export function createRenderer(canvas: HTMLCanvasElement): AcstaRenderer | null 
 
   /** Everything about the scene that follows from the project and the piece. */
   function sceneFor(p: AcstaProject, { plate, art }: PieceData, size: Size) {
-    const unit = p.size / 100;
+    const { hole } = plate;
+    const ring = hole && ringThrough(hole, plate.outline, p.thickness);
+    // A keychain's ring may be on any side of it: leave room all around, so that moving the hole moves nothing else.
+    const reach = ring && hole ? p.size / 2 + p.margin + hole.diameter + 2 * ring.radius : 0;
+    const unit = Math.max(p.size / 100, (1.1 * reach) / (EYE_DISTANCE * HALF_VIEW));
+    const lift = ring ? KEYCHAIN_LIFT - Math.min(...plate.outline.map(([, v]) => v)) : BASE_THICKNESS;
     const base = baseSize(plate.footWidth ?? 0, plate.drawing[2]);
     const [x, y, w, h] = plate.drawing;
     const [bx, by] = [(w / art.width) * ART_BORDER, (h / art.height) * ART_BORDER];
@@ -191,10 +232,12 @@ export function createRenderer(canvas: HTMLCanvasElement): AcstaRenderer | null 
     const across = Math.sqrt(1 - LIGHT_HEIGHT * LIGHT_HEIGHT);
     const pitch = (p.pitch * Math.PI) / 180;
     // Aim a little under the middle of the drawing, but never at the table: a wide, flat piece stays in the picture.
-    const aim = Math.max(0.44 * h, 0.2 * p.size);
+    const aim = ring ? lift : Math.max(0.44 * h, 0.2 * p.size);
     const aspect = size.width / size.height;
     const tan = HALF_VIEW * Math.max(1, 0.92 / aspect);
     return {
+      ring,
+      lift,
       base,
       artBox: [x - bx, y - by, w + 2 * bx, h + 2 * by],
       artPerMm: (art.width + 2 * ART_BORDER) / (w + 2 * bx),
@@ -230,7 +273,7 @@ export function createRenderer(canvas: HTMLCanvasElement): AcstaRenderer | null 
       rimsFor = wantedRims;
     }
 
-    const use = (program: Program, texelMm: number) => {
+    const use: Use = (program, texelMm) => {
       const { at } = program;
       gl.useProgram(program.program);
       bind(0, g.field, at('u_field'));
@@ -239,7 +282,13 @@ export function createRenderer(canvas: HTMLCanvasElement): AcstaRenderer | null 
       gl.uniform4fv(at('u_artBox'), scene.artBox);
       gl.uniform1f(at('u_artLod'), Math.max(0, Math.log2(scene.artPerMm * texelMm)));
       gl.uniform1f(at('u_half'), p.thickness / 2);
-      gl.uniform1f(at('u_lift'), BASE_THICKNESS);
+      gl.uniform1f(at('u_lift'), scene.lift);
+      gl.uniform1i(at('u_keychain'), scene.ring ? 1 : 0);
+      if (scene.ring) {
+        gl.uniform2fv(at('u_ringCenter'), scene.ring.center);
+        gl.uniform2fv(at('u_ringAway'), scene.ring.away);
+        gl.uniform2f(at('u_ringSize'), scene.ring.radius, scene.ring.wire);
+      }
       gl.uniform2f(at('u_base'), scene.base.width / 2, scene.base.depth / 2);
       gl.uniform1f(at('u_baseHalf'), BASE_THICKNESS / 2);
       gl.uniform1i(at('u_baseShape'), { oval: 0, rectangle: 1, rounded: 2 }[p.base]);
@@ -251,29 +300,10 @@ export function createRenderer(canvas: HTMLCanvasElement): AcstaRenderer | null 
       gl.uniform2fv(at('u_offset'), offset);
       return at;
     };
-    const mapTexel = (2 * scene.table) / MAP_SIZE;
-
-    gl.disable(gl.BLEND);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, g.tableTarget);
-    gl.viewport(0, 0, MAP_SIZE, MAP_SIZE);
-    use(g.shade, mapTexel);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    if (p.background !== 'transparent') lightTable(g, p, use, (2 * scene.table) / MAP_SIZE);
 
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE);
-    if (p.tableLight > 0) {
-      const at = use(g.photon, mapTexel);
-      bind(2, g.rims, at('u_rims'));
-      gl.uniform2fv(at('u_rimLengths'), rimLengths);
-      gl.uniform1f(at('u_glow'), p.tableLight);
-      gl.uniform1f(at('u_mapSize'), MAP_SIZE);
-      gl.uniform1ui(at('u_sample'), samples);
-      gl.uniform1i(at('u_count'), LIGHT_POINTS);
-      gl.drawArrays(gl.POINTS, 0, LIGHT_POINTS);
-    }
-    gl.bindTexture(gl.TEXTURE_2D, g.table);
-    gl.generateMipmap(gl.TEXTURE_2D);
-
     gl.bindFramebuffer(gl.FRAMEBUFFER, g.sumTarget);
     gl.viewport(0, 0, width, height);
     if (samples === 0) {
@@ -289,9 +319,37 @@ export function createRenderer(canvas: HTMLCanvasElement): AcstaRenderer | null 
     gl.uniform1f(at('u_pixel'), scene.pixel);
     gl.uniform2f(at('u_resolution'), width, height);
     gl.uniform1f(at('u_foot'), (plate.footWidth ?? 0) / 2);
+    gl.uniform1i(at('u_background'), { mat: 0, color: 1, transparent: 2 }[p.background]);
+    gl.uniform3fv(at('u_color'), [1, 3, 5].map((i) => parseInt(p.backgroundColor.slice(i, i + 2), 16) / 255));
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.disable(gl.BLEND);
     samples++;
+  }
+
+  type Use = (program: Program, texelMm: number) => Program['at'];
+
+  /** This sample's light on the table: straight light, then the light the cut edges bend. */
+  function lightTable(g: Gpu, p: AcstaProject, use: Use, texelMm: number) {
+    gl.disable(gl.BLEND);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, g.tableTarget);
+    gl.viewport(0, 0, MAP_SIZE, MAP_SIZE);
+    use(g.shade, texelMm);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    if (p.tableLight > 0) {
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE);
+      const at = use(g.photon, texelMm);
+      bind(2, g.rims, at('u_rims'));
+      gl.uniform2fv(at('u_rimLengths'), rimLengths);
+      gl.uniform1f(at('u_glow'), p.tableLight);
+      gl.uniform1f(at('u_mapSize'), MAP_SIZE);
+      gl.uniform1ui(at('u_sample'), samples);
+      gl.uniform1i(at('u_count'), LIGHT_POINTS);
+      gl.drawArrays(gl.POINTS, 0, LIGHT_POINTS);
+    }
+    gl.bindTexture(gl.TEXTURE_2D, g.table);
+    gl.generateMipmap(gl.TEXTURE_2D);
   }
 
   function bind(unit: number, texture: WebGLTexture, uniform: WebGLUniformLocation | null) {

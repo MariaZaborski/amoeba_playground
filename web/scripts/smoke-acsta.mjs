@@ -3,7 +3,8 @@
 //   pnpm -C web smoke:acsta [URL]   (default: the public demo; use http://localhost:4173/acsta/ for a local build)
 //
 // Checks: a flat disc opens as an acrylic standee in its own colour; dragging turns the piece; the same view drawn
-// twice gives the same pixels; a fully transparent PNG and a JPEG get their messages; a very wide and a one-pixel
+// twice gives the same pixels; a keychain's hole is open with the ring through it; plain and transparent
+// backgrounds; a fully transparent PNG and a JPEG get their messages; a very wide and a one-pixel
 // picture draw; nothing is sent over the network once the page has loaded (fetching the site's own scripts and wasm
 // modules is the one allowed exception); no CSP or console errors.
 //
@@ -105,6 +106,26 @@ const look = (on, x = 0.5, y = 0.5) =>
     { x, y },
   );
 
+/** The address of a project, as the page's own links carry it. */
+const linkTo = (settings) =>
+  page.evaluate(async (settings) => {
+    const json = JSON.stringify({ version: 1, tool: 'acsta', ...settings });
+    const packed = await new Response(new Blob([json]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer();
+    return `#p=${btoa(String.fromCharCode(...new Uint8Array(packed))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`;
+  }, settings);
+
+/** A new tab showing a picture with these settings. */
+async function openWith(settings, name, bytes) {
+  const tab = await context.newPage();
+  tab.on('pageerror', (e) => consoleErrors.push(`${phase}: ${e}`));
+  tab.on('console', (m) => m.type() === 'error' && consoleErrors.push(`${phase}: ${m.text()}`));
+  await tab.goto(new URL(await linkTo(settings), url).href, { waitUntil: 'networkidle' });
+  await openPiece(tab, name, bytes);
+  return tab;
+}
+
+const near = (pixel, colour) => colour.every((v, k) => Math.abs(pixel[k] - v) <= TOLERANCE);
+
 const says = (text) => page.getByText(text).first().waitFor({ timeout: 10000 }).then(() => true, () => false);
 
 try {
@@ -118,7 +139,7 @@ try {
   const first = await look(page);
   check(
     'a flat disc keeps its colour in acrylic',
-    DISC.every((v, k) => Math.abs(first.pixel[k] - v) <= TOLERANCE),
+    near(first.pixel, DISC),
     `${first.pixel.slice(0, 3)} for ${DISC}`,
   );
 
@@ -150,6 +171,33 @@ try {
     const { spread } = await look(page);
     check(`a ${width}×${height} picture draws`, spread > 40, `greens span ${spread}`);
   }
+
+  phase = 'plain background';
+  const plain = await openWith({ background: 'color', backgroundColor: '#e8e2da' }, 'disc.png', disc);
+  const corners = [await look(plain, 0.01, 0.01), await look(plain, 0.01, 0.99)];
+  check('a plain background has the chosen colour', corners.every((c) => near(c.pixel, [232, 226, 218])), corners.map((c) => c.pixel).join(' and '));
+  await plain.close();
+
+  phase = 'transparent keychain';
+  // Seen from the front, the middle column goes up from the ink through clear acrylic, the open hole and the ring.
+  const keychain = await openWith({ piece: 'keychain', background: 'transparent', turn: 0, pitch: 2, holeDiameter: 6 }, 'disc.png', disc);
+  const column = await keychain.evaluate(() => {
+    const c = document.querySelector('canvas');
+    const t = Object.assign(document.createElement('canvas'), { width: c.width, height: c.height });
+    const g = t.getContext('2d');
+    g.drawImage(c, 0, 0);
+    const alpha = g.getImageData(c.width >> 1, 0, 1, c.height >> 1).data.filter((_, i) => i % 4 === 3).reverse();
+    return Array.from(alpha);
+  });
+  const corner = await look(keychain, 0.01, 0.01);
+  check('a transparent background is transparent', corner.pixel[3] === 0, `alpha ${corner.pixel[3]}`);
+  const ink = column.findIndex((a) => a < 255);
+  const clear = column.slice(ink + 2).findIndex((a) => a === 0) + ink + 2;
+  const margin = column.slice(ink + 2, clear);
+  check('the drawing is opaque and the acrylic around it partly transparent', ink > 20 && margin.length > 3 && margin.every((a) => a > 0 && a < 255), `ink ${ink} pixels, then ${margin}`);
+  const hole = column.slice(clear).findIndex((a) => a > 0);
+  check('the hole is open, with the ring through it', hole >= 2 && column.slice(clear + hole, clear + hole + 6).includes(255), `${hole} open pixels, then ${column.slice(clear + hole, clear + hole + 6)}`);
+  await keychain.close();
 
   const origin = new URL(url).origin;
   const ownCode = (r) => r.method === 'GET' && r.url.startsWith(`${origin}/assets/`) && /\.(js|wasm)$/.test(r.url);

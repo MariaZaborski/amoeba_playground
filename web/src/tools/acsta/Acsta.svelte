@@ -7,7 +7,8 @@
   import { acceptStill, decodeStill, fileFromEvent } from '../../core/still';
   import { takeSharedFile } from '../../pwa/shared';
   import { prepareDrawing, type Drawing } from './drawing';
-  import { RANGES } from './link';
+  import { LINK_PREFIX, decodeLink } from '../../core/link';
+  import { RANGES, projectFromLink } from './link';
   import { defaultProject, frameSize, plateRequest, type AcstaProject } from './project';
   import { createRenderer, nextScale, type AcstaRenderer, type PieceData } from './renderer';
 
@@ -145,6 +146,15 @@
     project = { ...project, spinning: !project.spinning };
   }
 
+  // ---------- preset links ----------
+
+  async function readHashLink() {
+    if (!location.hash.startsWith(LINK_PREFIX)) return;
+    const text = await decodeLink(location.hash);
+    const next = text && projectFromLink(text, project, { reducedMotion });
+    if (next) project = next;
+  }
+
   // ---------- input ----------
 
   async function openFile(file: File | null) {
@@ -195,6 +205,7 @@
       });
     }
     createPlateClient().then((c) => (c ? (client = c) : (noCore = true)));
+    readHashLink();
     takeSharedFile().then((file) => file && openFile(file));
     const stop = startDrawing();
     return () => {
