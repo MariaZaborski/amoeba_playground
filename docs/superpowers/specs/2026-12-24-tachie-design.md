@@ -25,7 +25,7 @@ TRPG players on CCFOLIA use a standing portrait (立ち絵) for their character.
 - **Blinking:** irregular, seeded from the preset, closing the loop without a jump.
 - **Talking:** mouth shapes change every 0.1 to 0.15 s in a seeded order that never shows the same shape twice in a row.
 - **Export a set of 差分**, named to become CCFOLIA labels: `通常.png` (breathes and blinks) and `発言.png` (breathes, blinks and talks), both APNG.
-- **Fit the limit automatically.** The artist picks free (1 MB, at most 720 px tall) or "I have CCFOLIA PRO" (5 MB, 1440 px). The tool lowers colours first, then fps, then size until the file fits, says what it gave up ("128 colours, 10 fps"), and lets the artist change it by hand. Sides are rounded to multiples of 12 px.
+- **Fit the limit automatically.** The artist picks free (1 MB, at most 720 px tall) or "I have CCFOLIA PRO" (5 MB, 1440 px). The tool lowers colors first, then fps, then size until the file fits, says what it gave up ("128 colors, 10 fps"), and lets the artist change it by hand. Sides are rounded to multiples of 12 px.
 - **Cut-in, last step of the plan:** a highlight band with action lines and the character sliding in, about 2 s, played once. It comes with a silent WAV of the same length, so it leaves the screen on its own; the artist can swap in a sound effect of their own.
 - Preset links, undo and redo, English text with Japanese keys, as in the other tools.
 
@@ -40,7 +40,7 @@ TRPG players on CCFOLIA use a standing portrait (立ち絵) for their character.
 
 ## Anti-goals
 
-- A file that CCFOLIA recompresses: losing the animation is the worst outcome, worse than fewer colours.
+- A file that CCFOLIA recompresses: losing the animation is the worst outcome, worse than fewer colors.
 - A face that stretches when the character breathes.
 - A blink on a fixed beat, or a loop whose seam you can see.
 - Any name or look taken from Persona.
@@ -71,13 +71,13 @@ TRPG players on CCFOLIA use a standing portrait (立ち絵) for their character.
 
 ### What Haskell computes (contract change)
 
-1. **`diffMask`**: base and one 差分 as RGBA bytes in; a mask and its bounding box out. A pixel counts as changed when its colour or alpha differs by more than a small threshold **(call: about 8 of 255 per channel)**. Isolated specks (compression noise) are dropped, and the edge is softened by 1 to 2 px so the 差分 blends in. Property: every pixel that differs by more than the threshold, outside dropped specks, is inside the mask.
+1. **`diffMask`**: base and one 差分 as RGBA bytes in; a mask and its bounding box out. A pixel counts as changed when its color or alpha differs by more than a small threshold **(call: about 8 of 255 per channel)**. Isolated specks (compression noise) are dropped, and the edge is softened by 1 to 2 px so the 差分 blends in. Property: every pixel that differs by more than the threshold, outside dropped specks, is inside the mask.
 2. **`tachieTimeline`**: loop length, fps, seed, breathing intensity and shoulder line, and which drawings exist; one entry per frame out, with the breathing phase (a stretch amount), which eye drawing (open, half, closed) and which mouth drawing (closed, half, open; 発言 only). Properties:
    - The loop closes: frame after the last equals the first.
    - Gaps between blinks stay within bounds (**call:** 2 to 5 s, with a double blink at most once per loop).
    - The mouth never shows the same drawing on two shape changes in a row.
    - The same request gives the same frames.
-3. **Fit to limit**: given the frames' size and the limit, the export tries settings in the fixed order (colours, then fps, then scale) with the existing encoder, and stops at the first file that fits. Property: the chosen file is never over the limit. Where the search runs (one call in the export module, or a loop on the page calling the encoder) is left to the builder.
+3. **Fit to limit**: given the frames' size and the limit, the export tries settings in the fixed order (colors, then fps, then scale) with the existing encoder, and stops at the first file that fits. Property: the chosen file is never over the limit. Where the search runs (one call in the export module, or a loop on the page calling the encoder) is left to the builder.
 
 Changing the contract touches both sides in the same PR, as usual.
 
@@ -89,7 +89,7 @@ The page draws each frame on the GPU from the base, the 差分 cut by their mask
 
 - A ZIP with `通常.png` and `発言.png`, or each file alone. A short note says how to add them in CCFOLIA (立ち絵・差分, with these labels).
 - Cut-in: `カットイン.png` plus `カットイン.wav` (silence, 8 kHz mono, written by the page without a library).
-- The result line shows size and what was given up, for example "980 KB · 128 colours · 10 fps".
+- The result line shows size and what was given up, for example "980 KB · 128 colors · 10 fps".
 
 ### Project and links
 
