@@ -3,20 +3,24 @@
 //   pnpm -C web smoke:acsta [URL] [part]   (default: the public demo; use http://localhost:4173/acsta/ for a local
 //   build)
 //
-// Without a GPU it takes some minutes, so it can also run one part at a time: piece, scenes or links.
+// Without a GPU it takes some minutes, so it can also run one part at a time: piece, scenes, links,
+// export or clear.
 //
 // Checks: a flat disc opens as an acrylic standee in its own colour; dragging turns the piece; the same view drawn
 // twice gives the same pixels; undo takes back a slider and a drag, one step each; a fully transparent PNG and a JPEG
 // get their messages; a very wide and a one-pixel picture draw; plain and transparent backgrounds; a keychain's hole
 // is open with the ring through it; a copied link gives the same pixels on the same drawing, and each tool points
-// another tool's link there; nothing is sent over the network once the page has loaded (fetching the site's own
-// scripts and wasm modules is the one allowed exception); no CSP or console errors.
+// another tool's link there; the ZIP and the GIF hold one turn, the APNG its transparency and the still the same bytes
+// every time; an export locks the controls and can be cancelled; nothing is sent over the network once the page has
+// loaded (fetching the site's own scripts and wasm modules is the one allowed exception); no CSP or console errors.
 //
 // Needs Chromium for Playwright (`pnpm -C web exec playwright install chromium`). Exit code 0 when every check
 // passes, 1 when one fails, 2 when Playwright cannot be loaded.
+import { readFileSync } from 'node:fs';
+
 const url = process.argv[2] ?? process.env.SMOKE_URL ?? 'https://amoeba-playground-deploy.pages.dev/acsta/';
 const part = process.argv[3];
-const PARTS = ['piece', 'scenes', 'links'];
+const PARTS = ['piece', 'scenes', 'links', 'export', 'clear'];
 if (part && !PARTS.includes(part)) throw new Error(`no part ${part}: use ${PARTS.join(', ')}`);
 const runs = (name) => !part || part === name;
 const DISC = [255, 125, 134];
@@ -122,15 +126,55 @@ const packed = (json) =>
   }, JSON.stringify(json));
 
 /** A new tab showing a picture with these settings. */
-async function openWith(settings, name, bytes, viewport) {
+async function openWith(settings, name, bytes, viewport, address = url) {
   const tab = await context.newPage();
   if (viewport) await tab.setViewportSize(viewport);
   tab.on('pageerror', (e) => consoleErrors.push(`${phase}: ${e}`));
   tab.on('console', (m) => m.type() === 'error' && consoleErrors.push(`${phase}: ${m.text()}`));
-  await tab.goto(new URL(await packed({ version: 1, tool: 'acsta', ...settings }), url).href, { waitUntil: 'networkidle' });
+  await tab.goto(new URL(await packed({ version: 1, tool: 'acsta', ...settings }), address).href, { waitUntil: 'networkidle' });
   await openPiece(tab, name, bytes);
   return tab;
 }
+
+/** Opens the export dialog on a format. */
+async function choose(on, format) {
+  await on.getByRole('button', { name: 'Export…' }).click();
+  await on.locator('dialog label.format', { hasText: format }).first().click();
+}
+
+async function download(on, format, button) {
+  await choose(on, format);
+  const [file] = await Promise.all([on.waitForEvent('download', { timeout: 90000 }), on.getByRole('button', { name: button }).click()]);
+  return { name: file.suggestedFilename(), bytes: readFileSync(await file.path()) };
+}
+
+/** How many pictures a GIF holds, going through its blocks. */
+function gifFrames(b) {
+  const table = (flags) => (flags & 0x80 ? 3 * 2 ** ((flags & 7) + 1) : 0);
+  const skip = (at) => {
+    while (b[at] !== 0) at += b[at] + 1;
+    return at + 1;
+  };
+  let frames = 0;
+  for (let at = 13 + table(b[10]); b[at] !== 0x3b && at < b.length; ) {
+    if (b[at] === 0x21) at = skip(at + 2);
+    else {
+      frames++;
+      at = skip(at + 11 + table(b[at + 9]));
+    }
+  }
+  return frames;
+}
+
+/** A PNG's size, and how many of its pixels are neither clear nor opaque. */
+const partlyClear = (bytes) =>
+  page.evaluate(async (bytes) => {
+    const image = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: 'image/png' }));
+    const g = new OffscreenCanvas(image.width, image.height).getContext('2d');
+    g.drawImage(image, 0, 0);
+    const { data } = g.getImageData(0, 0, image.width, image.height);
+    return { width: image.width, height: image.height, pixels: data.filter((v, i) => i % 4 === 3 && v > 0 && v < 255).length };
+  }, Array.from(bytes));
 
 const near = (pixel, colour) => colour.every((v, k) => Math.abs(pixel[k] - v) <= TOLERANCE);
 
@@ -260,6 +304,63 @@ try {
       check(`a link for ${there} opened in ${here} points there`, href === `/${there}/${its}`, String(href));
       await tab.close();
     }
+  }
+
+  const draft = new URL('?draft', url).href; // exports are a third of the size, with one sample per frame
+  if (runs('export')) {
+    phase = 'export';
+    const exporting = await openWith({ turn: 0.4 }, 'disc.png', disc, undefined, draft);
+    const before = await look(exporting);
+
+    const startZip = async () => {
+      await choose(exporting, 'PNG frames');
+      await exporting.getByRole('button', { name: 'Download frames (ZIP)' }).click();
+      await exporting.getByRole('button', { name: 'Cancel', exact: true }).waitFor();
+    };
+    await startZip();
+    const locked = [exporting.getByLabel('Thickness'), exporting.getByRole('button', { name: 'Keychain', exact: true }), exporting.getByRole('button', { name: 'Open image' })];
+    check('the controls are locked while an export draws', (await Promise.all(locked.map((l) => l.isDisabled()))).every(Boolean));
+    await exporting.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await exporting.getByRole('button', { name: 'Export…' }).waitFor();
+    await settle(exporting);
+    check('cancelling brings the preview back', (await look(exporting)).digest === before.digest);
+
+    const zip = await download(exporting, 'PNG frames', 'Download frames (ZIP)');
+    const names = [...zip.bytes.toString('latin1').matchAll(/PK\x01\x02[\s\S]{42}([\w-]+\.png)/g)].map((m) => m[1]);
+    check('the ZIP holds 90 frames of one turn', names.length === 90 && zip.name === 'acsta-turn-15fps.zip', `${zip.name}, ${names.length} frames`);
+
+    const gif = await download(exporting, 'GIF', 'Download GIF');
+    check('the GIF has the 90 frames of one turn', gifFrames(gif.bytes) === 90 && gif.name === 'acsta-turn.gif', `${gif.name}, ${gifFrames(gif.bytes)} frames, ${gif.bytes.length} bytes`);
+
+    await choose(exporting, 'MP4');
+    const made = exporting.waitForEvent('download', { timeout: 60000 }).then((file) => file.suggestedFilename(), () => null);
+    const refused = exporting.getByText("can't make MP4 files").waitFor({ timeout: 60000 }).then(() => null, () => null);
+    await exporting.getByRole('button', { name: 'Download MP4' }).click();
+    const mp4 = await Promise.race([made, refused]);
+    console.log(`INFO  MP4: ${mp4 ? `downloaded ${mp4}` : 'this browser cannot encode it'}`);
+    await exporting.close();
+
+  }
+
+  if (runs('clear')) {
+    phase = 'transparent export';
+    const clear = await openWith({ background: 'transparent', turn: 0.4 }, 'disc.png', disc, undefined, draft);
+    await clear.getByRole('button', { name: 'Export…' }).click();
+    const formats = await clear.locator('dialog label.format .name').allTextContents();
+    check('a transparent background offers no MP4 or GIF', formats.some((f) => f.startsWith('APNG')) && !formats.some((f) => /^(MP4|GIF)/.test(f)), formats.join(', '));
+    await clear.locator('dialog').getByRole('button', { name: 'Cancel' }).click();
+    const apng = await download(clear, 'APNG', 'Download APNG');
+    const partly = await partlyClear(apng.bytes);
+    check('the APNG keeps partly transparent pixels', apng.name === 'acsta-turn.png' && apng.bytes.includes('acTL') && partly.pixels > 500, `${apng.name}, ${partly.pixels} of ${partly.width}×${partly.height}`);
+    await clear.close();
+
+    phase = 'still';
+    const still = await openWith({ background: 'transparent' }, 'disc.png', disc);
+    const one = await download(still, 'This frame', 'Download frame (PNG)');
+    const two = await download(still, 'This frame', 'Download frame (PNG)');
+    const { width, height } = await partlyClear(one.bytes);
+    check('the still is 1080×1080, and the same bytes every time', width === 1080 && height === 1080 && one.name === 'acsta.png' && one.bytes.equals(two.bytes), `${one.name}, ${width}×${height}, ${one.bytes.length} bytes`);
+    await still.close();
   }
 
   const origin = new URL(url).origin;

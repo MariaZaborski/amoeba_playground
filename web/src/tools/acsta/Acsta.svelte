@@ -1,6 +1,11 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import type { PlateClient } from '../../core/contract';
+  import ExportDialog from '../../core/export/ExportDialog.svelte';
+  import { exportAnimated, measureAnimated } from '../../core/export/animated';
+  import { animatedBytes, defaultSettings, mp4Bytes, type ExportSettings } from '../../core/export/estimate';
+  import { canvasToPng, estimateZipBytes, exportFrames } from '../../core/export/frames';
+  import { encodableCodecs, exportMp4, type ExportResult, type VideoCodecChoice } from '../../core/export/mp4';
   import { createHistory, undoKey } from '../../core/history';
   import LanguageSwitch from '../../core/i18n/LanguageSwitch.svelte';
   import { t } from '../../core/i18n';
@@ -10,6 +15,7 @@
   import { takeSharedFile } from '../../pwa/shared';
   import { prepareDrawing, type Drawing } from './drawing';
   import Controls from './Controls.svelte';
+  import { exportFormats, exportTiming } from './export';
   import { RANGES, linkJson, projectFromLink } from './link';
   import { defaultProject, frameSize, plateRequest, stepTo, type AcstaProject } from './project';
   import { createRenderer, nextScale, type AcstaRenderer, type PieceData } from './renderer';
@@ -18,6 +24,10 @@
   const SPIN = 0.6; // radians per second
   const TURN_PER_PIXEL = 0.01;
   const PITCH_PER_PIXEL = 0.2;
+  const FRAME_SAMPLES = 24;
+  const STILL_SAMPLES = 64;
+  /** For the smoke script, which has no GPU: exports are a third of the size, with one sample per frame. */
+  const draft = new URLSearchParams(location.search).has('draft');
 
   const initial = defaultProject(reducedMotion);
   let project = $state.raw<AcstaProject>(initial);
@@ -30,9 +40,9 @@
   let fileInput: HTMLInputElement;
   let renderer: AcstaRenderer | null = null;
   let client = $state.raw<PlateClient | null>(null);
-  let drawing = $state.raw<Drawing | null>(null);
-  let drawingNumber = 0; // tells an answer for this drawing from one for the drawing before it
+  let drawing = $state.raw<(Drawing & { number: number }) | null>(null);
   let piece = $state.raw<PieceData | null>(null); // the last plate cut, which stays on screen while the next is
+  let answered = $state(''); // the request `piece` answers
   let pieceVersion = 0;
   let view = $state({ width: 0, height: 0 }); // the room for the preview, in CSS pixels
   let spun = 0; // how far the piece has turned by itself since the project's angle
@@ -43,6 +53,16 @@
   let noCore = $state(false);
   let gpuLost = $state(false);
   let cutFailed = $state(false);
+
+  let exportOpen = $state(false);
+  let exportSettings = $state<ExportSettings>(defaultSettings(1, 1));
+  let codecs = $state<VideoCodecChoice[]>([]);
+  let estimate = $state<{ busy: boolean; bytes: number | null }>({ busy: false, bytes: null });
+  let estimateToken = 0;
+  let estimating = $state.raw<Promise<unknown> | null>(null); // an estimate drawing on the canvas, which an export waits for
+  let progress = $state<{ done: number; total: number } | null>(null);
+  let exportAbort: AbortController | null = null;
+
   let linkNote = $state('');
   let otherTool = $state<string | null>(null); // where another tool's link opened here belongs
   let linkToCopy = $state<string | null>(null); // shown for copying by hand when the clipboard refused
@@ -53,6 +73,9 @@
     const k = Math.min(view.width / frame.width, view.height / frame.height, 1);
     return { width: Math.max(1, Math.floor(frame.width * k)), height: Math.max(1, Math.floor(frame.height * k)) };
   });
+  const busy = $derived(progress !== null); // an export is drawing; the project stays as it was when it started
+  const borrowed = $derived(exportOpen || busy || estimating !== null); // the canvas is an export's or an estimate's
+  const exportSize = $derived(draft ? { width: frame.width / 3, height: frame.height / 3 } : frame);
   const bridges = $derived(piece?.plate.bridges ?? 0);
 
   // ---------- project changes and undo ----------
@@ -75,11 +98,13 @@
   }
 
   function undo() {
+    if (busy) return;
     const step = history.undo();
     if (step?.kind === 'project') goTo(stepTo(step.before, step.after, project));
   }
 
   function redo() {
+    if (busy) return;
     const step = history.redo();
     if (step?.kind === 'project') goTo(stepTo(step.after, step.before, project));
   }
@@ -104,18 +129,21 @@
   // A slider that is still moving asks for a quicker plate; letting go asks for the final one.
   const sliding = $derived(drawing !== null && JSON.stringify(plateRequest(project, drawing.grid)) !== JSON.stringify(plateRequest(committed, drawing.grid)));
   const grid = $derived(sliding ? drawing?.quickGrid : drawing?.grid);
-  const request = $derived(grid ? JSON.stringify(plateRequest(project, grid)) : null);
+  // The drawing's number and the request: the first tells an answer for this drawing from one for the drawing before.
+  const wanted = $derived(grid ? `${drawing!.number} ${JSON.stringify(plateRequest(project, grid))}` : null);
+  const ready = $derived(piece !== null && answered === wanted && !sliding);
 
   $effect(() => {
-    if (grid && request) ask?.(String(drawingNumber), JSON.parse(request), grid.alpha);
+    if (grid && wanted) ask?.(wanted, JSON.parse(wanted.slice(wanted.indexOf(' '))), grid.alpha);
   });
 
   function onPlate(key: string, answer: PlateAnswer | null) {
-    if (!drawing || key !== String(drawingNumber)) return;
+    if (!drawing || !key.startsWith(`${drawing.number} `)) return;
     cutFailed = !answer?.result.ok;
     if (!answer?.result.ok || !answer.field) return;
     piece = { art: drawing.art, field: answer.field, plate: answer.result };
     renderer?.setPiece(piece);
+    answered = key;
     pieceVersion++;
     message = '';
   }
@@ -134,7 +162,8 @@
       raf = requestAnimationFrame(tick);
       const elapsed = now - last;
       last = now;
-      if (!renderer || !piece || gpuLost || view.width === 0) return;
+      if (borrowed) drawn = '';
+      if (!renderer || !piece || gpuLost || view.width === 0 || borrowed) return;
       if (project.spinning && !drag) spun += (Math.min(elapsed, 100) / 1000) * SPIN;
       const p = atThisMoment();
       const size = { width: Math.round(shown.width * devicePixelRatio), height: Math.round(shown.height * devicePixelRatio) };
@@ -177,7 +206,7 @@
   }
 
   function onPointerDown(e: PointerEvent) {
-    if (e.button !== 0 || drag) return;
+    if (e.button !== 0 || drag || busy) return;
     canvas.setPointerCapture(e.pointerId);
     settleTurn();
     drag = { id: e.pointerId, x: e.clientX, y: e.clientY, from: project };
@@ -195,7 +224,7 @@
 
   function onCanvasKey(e: KeyboardEvent) {
     const step = { ArrowLeft: [-10, 0], ArrowRight: [10, 0], ArrowUp: [0, -10], ArrowDown: [0, 10] }[e.key];
-    if (!step) return;
+    if (!step || busy) return;
     e.preventDefault();
     settleTurn();
     commit(turned(project, step[0], step[1]));
@@ -210,7 +239,7 @@
 
   async function readHashLink() {
     const { hash } = location;
-    if (!hash.startsWith(LINK_PREFIX)) return;
+    if (!hash.startsWith(LINK_PREFIX) || busy) return; // read again when the export ends
     const text = await decodeLink(hash);
     window.history.replaceState(null, '', location.pathname + location.search);
     const tool = text && linkTool(text);
@@ -237,10 +266,123 @@
     }
   }
 
+  // ---------- export ----------
+
+  /** Draws the project as it was when the export or estimate started. */
+  type Draw = (turn: number, samples: number) => Promise<void>;
+
+  function drawer(): Draw {
+    const p = atThisMoment();
+    const size = exportSize;
+    return (turn, samples) => {
+      if (!renderer) throw new Error('the graphics are not available');
+      return renderer.drawClean({ ...p, turn }, size, draft ? 1 : samples);
+    };
+  }
+
+  async function openExport() {
+    if (!ready || busy) return;
+    settleTurn();
+    const formats = exportFormats(project);
+    const format = formats.includes(exportSettings.format) ? exportSettings.format : formats[0];
+    exportSettings = { ...defaultSettings(exportSize.width, exportSize.height), format };
+    exportOpen = true;
+    codecs = await encodableCodecs(exportSize.width, exportSize.height);
+  }
+
+  // The estimate follows the settings, a moment after they stop changing.
+  $effect(() => {
+    if (!exportOpen) return;
+    const settings = $state.snapshot(exportSettings);
+    const token = ++estimateToken;
+    estimate = { busy: true, bytes: untrack(() => estimate.bytes) };
+    const timer = setTimeout(async () => {
+      const run = estimateBytes(drawer(), settings).catch(() => null);
+      estimating = run;
+      const bytes = await run;
+      if (estimating === run) estimating = null;
+      if (token === estimateToken) estimate = { busy: false, bytes };
+    }, 250);
+    return () => clearTimeout(timer);
+  });
+
+  async function estimateBytes(draw: Draw, settings: ExportSettings): Promise<number | null> {
+    const timing = exportTiming(project, settings.format);
+    if (settings.format === 'mp4') {
+      const { codec, quality } = settings.mp4;
+      return mp4Bytes({ codec, quality, ...exportSize, durationUs: timing.durationUs, soundBytes: 0 });
+    }
+    await draw(timing.turnAt(0), 2);
+    if (settings.format === 'frame') return (await canvasToPng(canvas)).size;
+    const count = timing.frameTimes.length;
+    if (settings.format === 'zip') return estimateZipBytes((await canvasToPng(canvas)).size, count);
+    const look = settings.format === 'gif' ? settings.gif : animatedLook(settings.apng);
+    const samples = await measureAnimated({ canvas, frameCount: count, drawAny: (i) => draw(timing.turnAt(i), 2), format: settings.format === 'gif' ? 'gif' : 'apng', ...look });
+    return samples ? animatedBytes(samples, count) + 1000 : null;
+  }
+
+  const animatedLook = ({ lossless, colors, dither, scale }: ExportSettings['apng']) => ({ colors: lossless ? 0 : colors, dither, scale });
+
+  function startExport() {
+    const settings = $state.snapshot(exportSettings);
+    const timing = exportTiming(project, settings.format);
+    const frameCount = timing.frameTimes.length;
+    const drawAt = drawer();
+    const draw = (i: number) => drawAt(timing.turnAt(i), FRAME_SAMPLES);
+    const drawAny = (i: number) => drawAt(timing.turnAt(i), 2); // to choose a palette from
+    const common = { canvas, frameCount, frameTimes: timing.frameTimes, durationUs: timing.durationUs, draw, onProgress };
+    if (settings.format === 'mp4') {
+      runExport(drawAt, (signal) => exportMp4({ ...common, codec: settings.mp4.codec, quality: settings.mp4.quality, signal }), 'acsta-turn.mp4', frameCount);
+    } else if (settings.format === 'gif') {
+      runExport(drawAt, (signal) => exportAnimated({ ...common, drawAny, format: 'gif', ...settings.gif, signal }), 'acsta-turn.gif', frameCount);
+    } else if (settings.format === 'apng') {
+      runExport(drawAt, (signal) => exportAnimated({ ...common, drawAny, format: 'apng', ...animatedLook(settings.apng), signal }), 'acsta-turn.png', frameCount);
+    } else if (settings.format === 'zip') {
+      runExport(drawAt, (signal) => exportFrames({ canvas, frameCount, draw, onProgress, signal }), 'acsta-turn-15fps.zip', frameCount);
+    } else {
+      runExport(drawAt, async () => {
+        await drawAt(project.turn, STILL_SAMPLES);
+        return { ok: true, blob: await canvasToPng(canvas) };
+      }, 'acsta.png', 1);
+    }
+  }
+
+  const onProgress = (done: number, total: number) => (progress = { done, total });
+
+  async function runExport(draw: Draw, run: (signal: AbortSignal) => Promise<ExportResult>, fileName: string, total: number) {
+    if (busy) return;
+    const abort = (exportAbort = new AbortController());
+    progress = { done: 0, total };
+    exportOpen = false;
+    message = '';
+    let result: ExportResult;
+    try {
+      await estimating; // the estimate draws on the same canvas
+      await draw(project.turn, 1); // the encoders take their size from the canvas
+      result = await run(abort.signal);
+    } catch (e) {
+      result = { ok: false, reason: 'failed', detail: String(e) };
+    }
+    progress = null;
+    exportAbort = null;
+    readHashLink();
+    if (result.ok) save(result.blob, fileName);
+    else if (result.reason === 'unsupported') message = t('impact.exportUnsupported');
+    else if (result.reason === 'failed') message = t('impact.exportFailed');
+    else if (result.reason === 'tooLarge') message = t('impact.tooLarge');
+  }
+
+  function save(blob: Blob, name: string) {
+    const url = URL.createObjectURL(blob);
+    const a = Object.assign(document.createElement('a'), { href: url, download: name });
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  }
+
   // ---------- input ----------
 
   async function openFile(file: File | null) {
-    if (!file) return;
+    if (!file || busy) return;
     if (!acceptStill(file.type)) {
       message = t('acsta.unsupported');
       return;
@@ -255,8 +397,7 @@
         message = t('acsta.empty');
         return;
       }
-      drawingNumber++;
-      drawing = next;
+      drawing = { ...next, number: (drawing?.number ?? 0) + 1 };
       if (linkNote === t('acsta.link.waiting')) linkNote = '';
     } catch {
       message = t('acsta.decodeFailed');
@@ -313,8 +454,8 @@
   <header class="topbar">
     <h1>{t('acsta.title')}</h1>
     <div class="tools">
-      <button type="button" onclick={undo} disabled={!canUndo} title={t('acsta.undoKeys')}>{t('acsta.undo')}</button>
-      <button type="button" onclick={redo} disabled={!canRedo} title={t('acsta.redoKeys')}>{t('acsta.redo')}</button>
+      <button type="button" onclick={undo} disabled={!canUndo || busy} title={t('acsta.undoKeys')}>{t('acsta.undo')}</button>
+      <button type="button" onclick={redo} disabled={!canRedo || busy} title={t('acsta.redoKeys')}>{t('acsta.redo')}</button>
     </div>
     {#if piece === null}<LanguageSwitch />{/if}
   </header>
@@ -355,8 +496,16 @@
     </div>
     {#if dropping > 0}<div class="dropping" aria-hidden="true">{t('acsta.dropHere')}</div>{/if}
     <div class="bar">
-      <button type="button" aria-pressed={project.spinning} disabled={piece === null} onclick={toggleSpin}>{t('acsta.turn')}</button>
-      <button type="button" onclick={() => fileInput.click()}>{t('acsta.openAnother')}</button>
+      <button type="button" aria-pressed={project.spinning} disabled={piece === null || busy} onclick={toggleSpin}>{t('acsta.turn')}</button>
+      <button type="button" disabled={busy} onclick={() => fileInput.click()}>{t('acsta.openAnother')}</button>
+      {#if progress}
+        <p class="progress" aria-live="polite">
+          {t('impact.exporting').replace('{done}', String(progress.done)).replace('{total}', String(progress.total))}
+        </p>
+        <button type="button" onclick={() => exportAbort?.abort()}>{t('impact.cancel')}</button>
+      {:else}
+        <button type="button" class="primary" disabled={!ready} onclick={openExport}>{t('impact.export')}</button>
+      {/if}
       <div class="status" role="status">
         {#if message}<p>{message}</p>{/if}
         {#if cutFailed}<p>{t('acsta.cutFailed')}</p>{/if}
@@ -367,7 +516,7 @@
   </section>
 
   <aside class="controls">
-    <Controls {project} disabled={false} onpreview={preview} oncommit={commit} />
+    <Controls {project} disabled={busy} onpreview={preview} oncommit={commit} />
     <fieldset class="group">
       <legend>{t('acsta.share')}</legend>
       <div class="row"><button type="button" onclick={copyLink}>{t('acsta.link.copy')}</button></div>
@@ -380,6 +529,20 @@
     {#if otherTool}<a href={otherTool}>{t('link.openTool')}</a>{/if}
     <p class="privacy">{t('acsta.privacy')}</p>
   </aside>
+
+  <ExportDialog
+    bind:open={exportOpen}
+    bind:settings={exportSettings}
+    {codecs}
+    hasSound={false}
+    width={exportSize.width}
+    height={exportSize.height}
+    frameNumber={1}
+    linesHere={false}
+    {estimate}
+    onexport={startExport}
+    formats={exportFormats(project)}
+  />
 
   <input
     bind:this={fileInput}
@@ -485,6 +648,7 @@
     background: var(--paper);
   }
 
+  .progress { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
   .status { margin-left: auto; color: var(--muted); font-size: 0.9rem; }
   .status p { margin: 0; }
 
