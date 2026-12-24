@@ -127,16 +127,19 @@ cubicAt (a, b, c, d) t = (s * s * s) *. a .+. (3 * s * s * t) *. b .+. (3 * s * 
   where
     s = 1 - t
 
--- | A closed loop of points as curves that stay within `tolerance` of every point. Corners stay corners: points
--- where the loop turns by more than 40° over a stretch of about `reach` on both sides.
+-- | A closed loop of points as curves, within `tolerance` of the points once those are 'evened'. Corners stay corners:
+-- points where the loop turns by more than 40° over a stretch of about `reach` on both sides.
 smoothLoop :: Double -> Double -> [Point] -> Path
 smoothLoop tolerance reach loop
   | n < 8 = polygon loop
-  | otherwise = Path (at first) (concat (zipWith piece breaks (drop 1 breaks ++ [first + n])))
+  | null corners = whole (evened True (spread (loop ++ [first])))
+  | otherwise = Path (at start) (concat (zipWith piece corners (drop 1 corners ++ [start + n])))
   where
     n = length loop
     points = IM.fromDistinctAscList (zip [0 ..] loop)
     at i = points IM.! (i `mod` n)
+    first = at 0
+    start = foldr const 0 corners
     -- The direction from a point to the one `reach` away along the loop, in steps of +1 or -1.
     towards step i = unit (go (1 :: Int) .-. at i)
       where
@@ -149,16 +152,65 @@ smoothLoop tolerance reach loop
     corners = [i | i <- [0 .. n - 1], sharpness i < cos (40 * pi / 180), all (\k -> sharpness i < sharpness (i - k) && sharpness i <= sharpness (i + k)) [1 .. run]]
     run = max 1 (min (n `div` 4) (ceiling (reach / spacing)))
     spacing = sum (zipWith (\p q -> norm (q .-. p)) loop (drop 1 loop)) / fromIntegral (n - 1)
-    (breaks, isCorner) = case corners of
-      [] -> ([0], False)
-      _ -> (corners, True)
-    first = case breaks of
-      b : _ -> b
-      [] -> 0
-    piece i j = fitCubics tolerance [at k | k <- [i .. j]] (tangent 1 i) (tangent (-1) j)
-    tangent step i
-      | isCorner = towards step i
-      | otherwise = unit (fromIntegral step *. (at (i + run) .-. at (i - run)))
+    piece i j = fitCubics tolerance ps (leaving ps) (leaving (reverse ps))
+      where
+        ps = evened False (spread [at k | k <- [i .. j]])
+    leaving ps = case ps of
+      p : rest -> unit (foldr const p (dropWhile (\q -> norm (q .-. p) < reach) rest ++ reverse rest) .-. p)
+      [] -> (0, 0)
+    whole ps = Path (foldr const first ps) (fitCubics tolerance ps along ((-1) *. along))
+      where
+        along = unit (leaving ps .-. leaving (reverse ps))
+
+-- | How far apart 'spread' puts points.
+even_ :: Double
+even_ = 0.2
+
+-- | The points of a line at even steps along it, with its ends.
+spread :: [Point] -> [Point]
+spread ps = go 0 (zip ps (drop 1 ps)) ++ take 1 (reverse ps)
+  where
+    count = max 1 (round (sum (zipWith (\p q -> norm (q .-. p)) ps (drop 1 ps)) / even_)) :: Int
+    step = sum (zipWith (\p q -> norm (q .-. p)) ps (drop 1 ps)) / fromIntegral count
+    -- `from` is how far into this stretch the next point is. The last point is the line's own end.
+    go _ [] = []
+    go from ((p, q) : rest) = [p .+. (d / long) *. (q .-. p) | d <- steps] ++ go (from + step * fromIntegral (length steps) - long) rest
+      where
+        long = norm (q .-. p)
+        steps = takeWhile (< long - 1e-9) [from + step * fromIntegral k | k <- [0 :: Int ..]]
+
+-- | Takes out the tremble that the grid leaves in a line, which a laser would cut into the edge: waves shorter than a
+-- few millimetres. A Gaussian of 1.2 mm run twice, the second time over what the first took away, so that round
+-- parts keep their size. No point moves more than 0.08 mm, and the ends of an open line stay.
+evened :: Bool -> [Point] -> [Point]
+evened closed ps
+  | m < 2 = ps
+  | closed = let moved = map held [0 .. m - 1] in moved ++ take 1 moved
+  | otherwise = map held [0 .. m]
+  where
+    m = length ps - 1
+    original = IM.fromDistinctAscList (zip [0 ..] ps)
+    once = blurred original
+    lost = IM.unionWith (.-.) original once
+    again = blurred lost
+    held i
+      | far > 0.08 = p .+. (0.08 / far) *. move
+      | otherwise = p .+. move
+      where
+        p = original IM.! i
+        move = (once IM.! i .+. again IM.! i) .-. p
+        far = norm move
+    blurred points = IM.fromDistinctAscList [(i, foldr (.+.) (0, 0) [w *. look points (i + k) | (k, w) <- weights]) | i <- [0 .. m]]
+    -- Past an open line's end, the line goes on turned half round it; a closed one starts again.
+    look points k
+      | closed = points IM.! (k `mod` m)
+      | k < 0 = 2 *. (points IM.! 0) .-. look points (negate k)
+      | k > m = 2 *. (points IM.! m) .-. look points (2 * m - k)
+      | otherwise = points IM.! k
+    sigma = 1.2 / even_
+    reach = ceiling (3 * sigma) :: Int
+    raw = [(k, exp (-(fromIntegral (k * k) / (2 * sigma * sigma)))) | k <- [-reach .. reach]]
+    weights = [(k, w / sum (map snd raw)) | (k, w) <- raw]
 
 -- | Curves through the ends of a run of points, leaving and arriving along the given directions.
 fitCubics :: Double -> [Point] -> Point -> Point -> [Segment]

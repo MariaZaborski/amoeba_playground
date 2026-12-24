@@ -409,7 +409,7 @@ A job has `version` 1, `tool`, `name` (the start of every file's name, cut to 20
 | `play` | 0 to 1 | How much larger than the tab the slot is: `tab + play` by `thickness + play` |
 | `notes` | bool | A layer with the sizes |
 
-Files: `art` (`_artwork.png`), `white` (`_white.png`), `cutline` (`_cutline.png`, always a 0.35 mm red line), `svg` and `dxf` (`_cut`), `psd` and `pdf` (`_layers`), `pages` (`_pages.pdf`, one page each for the drawing, the white and the cut, by the rules of PDF/X-1a:2001), `preview` (`_preview.png`), `info` (`_info.txt`). The tab goes as deep below y = 0 as the sheet is thick. The cut line is the plate's outline as Bézier curves, within 0.03 mm of it after smoothing.
+Files: `art` (`_artwork.png`), `white` (`_white.png`), `cutline` (`_cutline.png`, always a 0.35 mm red line), `svg` and `dxf` (`_cut`), `psd` and `pdf` (`_layers`), `pages` (`_pages.pdf`, one page each for the drawing, the white and the cut, by the rules of PDF/X-1a:2001), `preview` (`_preview.png`), `info` (`_info.txt`). The tab goes as deep below y = 0 as the sheet is thick. The cut line is the plate's outline as Bézier curves, without the tremble the grid leaves in it and within 0.15 mm of it.
 
 Checks: `lowResolution` (dpi, under 250), `margin` (under 2), `bridges` (count), `narrow` (a part under about 4 mm wide), `small` (shorter side, under 30), `hole` (outside 2.5 to 4), `leaning` (how far the weight is from the base's middle), `seeThrough` (percent of the drawing), `noWhite`, `partWhite` (percent).
 

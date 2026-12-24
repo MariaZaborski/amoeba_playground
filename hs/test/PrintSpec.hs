@@ -31,7 +31,7 @@ spec :: Spec
 spec = describe "print kits" $ do
   describe "acrylic" $ do
     it "draws the cut close to the outline, without crossing itself" $ withNumTests 60 $ forAll genDrawing $ \d@(Drawing r alpha) ->
-      either (const (property Discard)) (\plate -> let cut = flatten 0.01 (smoothLoop 0.03 0.8 (plateOutline plate)) in conjoin [counterexample "far" (all (nearLoop 0.12 (plateOutline plate)) cut), counterexample (show d) (not (crossesItself cut))]) (cutPlate r alpha)
+      either (const (property Discard)) (\plate -> let cut = flatten 0.01 (smoothLoop 0.03 0.8 (plateOutline plate)) in conjoin [counterexample "far" (all (nearLoop 0.15 (plateOutline plate)) cut), counterexample (show d) (not (crossesItself cut))]) (cutPlate r alpha)
     it "puts a tab under every standee that fits the slot of its base" $ forAll genDrawing $ \(Drawing r alpha) ->
       forAll (choose (2, 8)) $ \deep -> forAll (choose (0, 0.5)) $ \play ->
         case cutPlate r {reqPiece = Standee} alpha of
