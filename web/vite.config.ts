@@ -35,12 +35,14 @@ export default defineConfig({
     // The shared contract (presets, examples) lives one level up, in ../contract.
     fs: { allow: ['..'] },
   },
+  worker: { format: 'es' },
   build: {
     rollupOptions: {
       input: {
         home: resolve(import.meta.dirname, 'index.html'),
         impact: resolve(import.meta.dirname, 'impact/index.html'),
         riso: resolve(import.meta.dirname, 'riso/index.html'),
+        acsta: resolve(import.meta.dirname, 'acsta/index.html'),
       },
     },
   },
