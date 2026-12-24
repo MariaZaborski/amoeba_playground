@@ -93,12 +93,97 @@ export type RisoResult =
 export interface RisoClient { risoFrames(request: RisoRequest): Promise<RisoResult> }
 
 /** A request for an acrylic plate: see "Plate" in contract/README.md. Lengths are millimetres. */
-export interface PlateRequest { version: 1; piece: 'standee' | 'keychain'; width: number; height: number; mmPerCell: number; margin: number; hole: { at: number; diameter: number } | null }
+export interface PlateRequest { version: 1; piece: 'standee' | 'keychain'; width: number; height: number; mmPerCell: number; margin: number; hole: { at: number; diameter: number } | null; tab?: number; base?: { width: number; depth: number } }
 /** Lower left corner and size, in millimetres, y up. */
 export type Box = [x: number, y: number, width: number, height: number];
 /** `box` is where the distance field lies, `drawing` where the alpha grid does; `outline` is counterclockwise and leaves out the hole. */
 export type PlateResult =
-  | { ok: true; version: 1; grid: [number, number]; box: Box; drawing: Box; outline: [number, number][]; bridges: number; footWidth: number | null; hole: { center: [number, number]; diameter: number } | null }
+  | { ok: true; version: 1; grid: [number, number]; box: Box; drawing: Box; outline: [number, number][]; bridges: number; footWidth: number | null; hole: { center: [number, number]; diameter: number } | null; stand: Stand | null }
   | { ok: false; error: { code: ErrorCode; path: string; message: string } };
+/** The tab under a standee's foot and the base it stands in, in millimetres. */
+export interface Stand { tab: number; base: { width: number; depth: number; corner: number } }
 /** `field`: distance to the cut in millimetres, negative inside, bottom row first; null on an error. */
 export interface PlateClient { cutPlate(request: PlateRequest, alpha: Uint8Array): Promise<{ result: PlateResult; field: Float32Array | null }> }
+
+/** What to make for a print shop: see "Print kits" in contract/README.md. Lengths are millimetres. */
+export type PrintJob = AcstaJob | RisoJob;
+export type KitLanguage = 'en' | 'ja' | 'pt';
+export interface PictureSize { width: number; height: number }
+export type AcstaFile = 'art' | 'white' | 'cutline' | 'svg' | 'dxf' | 'psd' | 'pdf' | 'pages' | 'preview' | 'info';
+export interface AcstaJob {
+  version: 1;
+  tool: 'acsta';
+  name: string;
+  plate: PlateRequest;
+  thickness: number;
+  white: number;
+  base: 'oval' | 'rectangle' | 'rounded';
+  art: PictureSize;
+  /** The drawing on the back, as it is seen from behind. */
+  back: PictureSize | null;
+  /** The drawing on a standee's base, as it is seen from above. */
+  baseArt: PictureSize | null;
+  /** The picture of where white may go, one byte per pixel, laid over the drawing. */
+  whiteMask: PictureSize | null;
+  options: {
+    inks: 'cmyk' | 'rgb';
+    /** What the CMYK is for: coated paper by the European or by the American standard. */
+    press: 'fogra39' | 'gracol';
+    blackOnly: boolean;
+    dpi: number;
+    whiteShades: boolean;
+    whiteShrink: number;
+    spots: boolean;
+    redCut: boolean;
+    cutWidth: number;
+    joined: boolean;
+    mirrored: boolean;
+    baseApart: boolean;
+    play: number;
+    inches: boolean;
+    language: KitLanguage;
+    notes: boolean;
+    files: AcstaFile[];
+  };
+}
+export type RisoFile = 'pdf' | 'psd' | 'png' | 'together' | 'proof' | 'steps' | 'info';
+export interface RisoJob {
+  version: 1;
+  tool: 'riso';
+  name: string;
+  /** The pages on this side of the sheet, from left to right; null is a blank one. */
+  pages: ((PictureSize & { small: PictureSize }) | null)[];
+  book: RisoBook | null;
+  inks: { file: string; name: string; rgb: [number, number, number]; density: number }[];
+  linePlate: number;
+  /** The last ink prints nothing but line art. */
+  linesOnly: boolean;
+  paper: [number, number, number];
+  options: {
+    sheet: { width: number; height: number };
+    printable: { width: number; height: number };
+    trim: { width: number; height: number };
+    fill: boolean;
+    bleed: number;
+    page: 'sheet' | 'printable' | 'bleed';
+    marks: 'none' | 'crop' | 'registration';
+    dpi: number;
+    solidLimit: number;
+    dots: boolean;
+    lpi: number;
+    /** How much darker than 50% the machine prints a 50% tone; the files make up for it. */
+    gain: number;
+    listed: boolean;
+    language: KitLanguage;
+    files: RisoFile[];
+  };
+}
+/** A print of more than one page. `side` is the side a job is about, from 0. */
+export interface RisoBook { kind: 'sides' | 'booklet'; pages: number; rightToLeft: boolean; side: number }
+/** The pages on each side of a book's sheets, from left to right. */
+export type BookSides = { ok: true; sides: (number | null)[][] } | { ok: false; error: { code: ErrorCode; path: string; message: string } };
+export interface KitCheck { code: string; value: number; ink: string | null }
+/** The files a job makes, and what to look at before sending them. */
+export type KitPlan =
+  | { ok: true; version: 1; files: string[]; checks: KitCheck[] }
+  | { ok: false; error: { code: ErrorCode; path: string; message: string } };

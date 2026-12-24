@@ -5,13 +5,14 @@
 -- because the project adds no packages; it is deterministic: the same bytes always give the same stream.
 module Amoeba.Export.Deflate
   ( zlibCompress
+  , zlibParts
   , deflateRaw
   , huffmanLengths
   , canonicalCodes
   , runLengths
   ) where
 
-import Amoeba.Export.Crc (adler32)
+import Amoeba.Export.Crc (adler32, adler32Update)
 import Control.Monad (forM_, when)
 import Data.Bits (complement, countTrailingZeros, shiftL, shiftR, xor, (.&.), (.|.))
 import qualified Data.ByteString as B
@@ -30,6 +31,14 @@ import System.IO.Unsafe (unsafeDupablePerformIO)
 zlibCompress :: B.ByteString -> B.ByteString
 zlibCompress input = B.concat [B.pack [0x78, 0x01], deflateRaw input, be32 (adler32 input)]
 
+-- | A zlib stream made piece by piece, for files too large to hold: compressing the pieces costs a little size, as
+-- no match reaches back into the piece before. Lazy: each piece is compressed when its output is asked for.
+zlibParts :: [B.ByteString] -> [B.ByteString]
+zlibParts pieces = B.pack [0x78, 0x01] : go 1 pieces
+  where
+    go sums [] = [B.pack [0x03, 0x00], be32 sums] -- an empty last block
+    go sums (p : ps) = deflatePiece p : let sums' = adler32Update sums p in sums' `seq` go sums' ps
+
 be32 :: Word32 -> B.ByteString
 be32 w = B.pack [fromIntegral (w `shiftR` s) | s <- [24, 16, 8, 0]]
 
@@ -42,7 +51,14 @@ blockSymbols = 32768
 
 -- | Raw deflate data, ending with a final block.
 deflateRaw :: B.ByteString -> B.ByteString
-deflateRaw input = unsafeDupablePerformIO $ BU.unsafeUseAsCStringLen input $ \(srcC, n) -> do
+deflateRaw = deflateWith True
+
+-- | Deflate data that ends on a whole byte and leaves the stream open for more (zlib's "sync flush").
+deflatePiece :: B.ByteString -> B.ByteString
+deflatePiece = deflateWith False
+
+deflateWith :: Bool -> B.ByteString -> B.ByteString
+deflateWith ends input = unsafeDupablePerformIO $ BU.unsafeUseAsCStringLen input $ \(srcC, n) -> do
   let src = castPtr srcC :: Ptr Word8
       -- Every block is at most its stored form: 5 bytes per stored piece of up to 65535 bytes, plus the bytes.
       capacity = n + 5 * (2 * (n `div` 32768) + 4) + 16
@@ -54,13 +70,20 @@ deflateRaw input = unsafeDupablePerformIO $ BU.unsafeUseAsCStringLen input $ \(s
             fillBytes (heads :: Ptr Int32) 0xff (hashSize * 4)
             fillBytes (prev :: Ptr Int32) 0xff (windowSize * 4)
             pokeArray st [0, 0, 0 :: Word64]
-            compress src n dst heads prev syms st
-            alignOut dst st
-            fromIntegral <$> peekElemOff st 2
+            compress ends src n dst heads prev syms st
+            if ends
+              then alignOut dst st >> fromIntegral <$> peekElemOff st 2
+              else do
+                -- An empty stored block: its header, then its length and the length's complement on whole bytes.
+                putBits dst st 0 3
+                alignOut dst st
+                pos <- fromIntegral <$> peekElemOff st 2
+                forM_ (zip [pos ..] [0, 0, 0xff, 0xff]) $ \(at, b) -> pokeByteOff dst at (b :: Word8)
+                pure (pos + 4)
 
 -- Symbols: a literal byte as itself; a match as 0x80000000 .|. length << 16 .|. distance.
-compress :: Ptr Word8 -> Int -> Ptr Word8 -> Ptr Int32 -> Ptr Int32 -> Ptr Word32 -> Ptr Word64 -> IO ()
-compress src n dst heads prev syms st = go 0 0 0
+compress :: Bool -> Ptr Word8 -> Int -> Ptr Word8 -> Ptr Int32 -> Ptr Int32 -> Ptr Word32 -> Ptr Word64 -> IO ()
+compress ends src n dst heads prev syms st = go 0 0 0
   where
     rd :: Int -> IO Int
     rd i = fromIntegral <$> (peekByteOff src i :: IO Word8)
@@ -115,7 +138,7 @@ compress src n dst heads prev syms st = go 0 0 0
                     loop (chain - 1) (fromIntegral next) bl bd
       loop maxChain (fromIntegral first) 0 0
     go !i !count !blockStart
-      | i >= n = emitBlock src dst syms st count blockStart n True
+      | i >= n = emitBlock src dst syms st count blockStart n ends
       | count >= blockSymbols = emitBlock src dst syms st count blockStart i False >> go i 0 i
       | otherwise = do
           found <-

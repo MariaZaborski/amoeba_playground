@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { alphaBounds, GRID_CELLS, gridAlpha, gridSize, QUICK_CELLS } from './drawing';
+import { alphaBounds, GRID_CELLS, gridAlpha, gridSize, joinGrids, QUICK_CELLS, within } from './drawing';
 import { RANGES } from './link';
 
 const picture = (alphaAt: (x: number, y: number) => number) => {
@@ -49,4 +49,14 @@ test('a drawing smaller than the grid fills the cells its pixels cover', () => {
   const { alpha, gridWidth, gridHeight } = gridAlpha(new Uint8ClampedArray([0, 0, 0, 255, 0, 0, 0, 0]), 2, 1, 4);
   expect([gridWidth, gridHeight]).toEqual([4, 2]);
   expect(Array.from(alpha)).toEqual([255, 255, 0, 0, 255, 255, 0, 0]);
+});
+
+test("a back's drawing fits in the front's place, as large as it goes", () => {
+  expect(within({ width: 100, height: 100 }, { width: 300, height: 600 })).toEqual({ width: 300, height: 300 });
+  expect(within({ width: 4000, height: 1 }, { width: 300, height: 600 })).toEqual({ width: 300, height: 1 });
+});
+
+test('a piece with two drawings is cut around both', () => {
+  const grid = (alpha: number[]) => ({ alpha: Uint8Array.from(alpha), gridWidth: 2, gridHeight: 1 });
+  expect(joinGrids(grid([255, 0]), grid([10, 40]))).toEqual(grid([255, 40]));
 });

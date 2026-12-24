@@ -10,11 +10,18 @@ export interface AcstaProject {
   /** Clear acrylic between the drawing and the cut, in millimetres. */
   margin: number;
   base: 'oval' | 'rectangle' | 'rounded';
+  /** The base's size in millimetres; 0 lets it follow the piece. */
+  baseWidth: number;
+  baseDepth: number;
+  /** How wide the tab under the foot is, in millimetres; 0 lets it follow the drawing's size. */
+  tab: number;
   /** Where along the outline the hole is, 0 to 1 clockwise from the top. */
   holeAt: number;
   holeDiameter: number;
   /** Opacity of the white behind the ink, 0 to 1. */
   white: number;
+  /** What is behind the white: the front's drawing again, nothing, or a picture of its own, which links leave out. */
+  back: 'same' | 'white' | 'own';
   /** Where the light comes from, in degrees: 0 is straight behind the piece, negative is left. */
   lightTurn: number;
   lightStrength: number;
@@ -35,12 +42,16 @@ export function defaultProject(reducedMotion: boolean): AcstaProject {
   return {
     piece: 'standee',
     size: 100,
-    thickness: 4,
+    thickness: 3,
     margin: 2.8,
     base: 'oval',
+    baseWidth: 0,
+    baseDepth: 0,
+    tab: 0,
     holeAt: 0,
     holeDiameter: 3,
     white: 1,
+    back: 'same',
     lightTurn: -38,
     lightStrength: 1,
     tableLight: 10,
@@ -63,6 +74,8 @@ export function plateRequest(p: AcstaProject, d: { gridWidth: number; gridHeight
     mmPerCell: p.size / Math.max(d.gridWidth, d.gridHeight),
     margin: p.margin,
     hole: p.piece === 'keychain' ? { at: p.holeAt, diameter: p.holeDiameter } : null,
+    ...(p.piece === 'standee' && p.tab > 0 ? { tab: p.tab } : {}),
+    ...(p.piece === 'standee' && p.baseWidth > 0 && p.baseDepth > 0 ? { base: { width: p.baseWidth, depth: p.baseDepth } } : {}),
   };
 }
 

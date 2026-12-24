@@ -7,9 +7,12 @@ export type WearId = 'new' | 'read' | 'old' | 'battered';
 
 export interface RisoProject {
   inks: [InkId, InkId | null, InkId | null];
-  /** Each ink slot's plate density, 0 to 1.3. */
-  density: [number, number, number];
-  /** Where line art and near-black print: the darkest ink in use, split like any colour, or one ink slot. */
+  /** One more ink that prints line art and near-black and nothing else; the other inks then make no lines. */
+  lineInk: InkId | null;
+  /** Each ink slot's plate density, 0 to 1.3, the line ink's last. */
+  density: [number, number, number, number];
+  /** Where line art and near-black print: the darkest ink in use, split like any colour, or one ink slot.
+   * An ink for lines alone takes them whatever this says. */
   linePlate: 'darkest' | 'none' | 0 | 1 | 2;
   lineTexture: number;
   screen: 'grain' | 'dots';
@@ -20,6 +23,8 @@ export interface RisoProject {
   grain: number;
   uneven: number;
   fibre: number;
+  /** What the machine leaves on a print: roller marks, bands and pinholes in solids, lost pale tones. */
+  machine: number;
   paper: PaperId;
   warp: number;
   folds: number;
@@ -35,13 +40,13 @@ export interface RisoProject {
   wearSeed: number;
 }
 
-type LookValues = Pick<RisoProject, 'misregistration' | 'grain' | 'uneven' | 'coverage' | 'lineTexture'>;
+type LookValues = Pick<RisoProject, 'misregistration' | 'grain' | 'uneven' | 'coverage' | 'lineTexture' | 'machine'>;
 type WearValues = Pick<RisoProject, 'warp' | 'folds' | 'wrinkles' | 'yellowing' | 'tears' | 'fade'>;
 
 export const LOOKS: Record<LookId, LookValues> = {
-  light: { misregistration: 2, grain: 0.3, uneven: 0.25, coverage: 0.9, lineTexture: 0.1 },
-  zine: { misregistration: 5, grain: 0.55, uneven: 0.45, coverage: 0.88, lineTexture: 0.3 },
-  heavy: { misregistration: 10, grain: 0.8, uneven: 0.7, coverage: 0.82, lineTexture: 0.7 },
+  light: { misregistration: 2, grain: 0.3, uneven: 0.25, coverage: 0.9, lineTexture: 0.1, machine: 0.2 },
+  zine: { misregistration: 5, grain: 0.55, uneven: 0.45, coverage: 0.88, lineTexture: 0.3, machine: 0.45 },
+  heavy: { misregistration: 10, grain: 0.8, uneven: 0.7, coverage: 0.82, lineTexture: 0.7, machine: 0.85 },
 };
 
 export const WEARS: Record<WearId, WearValues> = {
@@ -54,7 +59,8 @@ export const WEARS: Record<WearId, WearValues> = {
 export function defaultProject(reducedMotion: boolean): RisoProject {
   return {
     inks: ['fluorescent-pink', 'blue', null],
-    density: [1, 1, 1],
+    lineInk: null,
+    density: [1, 1, 1, 1],
     linePlate: 'darkest',
     screen: 'grain',
     screenSize: 3,
@@ -73,12 +79,15 @@ export function defaultProject(reducedMotion: boolean): RisoProject {
 
 /** One black ink with dots on newsprint, the light look: black-and-white manga. */
 export function applyManga(p: RisoProject): RisoProject {
-  return { ...p, inks: ['black', null, null], screen: 'dots', screenSize: 6, paper: 'newsprint', ...LOOKS.light, linePlate: 'darkest' };
+  return { ...p, inks: ['black', null, null], lineInk: null, screen: 'dots', screenSize: 6, paper: 'newsprint', ...LOOKS.light, linePlate: 'darkest' };
 }
 
-export function activeInks(p: RisoProject): InkId[] {
-  return p.inks.filter((i): i is InkId => i !== null);
+/** The inks in use, the line ink last, with the slot each one's density is in. */
+export function inksInUse(p: RisoProject): { id: InkId; slot: number }[] {
+  return [...p.inks, p.lineInk].flatMap((id, slot) => (id ? [{ id, slot }] : []));
 }
+
+export const activeInks = (p: RisoProject): InkId[] => inksInUse(p).map((ink) => ink.id);
 
 const luminance = (id: InkId) => {
   const [r, g, b] = linearRgb(inkHex(id));
@@ -87,7 +96,8 @@ const luminance = (id: InkId) => {
 
 /** The index, among the inks in use, of the ink that carries line art; -1 for none. */
 export function linePlateIndex(p: RisoProject): number {
-  const inUse = p.inks.map((id, slot) => ({ id, slot })).filter((x): x is { id: InkId; slot: number } => x.id !== null);
+  const inUse = inksInUse(p);
+  if (p.lineInk) return inUse.length - 1;
   if (p.linePlate === 'none') return -1;
   if (p.linePlate === 'darkest') {
     let best = 0;
@@ -97,6 +107,26 @@ export function linePlateIndex(p: RisoProject): number {
     return best;
   }
   return inUse.findIndex((x) => x.slot === p.linePlate);
+}
+
+/** Indices of the inks in use, from the last one printed to the first, as print files order them: line art, then the
+ * other inks from the darkest. */
+function lastFirst(p: RisoProject): number[] {
+  const inks = activeInks(p);
+  const line = linePlateIndex(p);
+  return inks.map((_, i) => i).sort((a, b) => Number(b === line) - Number(a === line) || luminance(inks[a]) - luminance(inks[b]));
+}
+
+/** The ink printed last, which nothing rolls over. */
+export const lastInk = (p: RisoProject): number => lastFirst(p)[0];
+
+/** The angle of each ink's dots in degrees, as print files have them: 45 for the last, then 75 and 15. An ink for
+ * lines alone has next to no dots. */
+export function screenAngles(p: RisoProject): number[] {
+  const angles = [45, 45, 45, 0];
+  const ranks = p.lineInk ? [0, 45, 75, 15] : [45, 75, 15];
+  lastFirst(p).forEach((ink, rank) => (angles[ink] = ranks[rank]));
+  return angles;
 }
 
 export function risoRequest(p: RisoProject): RisoRequest {

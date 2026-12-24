@@ -1,0 +1,1 @@
+{"error":{"code":"badValue","message":"dpi must be from 150 to 1200","path":"options.dpi"},"ok":false}

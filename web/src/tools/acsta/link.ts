@@ -12,6 +12,8 @@ export const RANGES = {
   size: [50, 150],
   thickness: [2, 10],
   margin: [1, 6],
+  baseWidth: [30, 150],
+  baseDepth: [20, 100],
   holeAt: [0, 1],
   holeDiameter: [2, 6],
   white: [0, 1],
@@ -21,15 +23,22 @@ export const RANGES = {
   pitch: [2, 50],
 } as const;
 
+/** Widths of the tab to choose from; 0 is automatic. Shops use 10, 15, 18, 20 and 25. */
+export const TABS = [0, 10, 15, 18, 20, 25] as const;
+
 const FIELDS: { [K in keyof AcstaProject]: Check } = {
   piece: oneOf('standee', 'keychain'),
   size: between(RANGES.size),
   thickness: between(RANGES.thickness),
   margin: between(RANGES.margin),
   base: oneOf('oval', 'rectangle', 'rounded'),
+  baseWidth: (v) => v === 0 || between(RANGES.baseWidth)(v),
+  baseDepth: (v) => v === 0 || between(RANGES.baseDepth)(v),
+  tab: oneOf(...TABS),
   holeAt: between(RANGES.holeAt),
   holeDiameter: between(RANGES.holeDiameter),
   white: between(RANGES.white),
+  back: oneOf('same', 'white'), // nobody else has the picture of an own one
   lightTurn: between(RANGES.lightTurn),
   lightStrength: between(RANGES.lightStrength),
   tableLight: between(RANGES.tableLight),

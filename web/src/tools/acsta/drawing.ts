@@ -20,6 +20,8 @@ export interface Drawing {
   art: OffscreenCanvas;
   grid: AlphaGrid;
   quickGrid: AlphaGrid;
+  /** Where the art was in the picture, as fractions of its sides. */
+  crop: { x: number; y: number; width: number; height: number };
   /** Nothing is transparent, so the piece is a rectangle. */
   opaque: boolean;
 }
@@ -69,6 +71,38 @@ export function gridAlpha(rgba: Uint8ClampedArray, width: number, height: number
   return { alpha, gridWidth, gridHeight };
 }
 
+type Size = { width: number; height: number };
+
+/** A picture's size once it fits in another's, as large as it goes: the print module puts a back's drawing likewise. */
+export function within({ width, height }: Size, box: Size): Size {
+  const k = Math.min(box.width / width, box.height / height);
+  return { width: Math.min(box.width, Math.max(1, Math.round(width * k))), height: Math.min(box.height, Math.max(1, Math.round(height * k))) };
+}
+
+/** What each cell of two equal grids has the most of. */
+export const joinGrids = (a: AlphaGrid, b: AlphaGrid): AlphaGrid => ({ ...a, alpha: a.alpha.map((v, i) => Math.max(v, b.alpha[i])) });
+
+export interface TwoSided {
+  /** The back's drawing in the front's place, as large as the front's, turned over as it lies when seen from the front. */
+  back: OffscreenCanvas;
+  /** What either side covers. */
+  grid: AlphaGrid;
+  quickGrid: AlphaGrid;
+}
+
+/** A drawing with another one on its back, in the middle of the same place. */
+export function withBack(front: Drawing, back: Drawing): TwoSided {
+  const { width, height } = front.art;
+  const size = within(back.art, front.art);
+  const canvas = new OffscreenCanvas(width, height);
+  const context = canvas.getContext('2d', { willReadFrequently: true })!;
+  context.translate(width, 0);
+  context.scale(-1, 1);
+  context.drawImage(back.art, Math.floor((width - size.width) / 2), Math.floor((height - size.height) / 2), size.width, size.height);
+  const { data } = context.getImageData(0, 0, width, height);
+  return { back: canvas, grid: joinGrids(front.grid, gridAlpha(data, width, height, GRID_CELLS)), quickGrid: joinGrids(front.quickGrid, gridAlpha(data, width, height, QUICK_CELLS)) };
+}
+
 /** Crops the picture and samples its alpha; null when nothing in it is visible. */
 export function prepareDrawing(image: ImageBitmap): Drawing | null {
   const whole = new OffscreenCanvas(image.width, image.height).getContext('2d', { willReadFrequently: true })!;
@@ -80,5 +114,5 @@ export function prepareDrawing(image: ImageBitmap): Drawing | null {
   const art = new OffscreenCanvas(width, height);
   art.getContext('2d')!.drawImage(image, x, y, width, height, 0, 0, width, height);
   const { data } = whole.getImageData(x, y, width, height);
-  return { art, grid: gridAlpha(data, width, height, GRID_CELLS), quickGrid: gridAlpha(data, width, height, QUICK_CELLS), opaque };
+  return { art, grid: gridAlpha(data, width, height, GRID_CELLS), quickGrid: gridAlpha(data, width, height, QUICK_CELLS), crop: { x: x / image.width, y: y / image.height, width: width / image.width, height: height / image.height }, opaque };
 }
