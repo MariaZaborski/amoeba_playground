@@ -240,7 +240,7 @@ try {
   const inImpact = await context.newPage();
   inImpact.on('pageerror', (e) => consoleErrors.push(String(e)));
   await inImpact.goto(link.replace('/riso/', '/impact/'), { waitUntil: 'networkidle' });
-  const toRiso = inImpact.getByRole('link', { name: 'Open it in Manga / Riso' });
+  const toRiso = inImpact.getByRole('link', { name: 'Open it there' });
   await toRiso.waitFor({ timeout: 10000 }).catch(() => {});
   const toRisoHref = (await toRiso.count()) ? await toRiso.getAttribute('href') : null;
   check('a riso link opened in Impact Frames points to Manga / Riso', toRisoHref === `/riso/${new URL(link).hash}`, String(toRisoHref));
@@ -253,7 +253,7 @@ try {
   const inRiso = await context.newPage();
   inRiso.on('pageerror', (e) => consoleErrors.push(String(e)));
   await inRiso.goto(new URL(`/riso/${impactLink}`, url).href, { waitUntil: 'networkidle' });
-  const toImpact = inRiso.getByRole('link', { name: 'Open it in Impact Frames' });
+  const toImpact = inRiso.getByRole('link', { name: 'Open it there' });
   await toImpact.waitFor({ timeout: 10000 }).catch(() => {});
   const toImpactHref = (await toImpact.count()) ? await toImpact.getAttribute('href') : null;
   check('an Impact Frames link opened in Manga / Riso points to Impact Frames', toImpactHref === `/impact/${impactLink}`, String(toImpactHref));

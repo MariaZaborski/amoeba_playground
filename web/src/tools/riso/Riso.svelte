@@ -49,7 +49,7 @@
   let gpuLost = $state(false);
   let pendingLink: string | null = null; // a link's JSON, waiting for a picture
   let linkNote = $state('');
-  let impactLink = $state<string | null>(null); // an Impact Frames link opened here, sent on to that tool
+  let otherTool = $state<string | null>(null); // where another tool's link opened here belongs
   let linkToCopy = $state<string | null>(null); // shown for copying by hand when the clipboard refused
 
   let exportOpen = $state(false);
@@ -112,10 +112,12 @@
   async function readHashLink() {
     if (!location.hash.startsWith(LINK_PREFIX)) return;
     const text = await decodeLink(location.hash);
-    impactLink = text && linkTool(text) === 'impact' ? `/impact/${location.hash}` : null;
-    if (!text || impactLink || !projectFromLink(text, project)) {
+    const tool = text && linkTool(text);
+    const other = tool && tool !== 'riso' ? tool : null;
+    otherTool = other && `/${other}/${location.hash}`;
+    if (!text || other || !projectFromLink(text, project)) {
       clearHash();
-      linkNote = t(impactLink ? 'riso.link.forImpact' : 'riso.link.broken');
+      linkNote = other ? t('link.forTool').replace('{tool}', t(`${other}.title`)) : t('riso.link.broken');
       return;
     }
     pendingLink = text;
@@ -459,7 +461,7 @@
       {/if}
     </fieldset>
     {#if linkNote}<p class="link-note" role="status">{linkNote}</p>{/if}
-    {#if impactLink}<a href={impactLink}>{t('riso.link.openImpact')}</a>{/if}
+    {#if otherTool}<a href={otherTool}>{t('link.openTool')}</a>{/if}
     <p class="privacy">{t('riso.privacy')}</p>
   </aside>
 

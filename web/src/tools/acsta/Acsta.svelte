@@ -1,15 +1,17 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import type { PlateClient } from '../../core/contract';
+  import { createHistory, undoKey } from '../../core/history';
   import LanguageSwitch from '../../core/i18n/LanguageSwitch.svelte';
   import { t } from '../../core/i18n';
+  import { LINK_PREFIX, decodeLink, encodeLink, linkTool } from '../../core/link';
   import { createPlateClient, followPlate, type PlateAnswer } from '../../core/plate';
   import { acceptStill, decodeStill, fileFromEvent } from '../../core/still';
   import { takeSharedFile } from '../../pwa/shared';
   import { prepareDrawing, type Drawing } from './drawing';
-  import { LINK_PREFIX, decodeLink } from '../../core/link';
-  import { RANGES, projectFromLink } from './link';
-  import { defaultProject, frameSize, plateRequest, type AcstaProject } from './project';
+  import Controls from './Controls.svelte';
+  import { RANGES, linkJson, projectFromLink } from './link';
+  import { defaultProject, frameSize, plateRequest, stepTo, type AcstaProject } from './project';
   import { createRenderer, nextScale, type AcstaRenderer, type PieceData } from './renderer';
 
   const reducedMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -17,7 +19,12 @@
   const TURN_PER_PIXEL = 0.01;
   const PITCH_PER_PIXEL = 0.2;
 
-  let project = $state.raw<AcstaProject>(defaultProject(reducedMotion));
+  const initial = defaultProject(reducedMotion);
+  let project = $state.raw<AcstaProject>(initial);
+  let committed = $state.raw<AcstaProject>(initial); // the project as of the last undo step
+  const history = createHistory<AcstaProject>();
+  let canUndo = $state(false);
+  let canRedo = $state(false);
 
   let canvas: HTMLCanvasElement;
   let fileInput: HTMLInputElement;
@@ -36,6 +43,9 @@
   let noCore = $state(false);
   let gpuLost = $state(false);
   let cutFailed = $state(false);
+  let linkNote = $state('');
+  let otherTool = $state<string | null>(null); // where another tool's link opened here belongs
+  let linkToCopy = $state<string | null>(null); // shown for copying by hand when the clipboard refused
 
   const frame = $derived(frameSize(project.frame));
   // The preview keeps the frame's shape, as large as the room allows and never finer than an export.
@@ -45,13 +55,59 @@
   });
   const bridges = $derived(piece?.plate.bridges ?? 0);
 
+  // ---------- project changes and undo ----------
+
+  function preview(next: AcstaProject) {
+    project = next;
+  }
+
+  function commit(next: AcstaProject) {
+    project = next;
+    if (JSON.stringify(next) === JSON.stringify(committed)) return;
+    history.push({ kind: 'project', before: committed, after: next });
+    committed = next;
+    syncHistory();
+  }
+
+  function syncHistory() {
+    canUndo = history.canUndo;
+    canRedo = history.canRedo;
+  }
+
+  function undo() {
+    const step = history.undo();
+    if (step?.kind === 'project') goTo(stepTo(step.before, step.after, project));
+  }
+
+  function redo() {
+    const step = history.redo();
+    if (step?.kind === 'project') goTo(stepTo(step.after, step.before, project));
+  }
+
+  function goTo(next: AcstaProject) {
+    if (next.turn !== project.turn) spun = 0;
+    project = committed = next;
+    syncHistory();
+  }
+
+  function onKey(e: KeyboardEvent) {
+    const action = undoKey(e);
+    if (!action) return;
+    e.preventDefault();
+    if (action === 'undo') undo();
+    else redo();
+  }
+
   // ---------- the plate ----------
 
   const ask = $derived(client ? followPlate(client, onPlate) : null);
-  const request = $derived(drawing ? JSON.stringify(plateRequest(project, drawing)) : null);
+  // A slider that is still moving asks for a quicker plate; letting go asks for the final one.
+  const sliding = $derived(drawing !== null && JSON.stringify(plateRequest(project, drawing.grid)) !== JSON.stringify(plateRequest(committed, drawing.grid)));
+  const grid = $derived(sliding ? drawing?.quickGrid : drawing?.grid);
+  const request = $derived(grid ? JSON.stringify(plateRequest(project, grid)) : null);
 
   $effect(() => {
-    if (drawing && request) ask?.(String(drawingNumber), JSON.parse(request), drawing.alpha);
+    if (grid && request) ask?.(String(drawingNumber), JSON.parse(request), grid.alpha);
   });
 
   function onPlate(key: string, answer: PlateAnswer | null) {
@@ -112,9 +168,11 @@
     return { ...from, turn: from.turn + dx * TURN_PER_PIXEL, pitch: clampPitch(from.pitch + dy * PITCH_PER_PIXEL) };
   }
 
-  /** Makes the angle on screen the project's own, so that whatever turns the piece next starts from it. */
+  /** Makes the angle on screen the project's own, without an undo step: the piece turned there by itself. */
   function settleTurn() {
-    project = atThisMoment();
+    const { turn } = atThisMoment();
+    project = { ...project, turn };
+    committed = { ...committed, turn };
     spun = 0;
   }
 
@@ -130,7 +188,9 @@
   }
 
   function onPointerEnd(e: PointerEvent) {
-    if (drag?.id === e.pointerId) drag = null;
+    if (drag?.id !== e.pointerId) return;
+    drag = null;
+    commit(project);
   }
 
   function onCanvasKey(e: KeyboardEvent) {
@@ -138,21 +198,43 @@
     if (!step) return;
     e.preventDefault();
     settleTurn();
-    project = turned(project, step[0], step[1]);
+    commit(turned(project, step[0], step[1]));
   }
 
   function toggleSpin() {
     settleTurn();
-    project = { ...project, spinning: !project.spinning };
+    commit({ ...project, spinning: !project.spinning });
   }
 
   // ---------- preset links ----------
 
   async function readHashLink() {
-    if (!location.hash.startsWith(LINK_PREFIX)) return;
-    const text = await decodeLink(location.hash);
-    const next = text && projectFromLink(text, project, { reducedMotion });
-    if (next) project = next;
+    const { hash } = location;
+    if (!hash.startsWith(LINK_PREFIX)) return;
+    const text = await decodeLink(hash);
+    window.history.replaceState(null, '', location.pathname + location.search);
+    const tool = text && linkTool(text);
+    const other = tool && tool !== 'acsta' ? tool : null;
+    otherTool = other && `/${other}/${hash}`;
+    const next = text && !other ? projectFromLink(text, project, { reducedMotion }) : null;
+    if (next) {
+      spun = 0;
+      commit(next);
+    }
+    if (other) linkNote = t('link.forTool').replace('{tool}', t(`${other}.title`));
+    else linkNote = t(!next ? 'acsta.link.broken' : drawing ? 'acsta.link.applied' : 'acsta.link.waiting');
+  }
+
+  async function copyLink() {
+    const url = `${location.origin}${location.pathname}${LINK_PREFIX}${await encodeLink(linkJson(atThisMoment()))}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      linkToCopy = null;
+      linkNote = t('acsta.link.copied');
+    } catch {
+      linkToCopy = url;
+      linkNote = t('acsta.link.copyFailed');
+    }
   }
 
   // ---------- input ----------
@@ -175,6 +257,7 @@
       }
       drawingNumber++;
       drawing = next;
+      if (linkNote === t('acsta.link.waiting')) linkNote = '';
     } catch {
       message = t('acsta.decodeFailed');
     }
@@ -206,10 +289,12 @@
     }
     createPlateClient().then((c) => (c ? (client = c) : (noCore = true)));
     readHashLink();
+    window.addEventListener('hashchange', readHashLink);
     takeSharedFile().then((file) => file && openFile(file));
     const stop = startDrawing();
     return () => {
       stop();
+      window.removeEventListener('hashchange', readHashLink);
       renderer?.dispose();
     };
   });
@@ -221,11 +306,16 @@
   ondragleave={() => (dropping = Math.max(0, dropping - 1))}
   ondrop={onDrop}
   onpaste={onPaste}
+  onkeydown={onKey}
 />
 
 <main class="acsta" class:ready={piece !== null}>
   <header class="topbar">
     <h1>{t('acsta.title')}</h1>
+    <div class="tools">
+      <button type="button" onclick={undo} disabled={!canUndo} title={t('acsta.undoKeys')}>{t('acsta.undo')}</button>
+      <button type="button" onclick={redo} disabled={!canRedo} title={t('acsta.redoKeys')}>{t('acsta.redo')}</button>
+    </div>
     {#if piece === null}<LanguageSwitch />{/if}
   </header>
 
@@ -242,6 +332,7 @@
       <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
       <canvas
         bind:this={canvas}
+        class:clear={project.background === 'transparent'}
         hidden={piece === null || noWebgl || gpuLost}
         tabindex="0"
         aria-label={t('acsta.turnHint')}
@@ -275,6 +366,21 @@
     </div>
   </section>
 
+  <aside class="controls">
+    <Controls {project} disabled={false} onpreview={preview} oncommit={commit} />
+    <fieldset class="group">
+      <legend>{t('acsta.share')}</legend>
+      <div class="row"><button type="button" onclick={copyLink}>{t('acsta.link.copy')}</button></div>
+      <p class="note">{t('acsta.link.copyHint')}</p>
+      {#if linkToCopy}
+        <input class="link" type="text" readonly value={linkToCopy} aria-label={t('acsta.link.copy')} onfocus={(e) => e.currentTarget.select()} />
+      {/if}
+    </fieldset>
+    {#if linkNote}<p class="link-note" role="status">{linkNote}</p>{/if}
+    {#if otherTool}<a href={otherTool}>{t('link.openTool')}</a>{/if}
+    <p class="privacy">{t('acsta.privacy')}</p>
+  </aside>
+
   <input
     bind:this={fileInput}
     type="file"
@@ -292,9 +398,9 @@
      preview. Narrow screens stack the controls under it. */
   main {
     display: grid;
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) 21rem;
     grid-template-rows: auto minmax(0, 1fr);
-    grid-template-areas: 'top' 'stage';
+    grid-template-areas: 'top top' 'stage side';
     height: 100dvh;
   }
 
@@ -319,6 +425,8 @@
     text-shadow: 5px 4px 0 #cfe6e0;
   }
 
+  .tools { display: flex; gap: 0.5rem; margin-left: auto; }
+
   .stage {
     grid-area: stage;
     position: relative;
@@ -337,6 +445,8 @@
   }
 
   canvas { display: block; grid-area: 1 / 1; cursor: grab; touch-action: none; }
+  /* Squares behind a transparent picture. */
+  canvas.clear { background: repeating-conic-gradient(#fff 0 25%, #dcdbd6 0 50%) 0 0 / 1.5rem 1.5rem; }
   canvas:active { cursor: grabbing; }
   canvas[hidden] { display: none; }
 
@@ -380,6 +490,40 @@
 
   .message { grid-area: 1 / 1; margin: 0; max-width: 30rem; padding: 0.75rem; border: 3px solid var(--ink); background: var(--paper); font-weight: 700; }
 
+  .controls {
+    grid-area: side;
+    display: grid;
+    align-content: start;
+    gap: 1rem;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 1rem clamp(0.75rem, 2vw, 1.25rem) 2rem;
+    border-left: 3px solid var(--ink);
+  }
+
+  .link { width: 100%; font: inherit; font-size: 0.8rem; }
+  .link-note { margin: 0; font-weight: 700; border-left: 4px solid var(--ink); padding-left: 0.5rem; }
+  .controls .privacy { border-top: 3px solid var(--ink); padding-top: 0.75rem; }
+
+  :global(.acsta .frozen) { display: grid; gap: 1rem; margin: 0; padding: 0; border: 0; min-width: 0; }
+  :global(.acsta .group) { display: grid; gap: 0.8rem; margin: 0; padding: 0.75rem 0.9rem 0.9rem; border: 3px solid var(--ink); min-width: 0; }
+  :global(.acsta legend) { font-weight: 900; padding: 0 0.35rem; }
+  :global(.acsta .group label) { display: grid; gap: 0.3rem; min-width: 0; }
+  :global(.acsta .group label.color) { grid-template-columns: auto 1fr; align-items: center; gap: 0.6rem; }
+  :global(.acsta input[type='color']) { width: 3rem; height: 2.2rem; padding: 0; border: 2px solid var(--ink); background: none; cursor: pointer; }
+  :global(.acsta .name) { display: flex; justify-content: space-between; gap: 0.5rem; font-weight: 700; font-size: 0.92rem; }
+  :global(.acsta .value) { font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
+  :global(.acsta .row) { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+  :global(.acsta .note) { margin: 0; color: var(--muted); font-size: 0.85rem; }
+
+  /* Sliders as on the riso page: a hatched track, solid ink up to the value, with a square ink thumb. */
+  :global(.acsta input[type='range']) { appearance: none; width: 100%; height: 1rem; margin: 0; background: transparent; overflow: hidden; cursor: pointer; }
+  :global(.acsta input[type='range']:disabled) { opacity: 0.35; cursor: default; }
+  :global(.acsta input[type='range']::-webkit-slider-runnable-track) { height: 1rem; border: 2px solid var(--ink); background: repeating-linear-gradient(-45deg, var(--ink) 0 1px, var(--paper) 1px 5px); }
+  :global(.acsta input[type='range']::-moz-range-track) { height: 0.75rem; border: 2px solid var(--ink); background: repeating-linear-gradient(-45deg, var(--ink) 0 1px, var(--paper) 1px 5px); }
+  :global(.acsta input[type='range']::-webkit-slider-thumb) { appearance: none; width: 0.7rem; height: 0.75rem; background: var(--ink); border: 0; box-shadow: -100vw 0 0 100vw var(--ink), 0 0 0 1px var(--paper); }
+  :global(.acsta input[type='range']::-moz-range-thumb) { width: 0.7rem; height: 0.75rem; background: var(--ink); border: 0; border-radius: 0; box-shadow: -100vw 0 0 100vw var(--ink), 0 0 0 1px var(--paper); }
+
   /* Buttons: flat, outlined in ink, filled in ink when pressed (the 2026-12-11 look). */
   :global(.acsta button) {
     font: inherit;
@@ -401,7 +545,8 @@
   :global(.acsta button:disabled) { opacity: 0.4; cursor: default; }
 
   @media (max-width: 52rem) {
-    main { height: auto; grid-template-rows: none; }
+    main { height: auto; grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-template-areas: 'top' 'stage' 'side'; }
     .view { height: 62dvh; flex: none; }
+    .controls { overflow: visible; border-left: 0; border-top: 3px solid var(--ink); }
   }
 </style>

@@ -1,16 +1,24 @@
 // Smoke test of the Acsta studio page in a real browser, for a deployed address or `pnpm -C web preview`.
 //
-//   pnpm -C web smoke:acsta [URL]   (default: the public demo; use http://localhost:4173/acsta/ for a local build)
+//   pnpm -C web smoke:acsta [URL] [part]   (default: the public demo; use http://localhost:4173/acsta/ for a local
+//   build)
+//
+// Without a GPU it takes some minutes, so it can also run one part at a time: piece, scenes or links.
 //
 // Checks: a flat disc opens as an acrylic standee in its own colour; dragging turns the piece; the same view drawn
-// twice gives the same pixels; a keychain's hole is open with the ring through it; plain and transparent
-// backgrounds; a fully transparent PNG and a JPEG get their messages; a very wide and a one-pixel
-// picture draw; nothing is sent over the network once the page has loaded (fetching the site's own scripts and wasm
-// modules is the one allowed exception); no CSP or console errors.
+// twice gives the same pixels; undo takes back a slider and a drag, one step each; a fully transparent PNG and a JPEG
+// get their messages; a very wide and a one-pixel picture draw; plain and transparent backgrounds; a keychain's hole
+// is open with the ring through it; a copied link gives the same pixels on the same drawing, and each tool points
+// another tool's link there; nothing is sent over the network once the page has loaded (fetching the site's own
+// scripts and wasm modules is the one allowed exception); no CSP or console errors.
 //
 // Needs Chromium for Playwright (`pnpm -C web exec playwright install chromium`). Exit code 0 when every check
 // passes, 1 when one fails, 2 when Playwright cannot be loaded.
 const url = process.argv[2] ?? process.env.SMOKE_URL ?? 'https://amoeba-playground-deploy.pages.dev/acsta/';
+const part = process.argv[3];
+const PARTS = ['piece', 'scenes', 'links'];
+if (part && !PARTS.includes(part)) throw new Error(`no part ${part}: use ${PARTS.join(', ')}`);
+const runs = (name) => !part || part === name;
 const DISC = [255, 125, 134];
 const TOLERANCE = 12;
 
@@ -30,7 +38,7 @@ const check = (name, ok, detail = '') => {
 
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 // Reduced motion: the piece starts still. A small window keeps software drawing quick.
-const context = await browser.newContext({ acceptDownloads: true, reducedMotion: 'reduce', viewport: { width: 900, height: 560 } });
+const context = await browser.newContext({ acceptDownloads: true, reducedMotion: 'reduce', viewport: { width: 860, height: 420 } });
 const page = await context.newPage();
 
 const consoleErrors = [];
@@ -106,20 +114,20 @@ const look = (on, x = 0.5, y = 0.5) =>
     { x, y },
   );
 
-/** The address of a project, as the page's own links carry it. */
-const linkTo = (settings) =>
-  page.evaluate(async (settings) => {
-    const json = JSON.stringify({ version: 1, tool: 'acsta', ...settings });
-    const packed = await new Response(new Blob([json]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer();
-    return `#p=${btoa(String.fromCharCode(...new Uint8Array(packed))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`;
-  }, settings);
+/** A link's part of the address, packed as the page packs it. */
+const packed = (json) =>
+  page.evaluate(async (json) => {
+    const bytes = await new Response(new Blob([json]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer();
+    return `#p=${btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`;
+  }, JSON.stringify(json));
 
 /** A new tab showing a picture with these settings. */
-async function openWith(settings, name, bytes) {
+async function openWith(settings, name, bytes, viewport) {
   const tab = await context.newPage();
+  if (viewport) await tab.setViewportSize(viewport);
   tab.on('pageerror', (e) => consoleErrors.push(`${phase}: ${e}`));
   tab.on('console', (m) => m.type() === 'error' && consoleErrors.push(`${phase}: ${m.text()}`));
-  await tab.goto(new URL(await linkTo(settings), url).href, { waitUntil: 'networkidle' });
+  await tab.goto(new URL(await packed({ version: 1, tool: 'acsta', ...settings }), url).href, { waitUntil: 'networkidle' });
   await openPiece(tab, name, bytes);
   return tab;
 }
@@ -133,71 +141,126 @@ try {
   await page.waitForSelector('text=Choose a file', { timeout: 30000 });
   loaded = true;
 
-  phase = 'disc';
   const disc = await picture(600, 600, 'disc');
-  await openPiece(page, 'disc.png', disc);
-  const first = await look(page);
-  check(
-    'a flat disc keeps its colour in acrylic',
-    near(first.pixel, DISC),
-    `${first.pixel.slice(0, 3)} for ${DISC}`,
-  );
 
-  phase = 'same view again';
-  await openPiece(page, 'disc.png', disc);
-  const again = await look(page);
-  check('the same view drawn twice gives the same pixels', again.digest === first.digest);
+  if (runs('piece')) {
+    phase = 'disc';
+    await openPiece(page, 'disc.png', disc);
+    const first = await look(page);
+    check(
+      'a flat disc keeps its colour in acrylic',
+      near(first.pixel, DISC),
+      `${first.pixel.slice(0, 3)} for ${DISC}`,
+    );
 
-  phase = 'turn';
-  const box = await page.locator('canvas').boundingBox();
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(box.x + box.width / 2 + 50, box.y + box.height / 2, { steps: 5 });
-  await page.mouse.up();
-  await settle(page);
-  check('dragging turns the piece', (await look(page)).digest !== first.digest);
+    phase = 'same view again';
+    await openPiece(page, 'disc.png', disc);
+    const again = await look(page);
+    check('the same view drawn twice gives the same pixels', again.digest === first.digest);
 
-  phase = 'transparent';
-  await open(page, 'nothing.png', await picture(300, 300, 'nothing'));
-  check('a fully transparent picture is explained', await says('This picture is fully transparent'));
+    phase = 'turn';
+    const box = await page.locator('canvas').boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + 50, box.y + box.height / 2, { steps: 5 });
+    await page.mouse.up();
+    await settle(page);
+    const turnedOnce = await look(page);
+    check('dragging turns the piece', turnedOnce.digest !== first.digest);
 
-  phase = 'JPEG';
-  await openPiece(page, 'photo.jpg', await picture(400, 300, 'box', 'image/jpeg'), 'image/jpeg');
-  check('a picture without transparency is explained', await says('no transparent background'));
-
-  for (const [width, height] of [[4000, 40], [1, 1]]) {
-    phase = `${width}x${height}`;
-    await openPiece(page, 'odd.png', await picture(width, height, 'box'));
-    const { spread } = await look(page);
-    check(`a ${width}×${height} picture draws`, spread > 40, `greens span ${spread}`);
+    phase = 'undo';
+    const slider = page.getByLabel('Clear margin');
+    await slider.focus();
+    await slider.press('End');
+    await settle(page);
+    const wide = await look(page);
+    const undo = page.getByRole('button', { name: 'Undo', exact: true });
+    await undo.click();
+    await page.waitForTimeout(1500);
+    await settle(page);
+    const undone = await look(page);
+    check('undoing a slider restores the piece', wide.digest !== turnedOnce.digest && undone.digest === turnedOnce.digest);
+    await undo.click();
+    await settle(page);
+    check('undoing a drag turns the piece back, in one step', (await look(page)).digest === first.digest && (await undo.isDisabled()));
   }
 
-  phase = 'plain background';
-  const plain = await openWith({ background: 'color', backgroundColor: '#e8e2da' }, 'disc.png', disc);
-  const corners = [await look(plain, 0.01, 0.01), await look(plain, 0.01, 0.99)];
-  check('a plain background has the chosen colour', corners.every((c) => near(c.pixel, [232, 226, 218])), corners.map((c) => c.pixel).join(' and '));
-  await plain.close();
+  if (runs('scenes')) {
+    phase = 'transparent';
+    await open(page, 'nothing.png', await picture(300, 300, 'nothing'));
+    check('a fully transparent picture is explained', await says('This picture is fully transparent'));
 
-  phase = 'transparent keychain';
-  // Seen from the front, the middle column goes up from the ink through clear acrylic, the open hole and the ring.
-  const keychain = await openWith({ piece: 'keychain', background: 'transparent', turn: 0, pitch: 2, holeDiameter: 6 }, 'disc.png', disc);
-  const column = await keychain.evaluate(() => {
-    const c = document.querySelector('canvas');
-    const t = Object.assign(document.createElement('canvas'), { width: c.width, height: c.height });
-    const g = t.getContext('2d');
-    g.drawImage(c, 0, 0);
-    const alpha = g.getImageData(c.width >> 1, 0, 1, c.height >> 1).data.filter((_, i) => i % 4 === 3).reverse();
-    return Array.from(alpha);
-  });
-  const corner = await look(keychain, 0.01, 0.01);
-  check('a transparent background is transparent', corner.pixel[3] === 0, `alpha ${corner.pixel[3]}`);
-  const ink = column.findIndex((a) => a < 255);
-  const clear = column.slice(ink + 2).findIndex((a) => a === 0) + ink + 2;
-  const margin = column.slice(ink + 2, clear);
-  check('the drawing is opaque and the acrylic around it partly transparent', ink > 20 && margin.length > 3 && margin.every((a) => a > 0 && a < 255), `ink ${ink} pixels, then ${margin}`);
-  const hole = column.slice(clear).findIndex((a) => a > 0);
-  check('the hole is open, with the ring through it', hole >= 2 && column.slice(clear + hole, clear + hole + 6).includes(255), `${hole} open pixels, then ${column.slice(clear + hole, clear + hole + 6)}`);
-  await keychain.close();
+    phase = 'JPEG';
+    await openPiece(page, 'photo.jpg', await picture(400, 300, 'box', 'image/jpeg'), 'image/jpeg');
+    check('a picture without transparency is explained', await says('no transparent background'));
+
+    for (const [width, height] of [[4000, 40], [1, 1]]) {
+      phase = `${width}x${height}`;
+      await openPiece(page, 'odd.png', await picture(width, height, 'box'));
+      const { spread } = await look(page);
+      check(`a ${width}×${height} picture draws`, spread > 40, `greens span ${spread}`);
+    }
+
+    phase = 'plain background';
+    const plain = await openWith({ background: 'color', backgroundColor: '#e8e2da' }, 'disc.png', disc);
+    const corners = [await look(plain, 0.01, 0.01), await look(plain, 0.01, 0.99)];
+    check('a plain background has the chosen colour', corners.every((c) => near(c.pixel, [232, 226, 218])), corners.map((c) => c.pixel).join(' and '));
+    await plain.close();
+
+    phase = 'transparent keychain';
+    // Seen from the front, the middle column goes up from the ink through clear acrylic, the open hole and the ring.
+    const keychain = await openWith({ piece: 'keychain', background: 'transparent', turn: 0, pitch: 2, holeDiameter: 6 }, 'disc.png', disc, { width: 860, height: 700 });
+    const column = await keychain.evaluate(() => {
+      const c = document.querySelector('canvas');
+      const t = Object.assign(document.createElement('canvas'), { width: c.width, height: c.height });
+      const g = t.getContext('2d');
+      g.drawImage(c, 0, 0);
+      const alpha = g.getImageData(c.width >> 1, 0, 1, c.height >> 1).data.filter((_, i) => i % 4 === 3).reverse();
+      return Array.from(alpha);
+    });
+    const corner = await look(keychain, 0.01, 0.01);
+    check('a transparent background is transparent', corner.pixel[3] === 0, `alpha ${corner.pixel[3]}`);
+    const ink = column.findIndex((a) => a < 255);
+    const clear = column.slice(ink + 2).findIndex((a) => a === 0) + ink + 2;
+    const margin = column.slice(ink + 2, clear);
+    check('the drawing is opaque and the acrylic around it partly transparent', ink > 20 && margin.length > 3 && margin.every((a) => a > 0 && a < 255), `ink ${ink} pixels, then ${margin}`);
+    const hole = column.slice(clear).findIndex((a) => a > 0);
+    check('the hole is open, with the ring through it', hole >= 2 && column.slice(clear + hole, clear + hole + 6).includes(255), `${hole} open pixels, then ${column.slice(clear + hole, clear + hole + 6)}`);
+    await keychain.close();
+  }
+
+  if (runs('links')) {
+    phase = 'link';
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(url).origin });
+    const source = await openWith({ size: 70, thickness: 7, white: 0.3, base: 'rounded', background: 'color', turn: 0.9 }, 'disc.png', disc);
+    await source.getByRole('button', { name: 'Copy link' }).click();
+    await source.waitForSelector('text=Link copied.', { timeout: 10000 });
+    const link = await source.evaluate(() => navigator.clipboard.readText());
+    const sent = await look(source);
+    await source.close();
+    const target = await context.newPage();
+    target.on('pageerror', (e) => consoleErrors.push(`${phase}: ${e}`));
+    await target.goto(link, { waitUntil: 'networkidle' });
+    await openPiece(target, 'disc.png', disc);
+    check('a copied link gives the same pixels on the same drawing', (await look(target)).digest === sent.digest, `link of ${link.length} characters`);
+    await target.close();
+
+    // Each tool sends another tool's link to that tool.
+    const { hash } = new URL(link);
+    const risoHash = await packed({ version: 1, tool: 'riso' });
+    const impactHash = await packed({ version: 1, intense: false, impacts: [], holds: [] });
+    for (const [here, there, its] of [['impact', 'acsta', hash], ['riso', 'acsta', hash], ['acsta', 'riso', risoHash], ['acsta', 'impact', impactHash]]) {
+      phase = `${there} link in ${here}`;
+      const tab = await context.newPage();
+      tab.on('pageerror', (e) => consoleErrors.push(`${phase}: ${e}`));
+      await tab.goto(new URL(`/${here}/${its}`, url).href, { waitUntil: 'networkidle' });
+      const way = tab.getByRole('link', { name: 'Open it there' });
+      await way.waitFor({ timeout: 10000 }).catch(() => {});
+      const href = (await way.count()) ? await way.getAttribute('href') : null;
+      check(`a link for ${there} opened in ${here} points there`, href === `/${there}/${its}`, String(href));
+      await tab.close();
+    }
+  }
 
   const origin = new URL(url).origin;
   const ownCode = (r) => r.method === 'GET' && r.url.startsWith(`${origin}/assets/`) && /\.(js|wasm)$/.test(r.url);

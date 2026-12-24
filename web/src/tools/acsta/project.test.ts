@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { defaultProject, frameSize, plateRequest } from './project';
+import { defaultProject, frameSize, plateRequest, stepTo } from './project';
 
 const base = defaultProject(false);
 const grid = { gridWidth: 440, gridHeight: 220 };
@@ -44,4 +44,10 @@ test('frames are 1080 pixels on their shorter side', () => {
   expect(frameSize('square')).toEqual({ width: 1080, height: 1080 });
   expect(frameSize('4:5')).toEqual({ width: 1080, height: 1350 });
   expect(frameSize('9:16')).toEqual({ width: 1080, height: 1920 });
+});
+
+test('undo leaves the piece at the angle on screen unless the step turned it', () => {
+  const now = { ...base, size: 80, turn: 9, pitch: 30 };
+  expect(stepTo({ ...base, size: 70 }, { ...base, size: 80 }, now)).toEqual({ ...base, size: 70, turn: 9, pitch: 30 });
+  expect(stepTo({ ...base, turn: 1 }, { ...base, turn: 2 }, now)).toEqual({ ...base, turn: 1 });
 });

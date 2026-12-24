@@ -70,3 +70,11 @@ export function plateRequest(p: AcstaProject, d: { gridWidth: number; gridHeight
 export function frameSize(frame: AcstaProject['frame']): { width: number; height: number } {
   return { width: 1080, height: { square: 1080, '4:5': 1350, '9:16': 1920 }[frame] };
 }
+
+/**
+ * The project after an undo or redo of the step between `to` and `from`. The piece may have turned by itself since,
+ * so it stays at the angle of `now` unless the step is what turned it.
+ */
+export function stepTo(to: AcstaProject, from: AcstaProject, now: AcstaProject): AcstaProject {
+  return to.turn === from.turn && to.pitch === from.pitch ? { ...to, turn: now.turn, pitch: now.pitch } : to;
+}

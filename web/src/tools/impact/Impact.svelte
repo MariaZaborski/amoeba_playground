@@ -71,7 +71,7 @@
   /** A preset link's JSON text, waiting for a picture or clip to be applied to. */
   let pendingLink: string | null = null;
   let linkNote = $state<string | null>(null);
-  let risoLink = $state<string | null>(null); // a Manga / Riso link opened here, sent on to that tool
+  let otherTool = $state<string | null>(null); // where another tool's link opened here belongs
   /** The link that was copied, shown for copying by hand when the clipboard refused it. */
   let linkToCopy = $state<string | null>(null);
   /** The applied link asked for intense mode; the user decides. */
@@ -553,10 +553,12 @@
   async function readHashLink() {
     if (!location.hash.startsWith(LINK_PREFIX)) return;
     const text = await decodeLink(location.hash);
-    risoLink = text && linkTool(text) === 'riso' ? `/riso/${location.hash}` : null;
-    if (!text || risoLink) {
+    const tool = text && linkTool(text);
+    const other = tool && tool !== 'impact' ? tool : null;
+    otherTool = other && `/${other}/${location.hash}`;
+    if (!text || other) {
       clearHash();
-      linkNote = t(risoLink ? 'impact.link.forRiso' : 'impact.link.broken');
+      linkNote = other ? t('link.forTool').replace('{tool}', t(`${other}.title`)) : t('impact.link.broken');
       return;
     }
     pendingLink = text;
@@ -1045,7 +1047,7 @@
       {#if message}<p class="message" role="alert">{message}</p>{/if}
       {#if opening}<p class="hint" aria-live="polite">{t('impact.opening')}</p>{/if}
       {#if linkNote}<p class="hint" aria-live="polite">{linkNote}</p>{/if}
-      {#if risoLink}<a href={risoLink}>{t('impact.link.openRiso')}</a>{/if}
+      {#if otherTool}<a href={otherTool}>{t('link.openTool')}</a>{/if}
       {#if askIntense}
         <div class="ask" role="group" aria-labelledby="ask-intense">
           <p id="ask-intense">{t('impact.link.askIntense')}</p>

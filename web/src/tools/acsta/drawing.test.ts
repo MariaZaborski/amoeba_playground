@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
-import { alphaBounds, gridSize } from './drawing';
+import { alphaBounds, GRID_CELLS, gridSize, QUICK_CELLS } from './drawing';
+import { RANGES } from './link';
 
 const picture = (alphaAt: (x: number, y: number) => number) => {
   const rgba = new Uint8ClampedArray(400);
@@ -8,10 +9,10 @@ const picture = (alphaAt: (x: number, y: number) => number) => {
 };
 
 test('the grid has 440 cells on its longer side', () => {
-  expect(gridSize(1000, 500, 100)).toEqual({ width: 440, height: 220, mmPerCell: 100 / 440 });
-  expect(gridSize(1, 1, 100)).toEqual({ width: 440, height: 440, mmPerCell: 100 / 440 });
-  expect(gridSize(40, 4000, 50)).toEqual({ width: 4, height: 440, mmPerCell: 50 / 440 });
-  expect(gridSize(4000, 1, 100).height).toBe(1);
+  expect(gridSize(1000, 500, GRID_CELLS)).toEqual({ width: 440, height: 220 });
+  expect(gridSize(1, 1, GRID_CELLS)).toEqual({ width: 440, height: 440 });
+  expect(gridSize(40, 4000, GRID_CELLS)).toEqual({ width: 4, height: 440 });
+  expect(gridSize(4000, 1, GRID_CELLS).height).toBe(1);
 });
 
 test('the bounds hold every pixel that is visible enough to print', () => {
@@ -25,4 +26,9 @@ test('a picture with nothing visible has no bounds', () => {
 
 test('a picture without transparency is opaque', () => {
   expect(alphaBounds(picture(() => 255), 10, 10)).toEqual({ x: 0, y: 0, width: 10, height: 10, opaque: true });
+});
+
+test('the quick grid stays as fine as the contract asks, at every size', () => {
+  expect(QUICK_CELLS).toBeLessThan(GRID_CELLS);
+  expect(RANGES.size[1] / QUICK_CELLS).toBeLessThanOrEqual(0.5);
 });
