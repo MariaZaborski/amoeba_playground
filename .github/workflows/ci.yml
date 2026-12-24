@@ -51,19 +51,50 @@ jobs:
       - run: pnpm -C web check
       - run: pnpm -C web test
       - run: pnpm -C web build
-      - name: Smoke test the built page in Chromium
-        run: |
-          pnpm -C web exec playwright install --with-deps chromium
-          pnpm -C web preview --port 4173 &
-          server=$!
-          until curl -sf http://localhost:4173/impact/ >/dev/null; do sleep 1; done
-          pnpm -C web smoke http://localhost:4173/impact/
-          pnpm -C web smoke:acsta http://localhost:4173/acsta/
-          kill $server
       - uses: actions/upload-artifact@v4
         with:
           name: site
           path: web/dist
+
+  # The built pages in Chromium. The runners have no GPU, so Acsta's checks take many minutes: its parts run side by side.
+  smoke:
+    needs: [web]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        test:
+          - smoke http://localhost:4173/impact/
+          - smoke:acsta http://localhost:4173/acsta/ piece
+          - smoke:acsta http://localhost:4173/acsta/ scenes
+          - smoke:acsta http://localhost:4173/acsta/ links
+          - smoke:acsta http://localhost:4173/acsta/ export
+          - smoke:acsta http://localhost:4173/acsta/ video
+          - smoke:acsta http://localhost:4173/acsta/ clear
+          - smoke:acsta http://localhost:4173/acsta/ still
+          - smoke:acsta http://localhost:4173/acsta/ trouble
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: site
+          path: web/dist
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: pnpm -C web install --frozen-lockfile
+      - run: pnpm -C web exec playwright install --with-deps chromium
+      - name: Run it
+        run: |
+          pnpm -C web preview --port 4173 &
+          until curl -sf http://localhost:4173/ >/dev/null; do sleep 1; done
+          pnpm -C web ${{ matrix.test }}
 
   hs-native:
     runs-on: ubuntu-latest
@@ -83,7 +114,7 @@ jobs:
 
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [web]
+    needs: [web, smoke]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4

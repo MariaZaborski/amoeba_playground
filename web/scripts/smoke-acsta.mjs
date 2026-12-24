@@ -27,6 +27,8 @@ if (part && !PARTS.includes(part)) throw new Error(`no part ${part}: use ${PARTS
 const runs = (name) => !part || part === name;
 const DISC = [255, 125, 134];
 const TOLERANCE = 12;
+/** How long nothing may happen, in milliseconds. A shared machine without a GPU needs up to a minute for one still. */
+const PATIENCE = 180_000;
 
 let chromium;
 try {
@@ -88,8 +90,13 @@ const picture = (width, height, shape, type = 'image/png') =>
 
 /** Waits until the preview stops changing: it has all its samples. */
 async function settle(on) {
-  for (let before = '', tries = 0; tries < 40; tries++) {
-    await on.waitForTimeout(500);
+  for (let before = '', start = Date.now(); Date.now() - start < PATIENCE; ) {
+    await on.waitForTimeout(100);
+    await on.waitForFunction(() => [...document.querySelectorAll('button:enabled')].some((b) => b.textContent.trim() === 'Export…'), null, { timeout: PATIENCE }); // the plate is cut
+    // Ten turns of the page's own drawing loop, however slow: until the picture is done, each adds to it.
+    await on.evaluate(async () => {
+      for (let i = 0; i < 10; i++) await new Promise((ok) => requestAnimationFrame(ok));
+    });
     const { digest } = await look(on);
     if (digest === before) return;
     before = digest;
@@ -104,7 +111,6 @@ const open = async (on, name, bytes, mimeType = 'image/png') => {
 const openPiece = async (on, name, bytes, mimeType) => {
   await open(on, name, bytes, mimeType);
   await on.waitForSelector('canvas:not([hidden])', { timeout: 30000 });
-  await on.waitForTimeout(1500); // the piece before it stays on screen while this one is cut
   await settle(on);
 };
 
@@ -156,8 +162,24 @@ async function choose(on, format) {
 
 async function download(on, format, button) {
   await choose(on, format);
-  const [file] = await Promise.all([on.waitForEvent('download', { timeout: 90000 }), on.getByRole('button', { name: button }).click()]);
+  const file = await exported(on, () => on.getByRole('button', { name: button }).click());
   return { name: file.suggestedFilename(), bytes: readFileSync(await file.path()) };
+}
+
+/** The file an export saves. However slow the machine, it is waited for as long as frames keep being drawn. */
+async function exported(on, start) {
+  let file = null;
+  on.once('download', (d) => (file = d));
+  await start();
+  for (let before = '', moved = Date.now(); !file; ) {
+    await on.waitForTimeout(250);
+    const said = (await on.locator('.status').allInnerTexts()).join(' ');
+    if (/can't make MP4|stopped with an error|too large/.test(said)) throw new Error(`the page said: ${said}`);
+    const now = (await on.locator('.progress').allInnerTexts()).join(' ');
+    if (now !== before) [before, moved] = [now, Date.now()];
+    if (Date.now() - moved > PATIENCE) throw new Error(`the export stopped at: ${now || 'its end, without a file'}`);
+  }
+  return file;
 }
 
 /** How many pictures a GIF holds, going through its blocks. */
@@ -484,10 +506,11 @@ try {
     for (let i = 0; i < 40 && !asked; i++) await exporting.waitForTimeout(250);
     await exporting.locator('dialog label.format', { hasText: 'PNG frames' }).click();
     await exporting.waitForTimeout(600);
-    const [again] = await Promise.all([
-      exporting.waitForEvent('download', { timeout: 90000 }),
-      exporting.getByRole('button', { name: 'Download frames (ZIP)' }).click().then(() => exporting.waitForTimeout(500)).then(release),
-    ]);
+    const again = await exported(exporting, async () => {
+      await exporting.getByRole('button', { name: 'Download frames (ZIP)' }).click();
+      await exporting.waitForTimeout(500);
+      release();
+    });
     check('an estimate still running does not change the export', asked && readFileSync(await again.path()).equals(zip.bytes), `module held: ${asked}`);
 
     await exporting.close();
@@ -508,11 +531,8 @@ try {
     check('the GIF has the 90 frames of one turn', gifFrames(gif.bytes) === 90 && gif.name === 'acsta-turn.gif', `${gif.name}, ${gifFrames(gif.bytes)} frames, ${gif.bytes.length} bytes`);
 
     await choose(exporting, 'MP4');
-    const made = exporting.waitForEvent('download', { timeout: 60000 }).then((file) => file.suggestedFilename(), () => null);
-    const refused = exporting.getByText("can't make MP4 files").waitFor({ timeout: 60000 }).then(() => null, () => null);
-    await exporting.getByRole('button', { name: 'Download MP4' }).click();
-    const mp4 = await Promise.race([made, refused]);
-    console.log(`INFO  MP4: ${mp4 ? `downloaded ${mp4}` : 'this browser cannot encode it'}`);
+    const mp4 = await exported(exporting, () => exporting.getByRole('button', { name: 'Download MP4' }).click()).then((file) => `downloaded ${file.suggestedFilename()}`, (e) => e.message);
+    check('the MP4 downloads, or the page says that this browser cannot make one', /^downloaded acsta-turn\.mp4$|can't make MP4/.test(mp4), mp4);
     await exporting.close();
   }
 
@@ -539,10 +559,13 @@ try {
 
     phase = 'cancelled still';
     await choose(still, 'This frame');
-    const unwanted = still.waitForEvent('download', { timeout: 20000 }).then(() => true, () => false);
+    let unwanted = false;
+    still.once('download', () => (unwanted = true));
     await still.getByRole('button', { name: 'Download frame (PNG)' }).click();
     await still.getByRole('button', { name: 'Cancel', exact: true }).click();
-    check('cancelling the still saves no file', !(await unwanted));
+    await still.getByRole('button', { name: 'Export…' }).waitFor({ timeout: PATIENCE });
+    await still.waitForTimeout(1000);
+    check('cancelling the still saves no file', !unwanted);
     await still.close();
   }
 
