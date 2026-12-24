@@ -332,46 +332,9 @@ No source gives a percentage for density variation [GAP]. ±3–6% on solids is 
 - RISO: 46–210 g/m², no coated, art, thermal or deckle-edged stock. [V] Studios report 50–300; Exploriso tested 350.
 
 ### 5.9 Inks
-Source: stencil.wiki https://stencil.wiki/wiki/Category:Riso_inks and each ink's page [V]. CC BY-NC-SA 4.0: check the licence before shipping the table in a product. Hex values are approximations. Lab and Pantone as printed there.
+Source: stencil.wiki https://stencil.wiki/wiki/Category:Riso_inks and each ink's page [V]. CC BY-NC-SA 4.0: check the licence before shipping the table in a product. Hex values are approximations.
 
-| Ink | Hex | Lab | Pantone | Active studios |
-|---|---|---|---|---|
-| Black | #000000 | – | Black U | 89% |
-| **Fluorescent Pink** | #FF48B0 | 71, 75, -16 | 806 U | 78% |
-| Yellow | #FFE800 | 90, -3, 90 | Yellow U | 74% |
-| Blue | #0078BF | – | 3005 U | 58% |
-| Green | #00A95C | 58, -52, 19 | 354 U | 51% |
-| Bright Red | #F15060 | 55, 66, 35 | 032 U | 40% |
-| **Fluorescent Orange** | #FF7477 | 75, 61, 35 | 805 U | 37% |
-| Medium Blue | #3255A4 | 36, 14, -48 | 286 U | 31% |
-| Teal | #00838A | 37, -30, -9 | 321 U | 31% |
-| Red | #FF665E | 62, 63, 43 | Warm Red U | 30% |
-| Orange | #FF6C2F | 67, 56, 63 | Orange 021 U | 28% |
-| Aqua | #5EC8E5 | 71, -30, -26 | 637 U | 28% |
-| Sunflower | #FFB511 | – | 116 U | 27% |
-| Purple | #765BA7 | 33, 16, -22 | 2685 U | 26% |
-| Flat Gold | #BB8B41 | 44, 6, 30 | 126 U | 22% |
-| Metallic Gold | #AC936E | 67, 8, 20 | 874 U | 22% |
-| Mint | #82D8D5 | 82, -31, -7 | 3242 U | 20% |
-| Federal Blue | #3D5588 | 37, 2, -38 | 281 U | 18% |
-| Violet | #9D7AD2 | 55, 23, -41 | 2097 U | 17% |
-| Burgundy | #914E72 | 41, 23, 6 | 235 U | 17% |
-| Cornflower | #62A8E5 | 64, -11, -36 | 292 U | 15% |
-| Brown | #925F52 | 35, 8, 15 | 7526 U | 14% |
-| Hunter Green | #407060 | 34, -12, -1 | 330 U | 14% |
-| Kelly Green | #67B346 | 64, -45, 41 | 368 U | 14% |
-| Light Gray | #88898A | 65, 2, 0 | 424 U | 14% |
-| Light Teal | #009DA5 | 58, -44, -14 | 320 U | 12% |
-| **Fluorescent Green** | #44D62C | 85, -47, 33 | 802 U | 10% |
-| White | #FFFFFF | 95, 0, 0 | – | 9% |
-| Bubblegum | #F984CA | 71, 52, -13 | 212 U | 8% |
-| Crimson | #E45D50 | 58, 56, 37 | 485 U | 6% |
-| **Fluorescent Red** | #FF4C65 | 69, 67, 20 | 812 U | 5% |
-| **Fluorescent Yellow** | #F7FF00 | 97, -19, 51 | 803 U | 5% |
-| Coral | #FF8E91 | 78, 38, 16 | 177 U | 3% |
-| Sky Blue | #4982CF | 55, -3, -42 | 285 U | 3% |
-| Turquoise | #00AA93 | 54, -51, 6 | 3275 U | 3% |
-| Marine Red | #D2515E | 54, 54, 23 | 186 U | 2% |
+The wiki lists 36 inks with a hex value, Lab, a Pantone reference and the share of active studios that have each. The table is left out here because of its licence. The most common inks there: Black, Fluorescent Pink, Yellow, Blue, Green, Bright Red, Fluorescent Orange, Medium Blue, Teal, Red.
 
 - The five fluorescents match JAM's five (K-R, K-P, K-O, K-G, K-Y). They cannot be shown correctly on an sRGB screen (Risotto and Risofort both warn about this).
 - Hex and Lab columns do not always describe the same colour, so pick one as the source of truth.
