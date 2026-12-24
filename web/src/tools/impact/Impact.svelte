@@ -1360,7 +1360,7 @@
 
   :global(.controls .label) { font-weight: 700; font-size: 0.92rem; }
 
-  :global(.controls output) { font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
+  :global(.controls label .value) { font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
 
   :global(.controls select) { font: inherit; width: 100%; min-width: 0; padding: 0.3rem; border: 2px solid var(--ink); background: var(--paper); }
 

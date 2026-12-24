@@ -279,7 +279,7 @@
     if (result.ok) download(result.blob, fileName);
     else if (result.reason === 'unsupported') message = t('impact.exportUnsupported');
     else if (result.reason === 'failed') message = t('impact.exportFailed');
-    else if (result.reason === 'tooLarge') message = t('impact.tooLarge');
+    else if (result.reason === 'tooLarge') message = t('impact.tooLargeStill');
   }
 
   function download(blob: Blob, name: string) {
@@ -611,7 +611,7 @@
   :global(.riso legend) { font-weight: 900; padding: 0 0.35rem; }
   :global(.riso .group label) { display: grid; gap: 0.3rem; min-width: 0; }
   :global(.riso .name) { display: flex; justify-content: space-between; gap: 0.5rem; font-weight: 700; font-size: 0.92rem; }
-  :global(.riso output) { font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
+  :global(.riso label .value) { font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
   :global(.riso select) { font: inherit; width: 100%; min-width: 0; padding: 0.3rem; border: 2px solid var(--ink); background: var(--paper); color: var(--ink); }
   :global(.riso .row) { display: flex; flex-wrap: wrap; gap: 0.4rem; }
   :global(.riso .note) { margin: 0; color: var(--muted); font-size: 0.85rem; }

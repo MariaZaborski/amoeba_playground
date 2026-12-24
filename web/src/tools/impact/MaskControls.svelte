@@ -46,7 +46,7 @@
       <input type="range" min="0" max="0.6" step="0.01" bind:value={mask.tolerance} onchange={onmaskchange} />
     </label>
     <label>
-      <span>{t('impact.closeGaps')} <output>{mask.closeGaps}</output></span>
+      <span>{t('impact.closeGaps')} <span class="value">{mask.closeGaps}</span></span>
       <input type="range" min="0" max="8" step="1" bind:value={mask.closeGaps} onchange={onmaskchange} />
     </label>
   {:else if mask.source === 'luma'}
