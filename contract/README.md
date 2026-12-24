@@ -312,11 +312,14 @@ With `close = 4.5`. "Grow by d" keeps the cells within `d` of the set, "shrink b
              inked rows (at least one), span = [leftmost, rightmost cell edge]. footWidth = max(25, span length); x = 0 is
              the span's middle. Add the rectangle footWidth wide from y = 0 to margin + 5
    keychain: x = 0, y = 0 is the middle of the alpha grid. Walk the plate's outline (made as in 6 and 7) clockwise from its highest
-             point (the leftmost on a tie) to the fraction `at` of its length. The hole's centre is that point moved
+             point (the leftmost on a tie; then on to the middle of the points that follow it at the same height,
+             to a millionth of a cell) to the fraction `at` of its length. The hole's centre is that point moved
              outward by diameter / 2. Add the disc of radius diameter / 2 + 2.5 around it
-5. fill every inner gap
-6. field   = signed distance, negative inside, then a box blur of radius 2 cells, twice
-7. outline = the zero line of the field by marching squares: one closed loop, counterclockwise, first point not repeated
+5. plate  = grow(plate, close), then shrink(close); then fill every inner gap
+6. field  = signed distance, negative inside (to the nearest cell centre on the other side, less half a cell), then a box blur
+            of radius 2 cells, twice
+7. outline = the zero line of the field by marching squares: one closed loop, counterclockwise, first point not repeated,
+             rounded to 0.0001
 8. keychain: field = max(field, diameter / 2 - distance to the hole's centre). `outline` does not include the hole
 ```
 

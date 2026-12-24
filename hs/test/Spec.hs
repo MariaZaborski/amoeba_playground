@@ -8,6 +8,7 @@ import qualified ExportSpec
 import qualified FlashSpec
 import qualified HashSpec
 import qualified LinkSpec
+import qualified PlateSpec
 import qualified RisoSpec
 import qualified TimelineSpec
 import qualified PathSpec
@@ -27,3 +28,4 @@ main = hspec $ do
   LinkSpec.spec
   ExportSpec.spec
   RisoSpec.spec
+  PlateSpec.spec

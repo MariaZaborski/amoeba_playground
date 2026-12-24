@@ -1,14 +1,25 @@
 -- | The browser entry point: JavaScript calls `evaluate` with the presets and the request as JSON
 -- text and gets the result as JSON text, and `readLink` with the presets, the timing and a preset
--- link to get the link fitted to that timing, and `risoFrames` with a riso request. Nothing else lives here (docs/setup-wasm.md).
+-- link to get the link fitted to that timing, and `risoFrames` with a riso request. `cutPlate` also takes pixels:
+-- the page writes them into a buffer from `coreAlloc`, and copies the plate's distance field out with `coreTake`.
+-- Nothing else lives here (docs/setup-wasm.md).
 module Main (main) where
 
-import Amoeba.Api (evaluateJson, readLinkJson, risoFramesJson)
+import Amoeba.Api (cutPlateJson, evaluateJson, readLinkJson, risoFramesJson)
+import Control.Exception (SomeException, evaluate, try)
+import qualified Data.ByteString as B
 import qualified Data.ByteString.Lazy as BL
+import qualified Data.ByteString.Unsafe as BU
+import Data.IORef (IORef, newIORef, readIORef, writeIORef)
 import qualified Data.Text as T
 import qualified Data.Text.Encoding as TE
 import qualified Data.Text.Encoding.Error as TE
+import Data.Word (Word8)
+import Foreign.Marshal.Alloc (free, mallocBytes)
+import Foreign.Marshal.Utils (copyBytes)
+import Foreign.Ptr (Ptr, castPtr)
 import GHC.Wasm.Prim (JSString (..), fromJSString, toJSString)
+import System.IO.Unsafe (unsafePerformIO)
 
 -- Not used: the module is a WASI reactor and JavaScript calls `evaluate`.
 main :: IO ()
@@ -34,6 +45,40 @@ foreign export javascript "risoFrames sync"
 
 risoFramesJs :: JSString -> IO JSString
 risoFramesJs request = pure (toText (risoFramesJson (fromText request)))
+
+foreign export javascript "coreAlloc sync" coreAlloc :: Int -> IO (Ptr Word8)
+foreign export javascript "coreFree sync" coreFree :: Ptr Word8 -> IO ()
+foreign export javascript "cutPlate sync" cutPlateJs :: JSString -> Ptr Word8 -> Int -> IO JSString
+foreign export javascript "coreTake sync" coreTake :: Ptr Word8 -> IO ()
+
+coreAlloc :: Int -> IO (Ptr Word8)
+coreAlloc = mallocBytes
+
+coreFree :: Ptr Word8 -> IO ()
+coreFree = free
+
+-- | The distance field of the last plate, until the page takes it.
+field :: IORef B.ByteString
+field = unsafePerformIO (newIORef B.empty)
+{-# NOINLINE field #-}
+
+-- | An empty text means that it failed for a reason of its own, such as running out of memory.
+cutPlateJs :: JSString -> Ptr Word8 -> Int -> IO JSString
+cutPlateJs request p n = do
+  answer <- try $ do
+    alpha <- B.packCStringLen (castPtr p, n)
+    let (result, distances) = cutPlateJson (fromText request) alpha
+    B.length distances `seq` writeIORef field distances
+    evaluate (toText result)
+  case answer of
+    Right text -> pure text
+    Left e -> const (pure (toJSString "")) (e :: SomeException)
+
+coreTake :: Ptr Word8 -> IO ()
+coreTake p = do
+  distances <- readIORef field
+  BU.unsafeUseAsCStringLen distances $ \(from, n) -> copyBytes p (castPtr from) n
+  writeIORef field B.empty
 
 fromText :: JSString -> BL.ByteString
 fromText = BL.fromStrict . TE.encodeUtf8 . T.pack . fromJSString
