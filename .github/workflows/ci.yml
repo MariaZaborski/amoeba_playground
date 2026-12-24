@@ -58,6 +58,7 @@ jobs:
           server=$!
           until curl -sf http://localhost:4173/impact/ >/dev/null; do sleep 1; done
           pnpm -C web smoke http://localhost:4173/impact/
+          pnpm -C web smoke:acsta http://localhost:4173/acsta/
           kill $server
       - uses: actions/upload-artifact@v4
         with:

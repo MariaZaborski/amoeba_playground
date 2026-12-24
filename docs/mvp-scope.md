@@ -142,7 +142,7 @@ CMYK mode and PSD (v1.1), zine and booklet imposition (Spectrolite already does 
 
 ## 3. Acsta studio
 
-Version 1 covers a standee with a base and a keychain, with a 3D preview for promotion and production files for any print shop. It comes after the riso tool, once the Haskell module, the WebAssembly build and CI are proven.
+Version 1 covers a standee with a base and a keychain, with a 3D preview for promotion and production files for any print shop. It comes after the riso tool, once the Haskell module, the WebAssembly build and CI are proven. **(updated)** The first release is the look for posting: the standee and the keychain in 3D, the turning loop and the stills. The print-shop files (white plate layers, SVG, PDF) come after it.
 
 | Phase | Scope |
 |---|---|
@@ -152,35 +152,35 @@ Version 1 covers a standee with a base and a keychain, with a 3D preview for pro
 
 ### Inputs
 
-- Art as a PNG with transparency.
+- Art as a PNG or WebP with transparency. **(updated)** A JPEG, which has none, becomes a rectangular plate.
 - Optional art for the standee base.
 
 ### Features of v1
 
-- **Cut line:** contour taken from the alpha, smoothed, with an offset in mm.
-- **白版 (white plate):** generated from the alpha with a shrink in mm; a brush to paint and erase areas by hand.
-- **Standee base:** ready-made shapes (oval, rectangle, rounded) with a slot sized by the acrylic thickness; accepts the artist's art.
-- **Keychain:** a placeable hole with configurable diameter and minimum margin.
-- **Generic print-shop parameters:** thickness (mm), DPI, cut offset, bleed and white shrink, with presets saved in the URL.
-- **3D preview:** an extruded piece with translucent material, 360° rotation and adjustable light.
+- **Cut line:** contour taken from the alpha, smoothed, with an offset in mm. **(updated)** In the first release. Loose parts of a drawing are joined with narrow bridges of clear acrylic, so the piece stays whole.
+- **白版 (white plate):** generated from the alpha with a shrink in mm; a brush to paint and erase areas by hand. **(updated)** The first release has one slider for how much white is behind the ink, from full to none; the plate itself and the brush come with the print files.
+- **Standee base:** ready-made shapes (oval, rectangle, rounded) with a slot sized by the acrylic thickness; accepts the artist's art. **(updated)** The first release has the three shapes, all clear; art on the base waits.
+- **Keychain:** a placeable hole with configurable diameter and minimum margin. **(updated)** The hole, its ring and its place are in the first release.
+- **Generic print-shop parameters:** thickness (mm), DPI, cut offset, bleed and white shrink, with presets saved in the URL. **(updated)** The first release has size, thickness and clear margin; DPI, bleed and white shrink come with the print files.
+- **3D preview:** an extruded piece with translucent material, 360° rotation and adjustable light. **(updated)** In the first release, on a cutting mat, a plain colour or nothing. Light bends through the plate, gathers in its edges and carries the colours of the ink onto the table; the back shows the front mirrored.
 
 ### Outputs
 
 - Cut line as SVG.
 - PDF with separate layers: art, 白版 and cut.
 - One PNG per layer.
-- MP4 and GIF of the 360° rotation.
+- MP4 and GIF of the 360° rotation. **(updated)** Also APNG with transparency, PNG frames in a ZIP and a still PNG. These are the first release's exports; the three above wait.
 
 ### Haskell's part
 
 - **Geometry:** contour by marching squares, simplification, cut-line offset, 白版 shrink, hole position and base slot.
 - **Files:** the cut SVG and the PDF with optional layers are built in Haskell. This resolves the v1 inconsistency where the PDF appeared both in a JS library and in Haskell.
 - **Property tests (QuickCheck):** the offset never self-intersects, the 白版 always stays inside the art, the hole respects the minimum margin, the slot follows the thickness.
-- **Stays in TypeScript:** the 3D preview (Three.js and earcut) and the 白版 brush.
+- **Stays in TypeScript:** the 3D preview (**(updated)** our own renderer) and the 白版 brush.
 
 ### Planned stack
 
-Three.js (extrusion and a transmission material) and earcut for triangulation, on the TypeScript side; the Haskell module for geometry and documents. In v1.2, a 2D physics engine for the shaker.
+**(updated)** Our own WebGL2 renderer for flat plates, in place of Three.js and earcut: it follows light through the plate using the distance to the cut line that the Haskell module measures. The Haskell module does the geometry now and the documents later. In v1.2, a 2D physics engine for the shaker.
 
 ### Out of scope for v1
 
@@ -318,7 +318,8 @@ Each tool has at least one competitor; the "Gap" column is the space the suite o
 | Impact Frames | Effect Line Maker (uhiyama-lab) | Static focus and speed lines, transparent PNG | Animated loop, inverted frames, shake |
 | Manga / Riso | Spectrolite | Color separations and halftones for riso; macOS desktop only | Web version with physical print simulation |
 | Manga / Riso | LlamaGen screentone tools | Manga halftone with DPI, LPI and angle, local in the browser | No paper and ink simulation |
-| Acsta | pokemon-cards-css | Holographic card effect in CSS (GPL-3.0) | None makes a 3D acrylic preview or print-shop files |
+| Acsta | pokemon-cards-css | Holographic card effect in CSS (GPL-3.0) | Not a tool for acrylic pieces |
+| Acsta | **(updated)** [xTool's Standee and keychain Maker](https://www.atomm.com/creativetools/community/standee-and-keychain-maker) | Contour, white, slotted base, hole, 3D preview, SVG and DXF, for people who cut at home | Its page mentions no video; the look of the acrylic and the turning loop |
 | Living tachie | にゃんにゃんアニメーカー | CCFOLIA animation in WebP/APNG/GIF; paid, on Booth | Free, web, with cut-in |
 | Living tachie | 立ち絵よろず変換 | Parts and state variants for CCFOLIA (static) | Animation |
 | Living tachie | PNGTuber Plus | PNG avatar with blinking and physics, for streaming | File export |

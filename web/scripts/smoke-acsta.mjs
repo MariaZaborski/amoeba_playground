@@ -10,7 +10,7 @@
 // twice gives the same pixels; undo takes back a slider and a drag, one step each; a fully transparent PNG and a JPEG
 // get their messages; a very wide and a one-pixel picture draw; plain and transparent backgrounds; a keychain's hole
 // is open with the ring through it; a copied link gives the same pixels on the same drawing, and each tool points
-// another tool's link there; the ZIP and the GIF hold one turn, the APNG its transparency and the still the same bytes
+// another tool's link there; the home page lists the tool, also for a shared picture; the ZIP and the GIF hold one turn, the APNG its transparency and the still the same bytes
 // every time; an export locks the controls and can be cancelled; nothing is sent over the network once the page has
 // loaded (fetching the site's own scripts and wasm modules is the one allowed exception); no CSP or console errors.
 //
@@ -274,6 +274,23 @@ try {
   }
 
   if (runs('links')) {
+    phase = 'share';
+    const shared = await context.newPage();
+    shared.on('pageerror', (e) => consoleErrors.push(`${phase}: ${e}`));
+    await shared.goto(new URL('/', url).href, { waitUntil: 'networkidle' });
+    const listed = await shared.locator('.tools a').evaluateAll((links) => links.map((a) => a.getAttribute('href')));
+    check('the home page lists Acsta after Manga / Riso', listed.join(' ') === '/impact/ /riso/ /acsta/', listed.join(' '));
+    // As the service worker leaves a picture shared to the installed app.
+    await shared.evaluate(async (bytes) => {
+      const cache = await caches.open('amoeba-share');
+      await cache.put('/shared-file', new Response(new Uint8Array(bytes), { headers: { 'content-type': 'image/png' } }));
+    }, disc);
+    await shared.goto(new URL('/?shared', url).href, { waitUntil: 'networkidle' });
+    await shared.locator('.shared').getByRole('link', { name: 'Acsta studio' }).click({ timeout: 5000 }).catch(() => {});
+    const taken = await shared.locator('canvas:not([hidden])').waitFor({ timeout: 20000 }).then(() => true, () => false);
+    check('a picture shared to the app opens in Acsta', taken && new URL(shared.url()).pathname === '/acsta/', shared.url());
+    await shared.close();
+
     phase = 'link';
     await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(url).origin });
     const source = await openWith({ size: 70, thickness: 7, white: 0.3, base: 'rounded', background: 'color', turn: 0.9 }, 'disc.png', disc);
