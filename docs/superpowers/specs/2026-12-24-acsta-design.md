@@ -75,19 +75,18 @@ A new call in `amoeba-core`, next to `risoFrames`. Exact names are settled in th
 cutPlate(request, alpha bytes) -> result + distance field bytes
 request: { version: 1, piece: "standee" | "keychain", width, height, mmPerCell, margin,
            hole: { at (0 to 1 along the outline), diameter } | null }
-result:  { ok: true, box: [x, y, w, h], outline: [[x, y], ...], bridges, foot: { center, width } | null,
-           hole: { center, diameter } | null }
+result:  { ok: true, grid, box, drawing, outline: [[x, y], ...], bridges, footWidth | null, hole: { center, diameter } | null }
 ```
 
-- The page sends the drawing's alpha scaled to at most 440 cells on its longer side **(call)**. The bytes cross in wasm memory with an alloc/free pair, as `amoeba-export` does.
-- Steps: threshold the alpha; grow by the margin; close narrow gaps; join loose parts; fill inner holes; add the foot or the hole's tab; smooth; signed distance field; outline by marching squares.
+- The page sends the drawing's alpha scaled to 440 cells on its longer side **(call)**. The bytes cross in wasm memory with an alloc/free pair, as `amoeba-export` does.
+- Steps: threshold the alpha (10%, so soft shadows stay on the piece); grow by the margin; close narrow gaps; join loose parts; fill inner holes; add the foot or the hole's tab; smooth; signed distance field; outline by marching squares.
 - **Loose parts are joined, never dropped (call).** Each part is linked to the nearest one by a clear bridge 5 mm wide. `bridges` says how many, and the page tells the user. The test page removed them, which would lose the artist's work.
-- **Standee:** a flat foot 25 mm wide under the drawing's lowest part. The base is centred on it.
+- **Standee:** a flat foot under the drawing's lowest part, as wide as that part and never under 25 mm, so a character with legs apart stands on both. The base is centred on it and is wider than it.
 - **Keychain:** a round tab outside the drawing with the hole in it. One slider moves it around the outline, so it can never cover the drawing **(call)**. Default: the top. Hole 3 mm, at least 2.5 mm of acrylic around it **(call)**.
 - A picture with no transparency becomes a rounded rectangle, with a note that a transparent PNG follows the drawing's shape. A fully transparent picture is refused with a clear message.
 - No TypeScript stand-in **(call)**: the wasm build works, and writing this geometry twice costs more than it saves. If the module is missing or fails, the page says so.
 
-Property tests (QuickCheck): the outline is one closed loop that does not cross itself; every drawn cell is inside it; the clear margin is at least the requested one, less one cell; the hole keeps its minimum rim and never touches the drawing; the same request gives the same bytes. Golden files go in `contract/plate/`.
+Property tests (QuickCheck): the outline is one closed loop that does not cross itself; every drawn cell is inside it; the clear margin is at least the requested one, less one and a half cells (about 0.35 mm at the default size); the hole keeps its minimum rim and never touches the drawing; the same request gives the same bytes. Golden files go in `contract/plate/`.
 
 ### Rendering
 
@@ -111,7 +110,7 @@ A cutting mat with a 1 cm grid, whose lines show the acrylic bending what is beh
 
 | Group | Controls | Default |
 |---|---|---|
-| Piece | Standee or keychain; height 50 to 150 mm; thickness 2 to 10 mm; margin 1 to 6 mm | Standee, 100, 4, 2.8 |
+| Piece | Standee or keychain; size 50 to 150 mm (the drawing's longer side); thickness 2 to 10 mm; margin 1 to 6 mm | Standee, 100, 4, 2.8 |
 | Base (standee) | Oval, rectangle, rounded rectangle; its size follows the piece | Oval |
 | Hole (keychain) | Position around the outline; diameter 2 to 6 mm | Top, 3 |
 | Print | White opacity | 100% |
