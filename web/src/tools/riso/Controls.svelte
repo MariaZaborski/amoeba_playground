@@ -125,6 +125,8 @@
   {@render slider('grain', t('riso.grain'), 0, 1, 0.01, percent)}
   {@render slider('uneven', t('riso.uneven'), 0, 1, 0.01, percent)}
   {@render slider('fibre', t('riso.fibre'), 0, 1, 0.01, percent)}
+  {@render slider('machine', t('riso.machine'), 0, 1, 0.01, percent)}
+  <p class="note">{t('riso.machineNote')}</p>
   <button type="button" onclick={onreroll}>{t('riso.printAgain')}</button>
 </fieldset>
 

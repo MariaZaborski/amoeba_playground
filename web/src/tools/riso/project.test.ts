@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { activeInks, applyManga, defaultProject, linePlateIndex, lookOf, LOOKS, risoRequest, wearOf, WEARS, type RisoProject } from './project';
+import { activeInks, applyManga, defaultProject, lastInk, linePlateIndex, lookOf, LOOKS, risoRequest, screenAngles, wearOf, WEARS, type RisoProject } from './project';
 
 const base = (over: Partial<RisoProject> = {}): RisoProject => ({ ...defaultProject(false), ...over });
 
@@ -55,4 +55,13 @@ test('manga is one black ink with dots on newsprint', () => {
 test('manga keeps line art solid when another slot held it', () => {
   const p = applyManga({ ...defaultProject(false), linePlate: 1 });
   expect(linePlateIndex(p)).toBe(0);
+});
+
+test('the darkest ink has dots at 45 degrees and the line art prints last', () => {
+  const p = { ...defaultProject(true), inks: ['yellow', 'black', 'fluorescent-pink'] } as RisoProject;
+  expect(screenAngles(p)).toEqual([15, 45, 75]);
+  expect(lastInk(p)).toBe(1);
+  expect(lastInk({ ...p, linePlate: 2 })).toBe(2);
+  expect(lastInk({ ...p, linePlate: 'none' })).toBe(1);
+  expect(screenAngles(applyManga(p))[0]).toBe(45);
 });

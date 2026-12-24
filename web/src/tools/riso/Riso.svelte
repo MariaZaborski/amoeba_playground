@@ -7,16 +7,20 @@
   import { estimateZipBytes, exportFrames } from '../../core/export/frames';
   import { encodableCodecs, exportMp4, type ExportResult, type VideoCodecChoice } from '../../core/export/mp4';
   import { createHistory, undoKey } from '../../core/history';
+  import KitDialog from '../../core/print/KitDialog.svelte';
+  import { loadSettings, nameOf, saveSettings } from '../../core/print/settings';
   import LanguageSwitch from '../../core/i18n/LanguageSwitch.svelte';
   import { t } from '../../core/i18n';
   import { LINK_PREFIX, decodeLink, encodeLink, linkTool } from '../../core/link';
   import { createRisoClient } from '../../core/riso';
   import { hash32 } from '../../core/hash';
-  import { acceptStill, decodeStill, fileFromEvent } from '../../core/still';
+  import { acceptStill, decodeStill, fileFromEvent, probeSize } from '../../core/still';
   import { takeSharedFile } from '../../pwa/shared';
   import Controls from './Controls.svelte';
   import { exportFormats, exportTiming } from './export';
   import { followFrames, framesFor, type HeldFrames } from './frames';
+  import { FILES, KIT_CHECKS, PROFILES, SMALL_SIDE, defaultKit, profileOf, risoJob, type ProfileId, type RisoKit } from './kit';
+  import KitOptions from './KitOptions.svelte';
   import { linkJson, projectFromLink } from './link';
   import { defaultProject, risoRequest, type RisoProject } from './project';
   import { createRenderer, outputSize, type RisoFrames, type RisoRenderer } from './renderer';
@@ -51,6 +55,13 @@
   let linkNote = $state('');
   let otherTool = $state<string | null>(null); // where another tool's link opened here belongs
   let linkToCopy = $state<string | null>(null); // shown for copying by hand when the clipboard refused
+
+  const KIT_KEY = 'amoeba-kit-riso';
+  let kitOpen = $state(false);
+  let kit = $state.raw<RisoKit>(loadSettings(KIT_KEY, defaultKit(), KIT_CHECKS));
+  let kitName = $state('');
+  /** The open picture's file, its full size, and the small copy a kit is planned from. */
+  let source = $state.raw<{ file: File; size: { width: number; height: number }; small: ImageData } | null>(null);
 
   let exportOpen = $state(false);
   let exportSettings = $state<ExportSettings>(defaultSettings(1, 1));
@@ -176,6 +187,22 @@
     renderer.draw(p, f, frame, view);
   });
 
+  // ---------- print kit ----------
+
+  function setKit(next: RisoKit) {
+    kit = next;
+    saveSettings(KIT_KEY, next);
+  }
+
+  function smallCopy(image: ImageBitmap): ImageData {
+    const k = Math.min(1, SMALL_SIDE / Math.max(image.width, image.height));
+    const [width, height] = [image.width, image.height].map((side) => Math.max(1, Math.round(side * k)));
+    const context = new OffscreenCanvas(width, height).getContext('2d')!;
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(image, 0, 0, width, height);
+    return context.getImageData(0, 0, width, height);
+  }
+
   // ---------- export ----------
 
   /** What an export or estimate draws: the project and its frames as they were when it started. */
@@ -292,7 +319,7 @@
   // ---------- input ----------
 
   async function openFile(file: File | null) {
-    if (!file || busy) return;
+    if (!file || busy || kitOpen) return;
     if (!acceptStill(file.type)) {
       message = t('riso.unsupported');
       return;
@@ -300,9 +327,12 @@
     if (!renderer) return;
     message = t('riso.opening');
     try {
-      const image = await decodeStill(file);
+      const size = await probeSize(file);
+      const image = await decodeStill(file, async () => size);
       renderer.setPicture(image, image.width, image.height);
       page = { width: image.width, height: image.height };
+      source = { file, size, small: smallCopy(image) };
+      kitName = nameOf(file);
       image.close();
       separatedFor = '';
       pictureVersion++;
@@ -440,6 +470,7 @@
         </p>
         <button type="button" onclick={() => exportAbort?.abort()}>{t('impact.cancel')}</button>
       {:else}
+        <button type="button" onclick={() => (kitOpen = true)} disabled={!source}>{t('kit.open')}</button>
         <button type="button" class="primary" onclick={openExport} disabled={page === null || !frames}>{t('impact.export')}</button>
       {/if}
       {#if message}<p class="status" role="status">{message}</p>{/if}
@@ -479,6 +510,24 @@
       onexport={startExport}
       formats={exportFormats(project)}
     />
+  {/if}
+
+  {#if source}
+    <KitDialog
+      bind:open={kitOpen}
+      bind:name={kitName}
+      profiles={Object.keys(PROFILES)}
+      profile={profileOf(kit)}
+      onprofile={(id) => setKit({ ...kit, ...PROFILES[id as ProfileId] })}
+      fileTypes={FILES}
+      chosen={kit.files}
+      onfiles={(files) => setKit({ ...kit, files: files as RisoKit['files'] })}
+      job={risoJob(project, kit, kitName, source.size, { width: source.small.width, height: source.small.height })}
+      small={new Uint8Array(source.small.data)}
+      source={{ file: source.file, crop: { x: 0, y: 0 } }}
+    >
+      {#snippet options()}<KitOptions {kit} onchange={setKit} />{/snippet}
+    </KitDialog>
   {/if}
 
   <input

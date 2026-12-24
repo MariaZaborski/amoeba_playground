@@ -6,7 +6,7 @@
 // picture whose left half is transparent prints bare paper there; Light and New are the defaults; the boil changes
 // the print between frames; the controls and Undo are locked while an export draws; the GIF and the frames ZIP
 // come out as those formats; a copied link, opened again on the same picture, prints the same pixels; each tool
-// points the other tool's link there; nothing is sent over the network once the page has loaded (fetching
+// points the other tool's link there; the print kit saves a file per ink; nothing is sent over the network once the page has loaded (fetching
 // the site's own scripts and wasm modules is the one allowed exception); no CSP errors.
 //
 // Needs Chromium for Playwright (`pnpm -C web exec playwright install chromium`). Exit code 0 when every check
@@ -110,6 +110,17 @@ const darkOnRing = (on, cx, cy, r) =>
     },
     { cx, cy, r, paper: PAPER_WHITE },
   );
+
+/** The names in a ZIP, from its central directory. */
+function zipNames(b) {
+  const names = [];
+  for (let at = b.readUInt32LE(b.length - 6); b.readUInt32LE(at) === 0x02014b50; ) {
+    const length = b.readUInt16LE(at + 28);
+    names.push(b.toString('utf8', at + 46, at + 46 + length));
+    at += 46 + length + b.readUInt16LE(at + 30) + b.readUInt16LE(at + 32);
+  }
+  return names;
+}
 
 /** Mean colour of a square of the print, in canvas pixels, read from the preview canvas. */
 const meanColour = (on, x, y, size = 15) =>
@@ -235,6 +246,19 @@ try {
   const after = await canvasDigest(tab);
   check('a copied link prints the same pixels on the same picture', before === after, `link of ${link.length} characters`);
   await tab.close();
+
+  const shop = await context.newPage();
+  shop.on('pageerror', (e) => consoleErrors.push(String(e)));
+  await shop.goto(url, { waitUntil: 'networkidle' });
+  await open(shop, 'half.png', half);
+  await shop.getByRole('button', { name: 'Print kit' }).click();
+  await shop.getByText('Studio in Brazil').click();
+  const save = shop.getByRole('button', { name: 'Save ZIP (4 files)' });
+  await save.waitFor({ timeout: 60000 });
+  const [kit] = await Promise.all([shop.waitForEvent('download', { timeout: 180000 }), save.click()]);
+  const made = zipNames(readFileSync(await kit.path())).join(' ');
+  check('the print kit has a file per ink, the proof and the sheet', made === 'half_1_fluorescent-pink.pdf half_2_blue.pdf half_proof.png half_info.txt', made);
+  await shop.close();
 
   // Each tool sends the other tool's link there instead of calling it broken.
   const inImpact = await context.newPage();

@@ -10,13 +10,13 @@ loading.catch(() => {}); // told to whoever asks
 
 /** The pixels of the part of a picture the job is about, a strip at a time so that no canvas gets too large. */
 async function pixelsOf(file: Blob, crop: { x: number; y: number }, size: { width: number; height: number }) {
-  const image = await createImageBitmap(file, crop.x, crop.y, size.width, size.height);
+  const image = await createImageBitmap(file); // whole: Chromium cuts a turned photo in the wrong place
   const strip = new OffscreenCanvas(size.width, Math.min(256, size.height)).getContext('2d', { willReadFrequently: true })!;
   return (pixels: Uint8Array) => {
     for (let y = 0; y < size.height; y += 256) {
       const rows = Math.min(256, size.height - y);
       strip.clearRect(0, 0, size.width, rows);
-      strip.drawImage(image, 0, -y);
+      strip.drawImage(image, -crop.x, -crop.y - y);
       pixels.set(strip.getImageData(0, 0, size.width, rows).data, 4 * size.width * y);
     }
     image.close();

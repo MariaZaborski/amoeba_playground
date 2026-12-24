@@ -20,6 +20,8 @@ export interface RisoProject {
   grain: number;
   uneven: number;
   fibre: number;
+  /** What the machine leaves on a print: roller marks, bands and pinholes in solids, lost pale tones. */
+  machine: number;
   paper: PaperId;
   warp: number;
   folds: number;
@@ -35,13 +37,13 @@ export interface RisoProject {
   wearSeed: number;
 }
 
-type LookValues = Pick<RisoProject, 'misregistration' | 'grain' | 'uneven' | 'coverage' | 'lineTexture'>;
+type LookValues = Pick<RisoProject, 'misregistration' | 'grain' | 'uneven' | 'coverage' | 'lineTexture' | 'machine'>;
 type WearValues = Pick<RisoProject, 'warp' | 'folds' | 'wrinkles' | 'yellowing' | 'tears' | 'fade'>;
 
 export const LOOKS: Record<LookId, LookValues> = {
-  light: { misregistration: 2, grain: 0.3, uneven: 0.25, coverage: 0.9, lineTexture: 0.1 },
-  zine: { misregistration: 5, grain: 0.55, uneven: 0.45, coverage: 0.88, lineTexture: 0.3 },
-  heavy: { misregistration: 10, grain: 0.8, uneven: 0.7, coverage: 0.82, lineTexture: 0.7 },
+  light: { misregistration: 2, grain: 0.3, uneven: 0.25, coverage: 0.9, lineTexture: 0.1, machine: 0.2 },
+  zine: { misregistration: 5, grain: 0.55, uneven: 0.45, coverage: 0.88, lineTexture: 0.3, machine: 0.45 },
+  heavy: { misregistration: 10, grain: 0.8, uneven: 0.7, coverage: 0.82, lineTexture: 0.7, machine: 0.85 },
 };
 
 export const WEARS: Record<WearId, WearValues> = {
@@ -97,6 +99,24 @@ export function linePlateIndex(p: RisoProject): number {
     return best;
   }
   return inUse.findIndex((x) => x.slot === p.linePlate);
+}
+
+/** Indices of the inks in use, from the last one printed to the first, as print files order them: line art, then the
+ * other inks from the darkest. */
+function lastFirst(p: RisoProject): number[] {
+  const inks = activeInks(p);
+  const line = linePlateIndex(p);
+  return inks.map((_, i) => i).sort((a, b) => Number(b === line) - Number(a === line) || luminance(inks[a]) - luminance(inks[b]));
+}
+
+/** The ink printed last, which nothing rolls over. */
+export const lastInk = (p: RisoProject): number => lastFirst(p)[0];
+
+/** The angle of each ink's dots in degrees, as print files have them: 45 for the last, then 75 and 15. */
+export function screenAngles(p: RisoProject): number[] {
+  const angles = [45, 45, 45];
+  lastFirst(p).forEach((ink, rank) => (angles[ink] = [45, 75, 15][rank]));
+  return angles;
 }
 
 export function risoRequest(p: RisoProject): RisoRequest {

@@ -30,6 +30,7 @@ const FIELDS: { [K in keyof RisoProject]: Check } = {
   grain: unit,
   uneven: unit,
   fibre: unit,
+  machine: unit,
   paper: oneOf(PAPER_IDS),
   warp: unit,
   folds: unit,
@@ -71,6 +72,7 @@ export function projectFromLink(json: string, base: RisoProject, opts: { reduced
     if (key in o && check(o[key])) p[key] = structuredClone(o[key]);
   }
   const project = p as unknown as RisoProject;
+  if (!('machine' in o)) project.machine = 0; // a link from before there were machine marks
   // A line plate on an empty slot (the inks may have come from the link, the slot from base) is the darkest ink.
   if (typeof project.linePlate === 'number' && project.inks[project.linePlate] === null) project.linePlate = 'darkest';
   // For a person who prefers reduced motion, only they turn the boil on.

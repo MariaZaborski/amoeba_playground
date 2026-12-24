@@ -8,9 +8,12 @@ test('a new project is a standee turning on the cutting mat', () => {
   expect(base).toEqual({
     piece: 'standee',
     size: 100,
-    thickness: 4,
+    thickness: 3,
     margin: 2.8,
     base: 'oval',
+    baseWidth: 0,
+    baseDepth: 0,
+    tab: 0,
     holeAt: 0,
     holeDiameter: 3,
     white: 1,
@@ -33,6 +36,13 @@ test('the turn starts off for people who prefer reduced motion', () => {
 test('a standee is cut without a hole and a keychain with one', () => {
   expect(plateRequest({ ...base, size: 110 }, grid)).toEqual({ version: 1, piece: 'standee', width: 440, height: 220, mmPerCell: 0.25, margin: 2.8, hole: null });
   expect(plateRequest({ ...base, piece: 'keychain', holeAt: 0.3, holeDiameter: 5 }, grid)).toMatchObject({ piece: 'keychain', hole: { at: 0.3, diameter: 5 } });
+});
+
+test('a shop that says so gets its own tab and base', () => {
+  const own = { ...base, tab: 18, baseWidth: 60, baseDepth: 40 } as const;
+  expect(plateRequest(own, grid)).toMatchObject({ tab: 18, base: { width: 60, depth: 40 } });
+  expect(plateRequest({ ...own, piece: 'keychain' }, grid)).not.toHaveProperty('tab');
+  expect(plateRequest({ ...own, piece: 'keychain' }, grid)).not.toHaveProperty('base');
 });
 
 test('only what changes the cut changes the request', () => {

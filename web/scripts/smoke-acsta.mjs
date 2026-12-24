@@ -4,7 +4,7 @@
 //   build)
 //
 // Without a GPU it takes some minutes, so it can also run one part at a time: piece, scenes, links,
-// export, video, clear, still or trouble.
+// export, kit, video, clear, still or trouble.
 //
 // Checks: a flat disc opens as an acrylic standee in its own colour; dragging turns the piece; the same view drawn
 // twice gives the same pixels; undo takes back a slider and a drag, one step each; a fully transparent PNG and a JPEG
@@ -12,7 +12,8 @@
 // is open with the ring through it; a copied link gives the same pixels on the same drawing, and each tool points
 // another tool's link there; the home page lists the tool, also for a shared picture; the ZIP and the GIF hold one
 // turn, the APNG its transparency and the still the same bytes every time; an export locks the controls, can be
-// cancelled and is not disturbed by an estimate; a failed cut and a missing module are explained, and turning works
+// cancelled and is not disturbed by an estimate; the print kit loads its module only when it is opened, warns about a
+// small picture, saves the files of a profile and can be stopped; a failed cut and a missing module are explained, and turning works
 // after the graphics were lost; nothing is sent over the network once the page has loaded (fetching the site's own
 // scripts and wasm modules is the one allowed exception); no CSP or console errors.
 //
@@ -22,7 +23,7 @@ import { readFileSync } from 'node:fs';
 
 const url = process.argv[2] ?? process.env.SMOKE_URL ?? 'https://amoeba-playground-deploy.pages.dev/acsta/';
 const part = process.argv[3];
-const PARTS = ['piece', 'scenes', 'links', 'export', 'video', 'clear', 'still', 'trouble'];
+const PARTS = ['piece', 'scenes', 'links', 'export', 'kit', 'video', 'clear', 'still', 'trouble'];
 if (part && !PARTS.includes(part)) throw new Error(`no part ${part}: use ${PARTS.join(', ')}`);
 const runs = (name) => !part || part === name;
 const DISC = [255, 125, 134];
@@ -198,6 +199,17 @@ function gifFrames(b) {
     }
   }
   return frames;
+}
+
+/** The names in a ZIP, from its central directory. */
+function zipNames(b) {
+  const names = [];
+  for (let at = b.readUInt32LE(b.length - 6); b.readUInt32LE(at) === 0x02014b50; ) {
+    const length = b.readUInt16LE(at + 28);
+    names.push(b.toString('utf8', at + 46, at + 46 + length));
+    at += 46 + length + b.readUInt16LE(at + 30) + b.readUInt16LE(at + 32);
+  }
+  return names;
 }
 
 /** A PNG's size, and how many of its pixels are neither clear nor opaque. */
@@ -514,6 +526,36 @@ try {
     check('an estimate still running does not change the export', asked && readFileSync(await again.path()).equals(zip.bytes), `module held: ${asked}`);
 
     await exporting.close();
+  }
+
+  if (runs('kit')) {
+    phase = 'kit';
+    const shop = await openWith({}, 'my disc.png', disc);
+    const fetched = [];
+    context.on('request', (r) => /amoeba-print.*\.wasm$/.test(r.url()) && fetched.push(r.url()));
+    await shop.waitForTimeout(500);
+    const early = fetched.length;
+    await shop.getByRole('button', { name: 'Print kit' }).click();
+    await shop.getByRole('button', { name: 'Save ZIP (10 files)' }).waitFor({ timeout: 60000 });
+    check('the print module loads when the kit opens, not before', early === 0 && fetched.length > 0, `${early} before, ${fetched.length} after`);
+    const told = await shop.locator('dialog .checks').innerText();
+    check('a small picture gets a warning with its resolution', /only 152 dpi/.test(told), told);
+    await shop.getByText('Shop in Brazil').click();
+    const save = shop.getByRole('button', { name: 'Save ZIP (6 files)' });
+    await save.waitFor({ timeout: 10000 });
+    const [file] = await Promise.all([shop.waitForEvent('download', { timeout: PATIENCE }), save.click()]);
+    const names = zipNames(readFileSync(await file.path())).join(' ');
+    const wanted = ['artwork.png', 'cut.svg', 'cut.dxf', 'pages.pdf', 'preview.png', 'info.txt'].map((n) => `my-disc_${n}`).join(' ');
+    check('the kit has the files of its profile', file.suggestedFilename() === 'my-disc_kit.zip' && names === wanted, `${file.suggestedFilename()}: ${names}`);
+
+    let unwanted = false;
+    shop.once('download', () => (unwanted = true));
+    await save.click();
+    await shop.getByRole('button', { name: 'Stop' }).click();
+    await shop.getByRole('button', { name: 'Close' }).waitFor({ timeout: 10000 });
+    await shop.waitForTimeout(1500);
+    check('a stopped kit saves no file, and another can be made', !unwanted && (await save.isEnabled()));
+    await shop.close();
   }
 
   if (runs('video')) {

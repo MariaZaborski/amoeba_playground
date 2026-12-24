@@ -35,7 +35,6 @@ const FULL_SAMPLES = 48;
 const MAP_SIZE = 512;
 const LIGHT_POINTS = 280 * 280;
 const RIM_POINTS = 1024;
-const BASE_THICKNESS = 4;
 const KEYCHAIN_LIFT = 15;
 const RING_RADIUS = 7;
 const WIRE_RADIUS = 0.7;
@@ -50,12 +49,6 @@ const HALF_VIEW = Math.tan((14 * Math.PI) / 180);
 const LIGHT_HEIGHT = 0.76;
 /** Room left at the sides of a wide piece. */
 const EDGE_ROOM = 1.05;
-
-/** The base that carries a foot, in millimetres. */
-export function baseSize(footWidth: number, drawingWidth: number): { width: number; depth: number } {
-  const width = Math.max(footWidth + 10, 0.6 * drawingWidth, 45);
-  return { width, depth: Math.min(60, Math.max(30, 0.6 * width)) };
-}
 
 export interface Ring {
   center: [number, number];
@@ -230,12 +223,12 @@ export function createRenderer(canvas: HTMLCanvasElement): AcstaRenderer | null 
 
   /** Everything about the scene that follows from the project and the piece. */
   function sceneFor(p: AcstaProject, { plate, art }: PieceData, size: Size) {
-    const { hole } = plate;
+    const { hole, stand } = plate;
     const ring = hole && ringThrough(hole, plate.outline, p.thickness);
     // A keychain's ring may be on any side of it: leave room all around, so that moving the hole moves nothing else.
     const reach = ring && hole ? p.size / 2 + p.margin + hole.diameter + 2 * ring.radius : 0;
-    const lift = ring ? KEYCHAIN_LIFT - Math.min(...plate.outline.map(([, v]) => v)) : BASE_THICKNESS;
-    const base = baseSize(plate.footWidth ?? 0, plate.drawing[2]);
+    const lift = ring ? KEYCHAIN_LIFT - Math.min(...plate.outline.map(([, v]) => v)) : p.thickness; // the foot stands on its base, cut from the same sheet
+    const base = stand?.base ?? { width: 1, depth: 1, corner: 0 }; // a keychain has none, and nothing draws it
     const [x, y, w, h] = plate.drawing;
     const [bx, by] = [(w / art.width) * ART_BORDER, (h / art.height) * ART_BORDER];
     const angle = (p.lightTurn * Math.PI) / 180;
@@ -253,6 +246,7 @@ export function createRenderer(canvas: HTMLCanvasElement): AcstaRenderer | null 
       ring,
       lift,
       base,
+      tab: stand?.tab ?? 0,
       artBox: [x - bx, y - by, w + 2 * bx, h + 2 * by],
       artPerMm: (art.width + 2 * ART_BORDER) / (w + 2 * bx),
       light: [Math.sin(angle) * across, LIGHT_HEIGHT, -Math.cos(angle) * across],
@@ -304,7 +298,9 @@ export function createRenderer(canvas: HTMLCanvasElement): AcstaRenderer | null 
         gl.uniform2f(at('u_ringSize'), scene.ring.radius, scene.ring.wire);
       }
       gl.uniform2f(at('u_base'), scene.base.width / 2, scene.base.depth / 2);
-      gl.uniform1f(at('u_baseHalf'), BASE_THICKNESS / 2);
+      gl.uniform1f(at('u_baseHalf'), p.thickness / 2);
+      gl.uniform1f(at('u_baseCorner'), scene.base.corner);
+      gl.uniform1f(at('u_tab'), scene.tab / 2);
       gl.uniform1i(at('u_baseShape'), { oval: 0, rectangle: 1, rounded: 2 }[p.base]);
       gl.uniform1f(at('u_turn'), p.turn % (2 * Math.PI)); // as links read it, so that they give the same picture
       gl.uniform1f(at('u_white'), p.white);
@@ -332,7 +328,6 @@ export function createRenderer(canvas: HTMLCanvasElement): AcstaRenderer | null 
     gl.uniform1f(at('u_aspect'), scene.aspect);
     gl.uniform1f(at('u_pixel'), scene.pixel);
     gl.uniform2f(at('u_resolution'), width, height);
-    gl.uniform1f(at('u_foot'), (plate.footWidth ?? 0) / 2);
     gl.uniform1i(at('u_background'), { mat: 0, color: 1, transparent: 2 }[p.background]);
     gl.uniform3fv(at('u_color'), [1, 3, 5].map((i) => parseInt(p.backgroundColor.slice(i, i + 2), 16) / 255));
     gl.drawArrays(gl.TRIANGLES, 0, 3);

@@ -10,7 +10,6 @@ uniform float u_aspect;
 uniform float u_pixel;     // height of a pixel at distance 1
 uniform vec2 u_resolution;
 uniform vec2 u_offset;     // within the pixel
-uniform float u_foot;      // half the width of the foot in the base
 uniform int u_background;  // 0 cutting mat, 1 one flat colour, 2 transparent
 uniform vec3 u_color;      // the flat colour, as on the screen
 
@@ -135,10 +134,6 @@ vec4 follow(vec3 o, vec3 d) {
       d = standUpDir(k, refract(e, hit.normal, 1.0 / IOR));
       inside = k;
     } else {
-      if (k == 1 && !hit.cut && hit.normal.z > 0.0) { // the slot the foot stands in
-        vec2 s = abs(q.xy) - vec2(u_foot, u_half);
-        left *= mix(0.45, 1.0, smoothstep(0.0, 0.5, abs(max(s.x, s.y))));
-      }
       vec3 out_ = refract(e, -hit.normal, IOR);
       if (dot(out_, out_) < 0.5) {
         o = standUp(k, q - hit.normal * STEP);

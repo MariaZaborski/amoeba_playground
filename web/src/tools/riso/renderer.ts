@@ -2,7 +2,7 @@
 // draw; plate drift, grain seeds, creases and the torn corner come from risoFrames.
 import type { PlateParams, RisoResult } from '../../core/contract';
 import { inkHex, linearRgb, paperHex } from './inks';
-import { activeInks, linePlateIndex, type RisoProject } from './project';
+import { activeInks, lastInk, linePlateIndex, screenAngles, type RisoProject } from './project';
 import commonSource from './common.glsl?raw';
 import separateSource from './separate.frag?raw';
 import printSource from './print.frag?raw';
@@ -228,12 +228,15 @@ export function createRenderer(canvas: HTMLCanvasElement): RisoRenderer | null {
       gl.uniform1f(u('u_cornerSize'), tear.size);
 
       gl.uniform1i(u('u_screen'), p.screen === 'dots' ? 1 : 0);
+      gl.uniform1fv(u('u_screenAngle'), screenAngles(p).map((degrees) => (degrees * Math.PI) / 180));
       gl.uniform1f(u('u_cell'), p.screenSize * scale);
       gl.uniform1f(u('u_coverageScale'), p.coverage);
       gl.uniform1f(u('u_lineTexture'), p.lineTexture);
       gl.uniform1f(u('u_grain'), p.grain);
       gl.uniform1f(u('u_uneven'), p.uneven);
       gl.uniform1f(u('u_fibre'), p.fibre);
+      gl.uniform1f(u('u_machine'), p.machine);
+      gl.uniform1i(u('u_lastInk'), lastInk(p));
       gl.uniform1f(u('u_warp'), p.warp);
       gl.uniform1f(u('u_wrinkles'), p.wrinkles);
       gl.uniform1f(u('u_yellowing'), p.yellowing);

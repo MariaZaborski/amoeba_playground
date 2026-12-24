@@ -20,6 +20,8 @@ export interface Drawing {
   art: OffscreenCanvas;
   grid: AlphaGrid;
   quickGrid: AlphaGrid;
+  /** Where the art was in the picture, as fractions of its sides. */
+  crop: { x: number; y: number; width: number; height: number };
   /** Nothing is transparent, so the piece is a rectangle. */
   opaque: boolean;
 }
@@ -80,5 +82,5 @@ export function prepareDrawing(image: ImageBitmap): Drawing | null {
   const art = new OffscreenCanvas(width, height);
   art.getContext('2d')!.drawImage(image, x, y, width, height, 0, 0, width, height);
   const { data } = whole.getImageData(x, y, width, height);
-  return { art, grid: gridAlpha(data, width, height, GRID_CELLS), quickGrid: gridAlpha(data, width, height, QUICK_CELLS), opaque };
+  return { art, grid: gridAlpha(data, width, height, GRID_CELLS), quickGrid: gridAlpha(data, width, height, QUICK_CELLS), crop: { x: x / image.width, y: y / image.height, width: width / image.width, height: height / image.height }, opaque };
 }

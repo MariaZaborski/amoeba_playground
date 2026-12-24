@@ -52,7 +52,7 @@ test('JSON that is not an object gives null', () => {
 
 test('bad fields keep the base value and good ones apply', () => {
   const p = projectFromLink('{"version":1,"tool":"riso","folds":7,"inks":["nope",null,null],"seed":-1,"grain":0.5}', battered);
-  expect(p).toEqual({ ...battered, grain: 0.5 });
+  expect(p).toEqual({ ...battered, grain: 0.5, machine: 0 });
 });
 
 test('the first ink cannot be empty', () => {
@@ -65,10 +65,16 @@ test('a line plate on an empty slot falls back to the darkest ink', () => {
 
 test('fractional seeds and numbers past the sliders are refused', () => {
   const p = projectFromLink('{"version":1,"tool":"riso","seed":1.5,"wearSeed":4294967296,"fps":30,"density":[1,2,1],"misregistration":-1}', base);
-  expect(p).toEqual(base);
+  expect(p).toEqual({ ...base, machine: 0 });
 });
 
 test('a link does not start the boil for a person who prefers reduced motion', () => {
   const json = linkJson({ ...base, boil: true });
   expect(projectFromLink(json, defaultProject(true), { reducedMotion: true })?.boil).toBe(false);
+});
+
+test('a link from before the machine marks has none', () => {
+  const { machine, ...old } = JSON.parse(linkJson(base));
+  expect(machine).toBeGreaterThan(0);
+  expect(projectFromLink(JSON.stringify(old), base)?.machine).toBe(0);
 });

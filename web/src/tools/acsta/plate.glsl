@@ -20,6 +20,8 @@ uniform vec2 u_ringSize;    // its radius and its wire's
 uniform vec2 u_base;        // half the base's width and depth
 uniform float u_baseHalf;   // half the base's thickness
 uniform int u_baseShape;    // 0 oval, 1 rectangle, 2 rounded rectangle
+uniform float u_baseCorner; // the radius of a rounded base's corners
+uniform float u_tab;        // half the width of the tab that stands in the base, 0 for none
 uniform float u_turn;       // radians
 uniform float u_white;      // opacity of the white behind the ink
 uniform vec3 u_light;       // towards the lamp
@@ -29,7 +31,7 @@ const float IOR = 1.49;
 const float EDGE = 0.45;    // how far the polish rounds the cut's corners
 const float SCATTER = 0.3;  // how much light a laser-cut edge scatters instead of passing on, by eye
 const float STEP = 0.04;    // how far a ray starts from the surface it just crossed
-const float BASE_CORNER = 8.0;
+const float GAP = 0.08;     // between the tab and the slot, on every side
 
 vec3 toObject(vec3 v) { float c = cos(u_turn), s = sin(u_turn); return vec3(c * v.x - s * v.z, v.y, s * v.x + c * v.z); }
 vec3 toWorld(vec3 v) { float c = cos(u_turn), s = sin(u_turn); return vec3(c * v.x + s * v.z, v.y, -s * v.x + c * v.z); }
@@ -41,19 +43,28 @@ vec3 standUp(int plate, vec3 p) { return plate == 1 ? vec3(p.x, p.z + u_baseHalf
 vec3 standUpDir(int plate, vec3 d) { return plate == 1 ? d.xzy : d; }
 float halfThickness(int plate) { return plate == 0 ? u_half : u_baseHalf; }
 
-// Distance from a point of a plate's plane to its cut, negative inside.
+float toBox(vec2 p, vec2 half_) {
+  vec2 q = abs(p) - half_;
+  return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
+}
+
+// Distance from a point of a plate's plane to its cut, negative inside. The piece has a tab under its foot, as deep
+// as the base is thick, and the base a slot for it.
 float toCut(int plate, vec2 p) {
   if (plate == 0) {
     vec2 q = (p - u_box.xy) / u_box.zw, c = clamp(q, 0.0, 1.0);
-    return textureLod(u_field, c, 0.0).r + length((q - c) * u_box.zw);
+    float piece = textureLod(u_field, c, 0.0).r + length((q - c) * u_box.zw);
+    return u_tab > 0.0 ? min(piece, toBox(p - vec2(0.0, 1.0 - u_baseHalf), vec2(u_tab, 1.0 + u_baseHalf))) : piece;
   }
+  float slot = toBox(p, vec2(u_tab, u_half) + GAP), base;
   if (u_baseShape == 0) {
     float a = length(p / u_base), b = length(p / (u_base * u_base));
-    return b < 1e-5 ? -min(u_base.x, u_base.y) : a * (a - 1.0) / b;
+    base = b < 1e-5 ? -min(u_base.x, u_base.y) : a * (a - 1.0) / b;
+  } else {
+    float r = u_baseShape == 2 ? u_baseCorner : 0.0;
+    base = toBox(p, u_base - r) - r;
   }
-  float r = u_baseShape == 2 ? BASE_CORNER : 0.0;
-  vec2 q = abs(p) - u_base + r;
-  return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+  return max(base, -slot);
 }
 
 vec2 awayFromPlate(int plate, vec2 p) {

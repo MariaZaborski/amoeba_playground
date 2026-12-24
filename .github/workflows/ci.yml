@@ -70,6 +70,7 @@ jobs:
           - smoke:acsta http://localhost:4173/acsta/ scenes
           - smoke:acsta http://localhost:4173/acsta/ links
           - smoke:acsta http://localhost:4173/acsta/ export
+          - smoke:acsta http://localhost:4173/acsta/ kit
           - smoke:acsta http://localhost:4173/acsta/ video
           - smoke:acsta http://localhost:4173/acsta/ clear
           - smoke:acsta http://localhost:4173/acsta/ still

@@ -7,15 +7,19 @@
   import { canvasToPng, estimateZipBytes, exportFrames } from '../../core/export/frames';
   import { encodableCodecs, exportMp4, type ExportResult, type VideoCodecChoice } from '../../core/export/mp4';
   import { createHistory, undoKey } from '../../core/history';
+  import KitDialog from '../../core/print/KitDialog.svelte';
+  import { loadSettings, nameOf, saveSettings } from '../../core/print/settings';
   import LanguageSwitch from '../../core/i18n/LanguageSwitch.svelte';
   import { t } from '../../core/i18n';
   import { LINK_PREFIX, decodeLink, encodeLink, linkTool } from '../../core/link';
   import { createPlateClient, followPlate, type PlateAnswer } from '../../core/plate';
-  import { acceptStill, decodeStill, fileFromEvent } from '../../core/still';
+  import { acceptStill, decodeStill, fileFromEvent, probeSize } from '../../core/still';
   import { takeSharedFile } from '../../pwa/shared';
   import { prepareDrawing, type Drawing } from './drawing';
   import Controls from './Controls.svelte';
   import { exportFormats, exportTiming } from './export';
+  import { FILES, KIT_CHECKS, PROFILES, acstaJob, defaultKit, profileOf, sourceCrop, type AcstaKit, type ProfileId } from './kit';
+  import KitOptions from './KitOptions.svelte';
   import { RANGES, linkJson, projectFromLink } from './link';
   import { defaultProject, frameSize, plateRequest, stepTo, type AcstaProject } from './project';
   import { createRenderer, nextScale, type AcstaRenderer, type PieceData } from './renderer';
@@ -40,7 +44,7 @@
   let fileInput: HTMLInputElement;
   let renderer: AcstaRenderer | null = null;
   let client = $state.raw<PlateClient | null>(null);
-  let drawing = $state.raw<(Drawing & { number: number }) | null>(null);
+  let drawing = $state.raw<(Drawing & { number: number; file: File; natural: { width: number; height: number } }) | null>(null);
   let piece = $state.raw<PieceData | null>(null); // the last plate cut, which stays on screen while the next is
   let answered = $state(''); // the request `piece` answers
   let pieceVersion = 0;
@@ -64,6 +68,11 @@
   let progress = $state<{ done: number; total: number } | null>(null);
   let exportAbort: AbortController | null = null;
 
+  const KIT_KEY = 'amoeba-kit-acsta';
+  let kitOpen = $state(false);
+  let kit = $state.raw<AcstaKit>(loadSettings(KIT_KEY, defaultKit(), KIT_CHECKS));
+  let kitName = $state('');
+
   let linkNote = $state('');
   let otherTool = $state<string | null>(null); // where another tool's link opened here belongs
   let linkToCopy = $state<string | null>(null); // shown for copying by hand when the clipboard refused
@@ -76,7 +85,8 @@
   });
   const busy = $derived(progress !== null); // an export is drawing
   // From opening the export dialog to the end of the export, the canvas is the export's and the piece stays as it is.
-  const locked = $derived(exportOpen || busy);
+  // So it does while the print kit is open.
+  const locked = $derived(exportOpen || kitOpen || busy);
   const exportSize = $derived(draft ? { width: frame.width / 3, height: frame.height / 3 } : frame);
   const bridges = $derived(piece?.plate.bridges ?? 0);
 
@@ -276,6 +286,16 @@
     }
   }
 
+  // ---------- print kit ----------
+
+  // The drawing in its own file, at the file's full size.
+  const art = $derived(drawing && sourceCrop(drawing.crop, drawing.natural));
+
+  function setKit(next: AcstaKit) {
+    kit = next;
+    saveSettings(KIT_KEY, next);
+  }
+
   // ---------- export ----------
 
   /** Draws the project as it was when the export or estimate started, until the signal is aborted. */
@@ -404,7 +424,8 @@
     opening = true;
     message = '';
     try {
-      const image = await decodeStill(file);
+      const natural = await probeSize(file);
+      const image = await decodeStill(file, async () => natural);
       const next = prepareDrawing(image);
       image.close();
       if (number !== opened) return;
@@ -412,7 +433,8 @@
         message = t('acsta.empty');
         return;
       }
-      drawing = { ...next, number };
+      drawing = { ...next, number, file, natural };
+      kitName = nameOf(file);
       cutFailed = false;
       if (linkNote === t('acsta.link.waiting')) linkNote = '';
     } catch {
@@ -522,6 +544,7 @@
         </p>
         <button type="button" onclick={() => exportAbort?.abort()}>{t('impact.cancel')}</button>
       {:else}
+        <button type="button" disabled={!ready} onclick={() => (kitOpen = true)}>{t('kit.open')}</button>
         <button type="button" class="primary" disabled={!ready} onclick={openExport}>{t('impact.export')}</button>
       {/if}
       <div class="status" role="status">
@@ -535,7 +558,7 @@
   </section>
 
   <aside class="controls">
-    <Controls {project} disabled={busy} onpreview={preview} oncommit={commit} />
+    <Controls {project} stand={piece?.plate.stand ?? null} disabled={busy} onpreview={preview} oncommit={commit} />
     <fieldset class="group">
       <legend>{t('acsta.share')}</legend>
       <div class="row"><button type="button" onclick={copyLink}>{t('acsta.link.copy')}</button></div>
@@ -562,6 +585,24 @@
     onexport={startExport}
     formats={exportFormats(project)}
   />
+
+  {#if drawing && art}
+    <KitDialog
+      bind:open={kitOpen}
+      bind:name={kitName}
+      profiles={Object.keys(PROFILES)}
+      profile={profileOf(kit)}
+      onprofile={(id) => setKit({ ...kit, ...PROFILES[id as ProfileId] })}
+      fileTypes={FILES}
+      chosen={kit.files}
+      onfiles={(files) => setKit({ ...kit, files: files as AcstaKit['files'] })}
+      job={acstaJob(project, kit, kitName, drawing, { width: art.width, height: art.height })}
+      small={drawing.grid.alpha}
+      source={{ file: drawing.file, crop: art }}
+    >
+      {#snippet options()}<KitOptions {kit} standee={project.piece === 'standee'} onchange={setKit} />{/snippet}
+    </KitDialog>
+  {/if}
 
   <input
     bind:this={fileInput}
@@ -692,6 +733,9 @@
   :global(.acsta .group) { display: grid; gap: 0.8rem; margin: 0; padding: 0.75rem 0.9rem 0.9rem; border: 3px solid var(--ink); min-width: 0; }
   :global(.acsta legend) { font-weight: 900; padding: 0 0.35rem; }
   :global(.acsta .group label) { display: grid; gap: 0.3rem; min-width: 0; }
+  :global(.acsta .group label.check) { grid-template-columns: auto 1fr; align-items: baseline; gap: 0.5rem; }
+  :global(.acsta input[type='checkbox']) { accent-color: var(--ink); }
+  :global(.acsta select) { font: inherit; width: 100%; padding: 0.3rem; border: 2px solid var(--ink); background: var(--paper); }
   :global(.acsta .group label.color) { grid-template-columns: auto 1fr; align-items: center; gap: 0.6rem; }
   :global(.acsta input[type='color']) { width: 3rem; height: 2.2rem; padding: 0; border: 2px solid var(--ink); background: none; cursor: pointer; }
   :global(.acsta .name) { display: flex; justify-content: space-between; gap: 0.5rem; font-weight: 700; font-size: 0.92rem; }
