@@ -1,0 +1,6 @@
+{
+  "request": {"version": 1, "piece": "standee", "width": 1, "height": 1, "mmPerCell": 0.5, "margin": 2.8, "hole": null},
+  "alpha": [
+    "#"
+  ]
+}

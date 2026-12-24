@@ -201,7 +201,7 @@ data FrameParams = FrameParams
   }
   deriving (Eq, Show)
 
-data ErrorCode = BadJson | BadVersion | BadValue | UnknownPreset
+data ErrorCode = BadJson | BadVersion | BadValue | UnknownPreset | EmptyDrawing
   deriving (Eq, Show)
 
 data ContractError = ContractError
@@ -222,6 +222,7 @@ errorCodeText BadJson = "badJson"
 errorCodeText BadVersion = "badVersion"
 errorCodeText BadValue = "badValue"
 errorCodeText UnknownPreset = "unknownPreset"
+errorCodeText EmptyDrawing = "emptyDrawing"
 
 instance ToJSON FlashStyle where
   toJSON FlashNone = "none"

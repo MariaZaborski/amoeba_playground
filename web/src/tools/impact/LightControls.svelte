@@ -21,13 +21,13 @@
 
   {#if look.emission === 'cone' || look.lines === 'speed'}
     <label>
-      <span>{t('impact.direction')} <output>{Math.round(look.direction)}°</output></span>
+      <span>{t('impact.direction')} <span class="value">{Math.round(look.direction)}°</span></span>
       <input type="range" min="0" max="359" step="1" bind:value={look.direction} oninput={onchange} />
     </label>
   {/if}
   {#if look.emission === 'cone'}
     <label>
-      <span>{t('impact.spread')} <output>{Math.round(look.spread)}°</output></span>
+      <span>{t('impact.spread')} <span class="value">{Math.round(look.spread)}°</span></span>
       <input type="range" min="10" max="360" step="1" bind:value={look.spread} oninput={onchange} />
     </label>
   {/if}

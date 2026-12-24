@@ -54,7 +54,7 @@ export interface FrameParams {
   source: number;
   timeUs: number;
 }
-export type ErrorCode = 'badJson' | 'badVersion' | 'badValue' | 'unknownPreset';
+export type ErrorCode = 'badJson' | 'badVersion' | 'badValue' | 'unknownPreset' | 'emptyDrawing';
 export type TimelineResult =
   | { ok: true; version: 1; frames: FrameParams[]; limited: { impact: number; reason: 'flashLimit' }[] }
   | { ok: false; error: { code: ErrorCode; path: string; message: string } };
@@ -91,3 +91,14 @@ export type RisoResult =
   | { ok: true; version: 1; frames: { plates: PlateParams[] }[]; creases: Crease[]; tornCorner: { corner: number; size: number } | null }
   | { ok: false; error: { code: ErrorCode; path: string; message: string } };
 export interface RisoClient { risoFrames(request: RisoRequest): Promise<RisoResult> }
+
+/** A request for an acrylic plate: see "Plate" in contract/README.md. Lengths are millimetres. */
+export interface PlateRequest { version: 1; piece: 'standee' | 'keychain'; width: number; height: number; mmPerCell: number; margin: number; hole: { at: number; diameter: number } | null }
+/** Lower left corner and size, in millimetres, y up. */
+export type Box = [x: number, y: number, width: number, height: number];
+/** `box` is where the distance field lies, `drawing` where the alpha grid does; `outline` is counterclockwise and leaves out the hole. */
+export type PlateResult =
+  | { ok: true; version: 1; grid: [number, number]; box: Box; drawing: Box; outline: [number, number][]; bridges: number; footWidth: number | null; hole: { center: [number, number]; diameter: number } | null }
+  | { ok: false; error: { code: ErrorCode; path: string; message: string } };
+/** `field`: distance to the cut in millimetres, negative inside, bottom row first; null on an error. */
+export interface PlateClient { cutPlate(request: PlateRequest, alpha: Uint8Array): Promise<{ result: PlateResult; field: Float32Array | null }> }

@@ -10,7 +10,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "smoke": "node scripts/smoke.mjs",
-    "smoke:riso": "node scripts/smoke-riso.mjs"
+    "smoke:riso": "node scripts/smoke-riso.mjs",
+    "smoke:acsta": "node scripts/smoke-acsta.mjs"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^7.3.1",

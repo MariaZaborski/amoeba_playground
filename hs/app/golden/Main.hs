@@ -4,19 +4,26 @@
 --
 -- > golden write DIR   -- DIR/examples/NAME.result.json for every NAME.request.json,
 -- >                    -- DIR/links/NAME.result.json for every NAME.input.json,
--- >                    -- DIR/riso/NAME.result.json for every NAME.request.json
+-- >                    -- DIR/riso/NAME.result.json for every NAME.request.json,
+-- >                    -- DIR/plate/NAME.result.json for every NAME.input.json
 -- > golden check DIR   -- exit 1, naming the files, if any result differs or is missing
 --
 -- DIR is the contract folder. The presets are every DIR/presets/*.json,
--- sorted by file name. A links input is an object with @timing@ and @link@.
+-- sorted by file name. A links input is an object with @timing@ and @link@. A plate input is an
+-- object with @request@ and @alpha@ (rows of @#@, @+@ and @.@), and its result
+-- also has @fieldCrc@.
 module Main (main) where
 
-import Amoeba.Api (evaluateJson, readLinkJson, risoFramesJson)
+import Amoeba.Api (cutPlateJson, evaluateJson, readLinkJson, risoFramesJson)
+import Amoeba.Export.Crc (crc32)
 import Control.Monad (filterM, forM, unless)
-import Data.Aeson (Value (..), decode, encode)
+import Data.Aeson (Value (..), decode, encode, toJSON)
 import qualified Data.Aeson.KeyMap as KM
+import qualified Data.ByteString as B
 import qualified Data.ByteString.Lazy as BL
+import Data.Foldable (toList)
 import Data.List (intersperse, isSuffixOf, sort)
+import qualified Data.Text as T
 import System.Directory (doesFileExist, listDirectory)
 import System.Environment (getArgs)
 import System.Exit (exitFailure)
@@ -40,12 +47,25 @@ kinds =
   [ Kind "examples" ".request.json" evaluateJson
   , Kind "links" ".input.json" readLink
   , Kind "riso" ".request.json" (\_ input -> risoFramesJson input)
+  , Kind "plate" ".input.json" (const cutPlateInput)
   ]
   where
     readLink presets input = case decode input of
       Just (Object o) -> readLinkJson presets (part "timing" o) (part "link" o)
-      _ -> "{\"ok\":false,\"error\":{\"code\":\"badJson\",\"path\":\"\",\"message\":\"not an input\"}}"
+      _ -> notAnInput
+    cutPlateInput input = case decode input of
+      Just (Object o) | Just (Array rows) <- KM.lookup "alpha" o ->
+        let (result, field) = cutPlateJson (part "request" o) (B.pack (concat [map alphaOf (T.unpack row) | String row <- toList rows]))
+         in case decode result of
+              Just (Object answer) -> encode (KM.insert "fieldCrc" (toJSON (if B.null field then 0 else crc32 field)) answer)
+              _ -> result
+      _ -> notAnInput
+    alphaOf c = case c of
+      '#' -> 255
+      '+' -> 60
+      _ -> 0
     part k o = maybe "null" encode (KM.lookup k o)
+    notAnInput = "{\"ok\":false,\"error\":{\"code\":\"badJson\",\"path\":\"\",\"message\":\"not an input\"}}"
 
 write :: FilePath -> IO ()
 write dir = do

@@ -27,8 +27,8 @@
     hasSound: boolean;
     width: number;
     height: number;
-    /** The frame on screen, 1-based, for the single-frame PNGs. */
-    frameNumber: number;
+    /** The frame on screen, 1-based, for the single-frame PNGs; null when the tool does not count frames. */
+    frameNumber: number | null;
     /** Whether the frame on screen draws any lines. */
     linesHere: boolean;
     estimate: { busy: boolean; bytes: number | null };
@@ -126,7 +126,7 @@
           <p class="muted">{t('impact.exportMovNote')}</p>
         {:else if settings.format === 'gif'}
           <label>
-            <span>{t('impact.exportColors')} <output>{settings.gif.colors}</output></span>
+            <span>{t('impact.exportColors')} <span class="value">{settings.gif.colors}</span></span>
             <input type="range" min="2" max="256" step="1" bind:value={settings.gif.colors} />
           </label>
           <label class="inline"><input type="checkbox" bind:checked={settings.gif.dither} /> {t('impact.exportDither')}</label>
@@ -140,7 +140,7 @@
           <label class="inline"><input type="checkbox" bind:checked={settings.apng.lossless} /> {t('impact.exportLossless')}</label>
           {#if !settings.apng.lossless}
             <label>
-              <span>{t('impact.exportColors')} <output>{settings.apng.colors}</output></span>
+              <span>{t('impact.exportColors')} <span class="value">{settings.apng.colors}</span></span>
               <input type="range" min="2" max="256" step="1" bind:value={settings.apng.colors} />
             </label>
             <label class="inline"><input type="checkbox" bind:checked={settings.apng.dither} /> {t('impact.exportDither')}</label>
@@ -155,7 +155,7 @@
             <p class="muted">{t('impact.exportApngScaled')}</p>
           {/if}
         {:else if settings.format === 'frame'}
-          <p class="muted">{t('impact.exportFrameNote').replace('{n}', String(frameNumber))}</p>
+          <p class="muted">{frameNumber === null ? t('impact.exportStillNote') : t('impact.exportFrameNote').replace('{n}', String(frameNumber))}</p>
         {:else if settings.format === 'lines'}
           <p class="muted">{t('impact.exportLinesNote').replace('{n}', String(frameNumber))}</p>
         {:else}
@@ -217,7 +217,7 @@
   .options { display: grid; gap: 0.75rem; padding-top: 0.75rem; }
   .options label { display: grid; gap: 0.3rem; font-weight: 700; font-size: 0.92rem; }
   .options label.inline { display: flex; gap: 0.45rem; align-items: baseline; font-weight: 400; }
-  .options output { font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .options .value { font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
   .options select { font: inherit; width: 100%; padding: 0.3rem; border: 2px solid var(--ink); background: var(--paper); }
 
   .actions { display: flex; justify-content: flex-end; gap: 0.6rem; flex-wrap: wrap; }

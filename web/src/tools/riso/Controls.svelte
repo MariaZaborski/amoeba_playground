@@ -50,7 +50,7 @@
 
 {#snippet slider(key: NumberKey, label: string, min: number, max: number, step: number, show: (v: number) => string)}
   <label>
-    <span class="name">{label} <output>{show(project[key])}</output></span>
+    <span class="name">{label} <span class="value">{show(project[key])}</span></span>
     <input
       type="range"
       {min}

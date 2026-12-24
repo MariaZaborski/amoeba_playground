@@ -49,7 +49,7 @@
   let gpuLost = $state(false);
   let pendingLink: string | null = null; // a link's JSON, waiting for a picture
   let linkNote = $state('');
-  let impactLink = $state<string | null>(null); // an Impact Frames link opened here, sent on to that tool
+  let otherTool = $state<string | null>(null); // where another tool's link opened here belongs
   let linkToCopy = $state<string | null>(null); // shown for copying by hand when the clipboard refused
 
   let exportOpen = $state(false);
@@ -112,10 +112,12 @@
   async function readHashLink() {
     if (!location.hash.startsWith(LINK_PREFIX)) return;
     const text = await decodeLink(location.hash);
-    impactLink = text && linkTool(text) === 'impact' ? `/impact/${location.hash}` : null;
-    if (!text || impactLink || !projectFromLink(text, project)) {
+    const tool = text && linkTool(text);
+    const other = tool && tool !== 'riso' ? tool : null;
+    otherTool = other && `/${other}/${location.hash}`;
+    if (!text || other || !projectFromLink(text, project)) {
       clearHash();
-      linkNote = t(impactLink ? 'riso.link.forImpact' : 'riso.link.broken');
+      linkNote = other ? t('link.forTool').replace('{tool}', t(`${other}.title`)) : t('riso.link.broken');
       return;
     }
     pendingLink = text;
@@ -277,7 +279,7 @@
     if (result.ok) download(result.blob, fileName);
     else if (result.reason === 'unsupported') message = t('impact.exportUnsupported');
     else if (result.reason === 'failed') message = t('impact.exportFailed');
-    else if (result.reason === 'tooLarge') message = t('impact.tooLarge');
+    else if (result.reason === 'tooLarge') message = t('impact.tooLargeStill');
   }
 
   function download(blob: Blob, name: string) {
@@ -459,7 +461,7 @@
       {/if}
     </fieldset>
     {#if linkNote}<p class="link-note" role="status">{linkNote}</p>{/if}
-    {#if impactLink}<a href={impactLink}>{t('riso.link.openImpact')}</a>{/if}
+    {#if otherTool}<a href={otherTool}>{t('link.openTool')}</a>{/if}
     <p class="privacy">{t('riso.privacy')}</p>
   </aside>
 
@@ -609,7 +611,7 @@
   :global(.riso legend) { font-weight: 900; padding: 0 0.35rem; }
   :global(.riso .group label) { display: grid; gap: 0.3rem; min-width: 0; }
   :global(.riso .name) { display: flex; justify-content: space-between; gap: 0.5rem; font-weight: 700; font-size: 0.92rem; }
-  :global(.riso output) { font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
+  :global(.riso label .value) { font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
   :global(.riso select) { font: inherit; width: 100%; min-width: 0; padding: 0.3rem; border: 2px solid var(--ink); background: var(--paper); color: var(--ink); }
   :global(.riso .row) { display: flex; flex-wrap: wrap; gap: 0.4rem; }
   :global(.riso .note) { margin: 0; color: var(--muted); font-size: 0.85rem; }

@@ -5,14 +5,17 @@ module Amoeba.Api
   ( evaluateJson
   , readLinkJson
   , risoFramesJson
+  , cutPlateJson
   ) where
 
 import Amoeba.Contract (Result (..))
 import Amoeba.Contract.Validate (parseLink, parsePresets, parseRequest, parseTiming)
 import Amoeba.Link (fitLink)
+import Amoeba.Plate (cutPlate, parsePlateRequest, plateField)
 import Amoeba.Riso (parseRisoRequest, risoFrames)
 import Amoeba.Timeline (evaluate)
 import Data.Aeson (encode)
+import qualified Data.ByteString as B
 import qualified Data.ByteString.Lazy as BL
 
 -- | Presets array text and request text give result text.
@@ -39,3 +42,10 @@ readLinkJson presetsText timingText linkText = either (encode . ResultError) enc
 -- 'evaluateJson' gives.
 risoFramesJson :: BL.ByteString -> BL.ByteString
 risoFramesJson requestText = either (encode . ResultError) (encode . risoFrames) (parseRisoRequest requestText)
+
+-- | Plate request text and the drawing's alpha give the plate and its distance field, or an error in the same
+-- shape as 'evaluateJson' gives and no field.
+cutPlateJson :: BL.ByteString -> B.ByteString -> (BL.ByteString, B.ByteString)
+cutPlateJson requestText alpha = either (\e -> (encode (ResultError e), B.empty)) (\p -> (encode p, plateField p)) outcome
+  where
+    outcome = parsePlateRequest requestText >>= \request -> cutPlate request alpha

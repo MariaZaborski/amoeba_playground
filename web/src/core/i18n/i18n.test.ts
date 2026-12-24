@@ -33,3 +33,7 @@ test('checked Japanese follows the address, then the saved choice, then the brow
   expect(chooseLang('', null, ['fr', 'en-US', 'ja'], true)).toBe('en');
   expect(chooseLang('', null, ['fr'], true)).toBe('en');
 });
+
+test('the English texts spell "color" one way', () => {
+  expect(Object.entries(en).filter(([, text]) => /colour/i.test(text))).toEqual([]);
+});
