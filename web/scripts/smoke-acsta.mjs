@@ -50,6 +50,7 @@ const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=sw
 // Reduced motion: the piece starts still. A small window keeps software drawing quick. Without the service worker, this
 // script sees and can hold up every request.
 const context = await browser.newContext({ acceptDownloads: true, serviceWorkers: 'block', reducedMotion: 'reduce', viewport: { width: 860, height: 420 } });
+context.setDefaultTimeout(PATIENCE); // a click waits for the page, which may be busy with a still
 const page = await context.newPage();
 
 const consoleErrors = [];
