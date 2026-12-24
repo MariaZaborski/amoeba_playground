@@ -153,7 +153,7 @@ Shops that print abroad or do not say where (Alchemy Merch, Sticker Gorillas, SO
 
 - **CGATS TR 006**, the data behind GRACoL 2006: profiles or other derivative work may be distributed with the report named as source; the report and its data file may not be copied without permission. `hs/src/Amoeba/Print/Gracol.hs` holds a fitted table made from colord's `GRACoL_TR006_coated.icc`, not the data file.
 - **FOGRA39**: free use and redistribution if unmodified and Fogra is named.
-- **Japan Color 2001**: the data comes only with a paid kit. **Japan Color 2011**: free to download, with no stated terms. Neither is used.
+- **Japan Color**: none is used yet. The kits that held the [2001](https://jpma-net.or.jp/company/japancolor2001.html) and [2007](https://jpma-net.or.jp/company/jc2007.html) data are no longer sold (since 2022 and 2019). The [2011 profile](https://japancolor.jp/icc.html) is free, but its licence bars passing it on. The 2011 data (JCS2011) is free on the ICC registry with no stated terms; JPMA has been asked whether a table made from it may be used.
 
 ## 8. Limits
 - Ten shops is a small sample; three are artist-run sites, two of which may no longer be active. Without Ink It and Chilly Pig the shop-made cut-line majority grows to 5 of 8.
