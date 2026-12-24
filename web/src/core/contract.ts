@@ -93,12 +93,78 @@ export type RisoResult =
 export interface RisoClient { risoFrames(request: RisoRequest): Promise<RisoResult> }
 
 /** A request for an acrylic plate: see "Plate" in contract/README.md. Lengths are millimetres. */
-export interface PlateRequest { version: 1; piece: 'standee' | 'keychain'; width: number; height: number; mmPerCell: number; margin: number; hole: { at: number; diameter: number } | null }
+export interface PlateRequest { version: 1; piece: 'standee' | 'keychain'; width: number; height: number; mmPerCell: number; margin: number; hole: { at: number; diameter: number } | null; tab?: number; base?: { width: number; depth: number } }
 /** Lower left corner and size, in millimetres, y up. */
 export type Box = [x: number, y: number, width: number, height: number];
 /** `box` is where the distance field lies, `drawing` where the alpha grid does; `outline` is counterclockwise and leaves out the hole. */
 export type PlateResult =
-  | { ok: true; version: 1; grid: [number, number]; box: Box; drawing: Box; outline: [number, number][]; bridges: number; footWidth: number | null; hole: { center: [number, number]; diameter: number } | null }
+  | { ok: true; version: 1; grid: [number, number]; box: Box; drawing: Box; outline: [number, number][]; bridges: number; footWidth: number | null; hole: { center: [number, number]; diameter: number } | null; stand: Stand | null }
   | { ok: false; error: { code: ErrorCode; path: string; message: string } };
+/** The tab under a standee's foot and the base it stands in, in millimetres. */
+export interface Stand { tab: number; base: { width: number; depth: number; corner: number } }
 /** `field`: distance to the cut in millimetres, negative inside, bottom row first; null on an error. */
 export interface PlateClient { cutPlate(request: PlateRequest, alpha: Uint8Array): Promise<{ result: PlateResult; field: Float32Array | null }> }
+
+/** What to make for a print shop: see "Print kits" in contract/README.md. Lengths are millimetres. */
+export type PrintJob = AcstaJob | RisoJob;
+export type KitLanguage = 'en' | 'ja' | 'pt';
+export type AcstaFile = 'art' | 'white' | 'cutline' | 'svg' | 'dxf' | 'psd' | 'pdf' | 'pages' | 'preview' | 'info';
+export interface AcstaJob {
+  version: 1;
+  tool: 'acsta';
+  name: string;
+  plate: PlateRequest;
+  thickness: number;
+  white: number;
+  base: 'oval' | 'rectangle' | 'rounded';
+  art: { width: number; height: number };
+  options: {
+    inks: 'cmyk' | 'rgb';
+    blackOnly: boolean;
+    dpi: number;
+    whiteShades: boolean;
+    whiteShrink: number;
+    spots: boolean;
+    redCut: boolean;
+    cutWidth: number;
+    joined: boolean;
+    mirrored: boolean;
+    baseApart: boolean;
+    play: number;
+    language: KitLanguage;
+    notes: boolean;
+    files: AcstaFile[];
+  };
+}
+export type RisoFile = 'pdf' | 'psd' | 'png' | 'together' | 'proof' | 'info';
+export interface RisoJob {
+  version: 1;
+  tool: 'riso';
+  name: string;
+  picture: { width: number; height: number };
+  small: { width: number; height: number };
+  inks: { file: string; name: string; rgb: [number, number, number]; density: number }[];
+  linePlate: number;
+  paper: [number, number, number];
+  options: {
+    sheet: { width: number; height: number };
+    printable: { width: number; height: number };
+    trim: { width: number; height: number };
+    fill: boolean;
+    bleed: number;
+    page: 'sheet' | 'printable' | 'bleed';
+    marks: 'none' | 'crop' | 'registration';
+    dpi: number;
+    solidLimit: number;
+    dots: boolean;
+    lpi: number;
+    listed: boolean;
+    language: KitLanguage;
+    files: RisoFile[];
+  };
+}
+export interface KitCheck { code: string; value: number; ink: string | null }
+/** The files a job makes, and what to look at before sending them. */
+export type KitPlan =
+  | { ok: true; version: 1; files: string[]; checks: KitCheck[] }
+  | { ok: false; error: { code: ErrorCode; path: string; message: string } };

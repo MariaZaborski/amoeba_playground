@@ -5,19 +5,23 @@
 -- > golden write DIR   -- DIR/examples/NAME.result.json for every NAME.request.json,
 -- >                    -- DIR/links/NAME.result.json for every NAME.input.json,
 -- >                    -- DIR/riso/NAME.result.json for every NAME.request.json,
--- >                    -- DIR/plate/NAME.result.json for every NAME.input.json
+-- >                    -- DIR/plate/NAME.result.json for every NAME.input.json,
+-- >                    -- DIR/print/NAME.result.json for every NAME.input.json
 -- > golden check DIR   -- exit 1, naming the files, if any result differs or is missing
 --
 -- DIR is the contract folder. The presets are every DIR/presets/*.json,
 -- sorted by file name. A links input is an object with @timing@ and @link@. A plate input is an
 -- object with @request@ and @alpha@ (rows of @#@, @+@ and @.@), and its result
--- also has @fieldCrc@.
+-- also has @fieldCrc@. A print input is an object with @job@, @colors@ (one-letter names of RGBA colors) and
+-- @rows@ (those letters, a picture), and its result is the plan with @crcs@, one for each file.
 module Main (main) where
 
 import Amoeba.Api (cutPlateJson, evaluateJson, readLinkJson, risoFramesJson)
 import Amoeba.Export.Crc (crc32)
+import Amoeba.Print.Session (planAnswer, planError, planFiles, planJob)
 import Control.Monad (filterM, forM, unless)
 import Data.Aeson (Value (..), decode, encode, toJSON)
+import qualified Data.Aeson.Key as K
 import qualified Data.Aeson.KeyMap as KM
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Lazy as BL
@@ -48,6 +52,7 @@ kinds =
   , Kind "links" ".input.json" readLink
   , Kind "riso" ".request.json" (\_ input -> risoFramesJson input)
   , Kind "plate" ".input.json" (const cutPlateInput)
+  , Kind "print" ".input.json" (const printInput)
   ]
   where
     readLink presets input = case decode input of
@@ -59,6 +64,21 @@ kinds =
          in case decode result of
               Just (Object answer) -> encode (KM.insert "fieldCrc" (toJSON (if B.null field then 0 else crc32 field)) answer)
               _ -> result
+      _ -> notAnInput
+    -- The picture stands for itself and for the small copy the plan is made from.
+    printInput input = case decode input of
+      Just (Object o) | Just (Array rows) <- KM.lookup "rows" o, Just (Object colors) <- KM.lookup "colors" o ->
+        let color c = maybe [0, 0, 0, 0] (maybe [0, 0, 0, 0] id . decode . encode) (KM.lookup (K.fromString [c]) colors)
+            pixels = [color c | String row <- toList rows, c <- T.unpack row]
+            job = part "job" o
+            small = case decode job of
+              Just (Object j) | KM.lookup "tool" j == Just (String "acsta") -> concatMap (drop 3) pixels
+              _ -> concat pixels
+         in case planJob job (B.pack small) of
+              Left e -> planError e
+              Right plan -> case (decode (planAnswer plan), planFiles plan (B.pack (concat pixels))) of
+                (Just (Object answer), Just files) -> encode (KM.insert "crcs" (toJSON (map (crc32 . B.concat . snd) files)) answer)
+                _ -> notAnInput
       _ -> notAnInput
     alphaOf c = case c of
       '#' -> 255

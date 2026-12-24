@@ -1,0 +1,181 @@
+{
+  "job": {
+    "version": 1,
+    "tool": "riso",
+    "name": "Zine",
+    "picture": {
+      "width": 48,
+      "height": 72
+    },
+    "small": {
+      "width": 48,
+      "height": 72
+    },
+    "inks": [
+      {
+        "file": "fluopink",
+        "name": "Fluorescent Pink",
+        "rgb": [
+          255,
+          72,
+          176
+        ],
+        "density": 1
+      },
+      {
+        "file": "blue",
+        "name": "Blue",
+        "rgb": [
+          0,
+          120,
+          191
+        ],
+        "density": 1
+      }
+    ],
+    "linePlate": 1,
+    "paper": [
+      244,
+      239,
+      225
+    ],
+    "options": {
+      "sheet": {
+        "width": 297,
+        "height": 420
+      },
+      "printable": {
+        "width": 277,
+        "height": 400
+      },
+      "trim": {
+        "width": 100,
+        "height": 150
+      },
+      "fill": true,
+      "bleed": 3,
+      "page": "sheet",
+      "marks": "crop",
+      "dpi": 150,
+      "solidLimit": 0.85,
+      "dots": false,
+      "lpi": 71,
+      "listed": false,
+      "language": "en",
+      "files": [
+        "pdf",
+        "psd",
+        "png",
+        "together",
+        "proof",
+        "info"
+      ]
+    }
+  },
+  "colors": {
+    ".": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "k": [
+      20,
+      16,
+      24,
+      255
+    ],
+    "s": [
+      250,
+      214,
+      190,
+      255
+    ],
+    "b": [
+      60,
+      60,
+      150,
+      255
+    ],
+    "r": [
+      214,
+      40,
+      70,
+      255
+    ]
+  },
+  "rows": [
+    "................................................",
+    "................................................",
+    "................................................",
+    ".................kkkkkkkkkkkkkk.................",
+    "...............kkkkkkkkkkkkkkkkkk...............",
+    ".............kkkkkkkkkkkkkkkkkkkkkk.............",
+    "...........kkkkkkkbbbbbbbbbbbbkkkkkkk...........",
+    "..........kkkkkkbbbbbbbbbbbbbbbbkkkkkk..........",
+    ".........kkkkkbbbbbbbbbbbbbbbbbbbbkkkkk.........",
+    "........kkkkbbbbbbbbbbbbbbbbbbbbbbbbkkkk........",
+    ".......kkkkbbbbbbbbbbbbbbbbbbbbbbbbbbkkkk.......",
+    "......kkkkbbbbbbbbbbbbbbbbbbbbbbbbbbbbkkkk......",
+    "......kkkbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbkkk......",
+    ".....kkkkbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbkkkk.....",
+    "....kkkkbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbkkkk....",
+    "....kkkbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbkkk....",
+    "....kkkbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbkkk....",
+    "...kkkbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbkkk...",
+    "...kkkbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbkkk...",
+    "...kkksssssssssssssssssssssssssssssssssssskkk...",
+    "..kkksssssssssssssssssssssssssssssssssssssskkk..",
+    "..kkksssssssssssssssssssssssssssssssssssssskkk..",
+    "..kkksssssssssssssssssssssssssssssssssssssskkk..",
+    "..kkksssssssssssssssssssssssssssssssssssssskkk..",
+    "..kkksssssssssssssssssssssssssssssssssssssskkk..",
+    "..kkkssssssssskkkksssssssssssskkkkssssssssskkk..",
+    "..kkkssssssssskkkksssssssssssskkkkssssssssskkk..",
+    "..kkkssssssssskkkksssssssssssskkkkssssssssskkk..",
+    "..kkkssssssssskkkksssssssssssskkkkssssssssskkk..",
+    "...kkksssssssskkkksssssssssssskkkksssssssskkk...",
+    "...kkksssssssskkkksssssssssssskkkksssssssskkk...",
+    "...kkksssssssskkkksssssssssssskkkksssssssskkk...",
+    "....kkksssssssssssssssssssssssssssssssssskkk....",
+    "....kkksssssssssssssssssssssssssssssssssskkk....",
+    "....kkkksssssssssssssssssssssssssssssssskkkk....",
+    ".....kkkksssssssssssssssssssssssssssssskkkk.....",
+    "......kkksssssssssssssssssssssssssssssskkk......",
+    "......kkkksssssssssssssssssssssssssssskkkk......",
+    ".......kkkksssssssssssssssssssssssssskkkk.......",
+    "........kkkksssssssssssssssssssssssskkkk........",
+    ".........kkkkksssssssssssssssssssskkkkk.........",
+    "..........kkkkkksssssssssssssssskkkkkk..........",
+    "...........kkkkkkksssssssssssskkkkkkk...........",
+    ".............kkkkkkkkkkkkkkkkkkkkkk.............",
+    "..............kkkkkkkkkkkkkkkkkkkk..............",
+    "..............kkrkkkkkkkkkkkkkkrkk..............",
+    "..............kkrrrrrrrrrrrrrrrrkk..............",
+    "..............kkrrrrrrrrrrrrrrrrkk..............",
+    "..............kkrrrrrrrrrrrrrrrrkk..............",
+    "..............kkrrrrrrrrrrrrrrrrkk..............",
+    "..............kkrrrrrrrrrrrrrrrrkk..............",
+    "..............kkrrrrrrrrrrrrrrrrkk..............",
+    "..............kkrrrrrrrrrrrrrrrrkk..............",
+    "..............kkrrrrrrrrrrrrrrrrkk..............",
+    "..............kkrrrrrrrrrrrrrrrrkk..............",
+    "..............kkrrrrrrrrrrrrrrrrkk..............",
+    "..............kkrrrrrrrrrrrrrrrrkk..............",
+    "..............kkrrrrrrrrrrrrrrrrkk..............",
+    "..............kkrrrrrrrrrrrrrrrrkk..............",
+    "..............kkrrrrrrrrrrrrrrrrkk..............",
+    "..............kkrrrrrrrrrrrrrrrrkk..............",
+    "..............kkrrrrrrrrrrrrrrrrkk..............",
+    "..............kkrrrrrrrrrrrrrrrrkk..............",
+    "..............kkrrrrrrrrrrrrrrrrkk..............",
+    "..............kkrrrrrrrrrrrrrrrrkk..............",
+    "..............kkrrrrrrrrrrrrrrrrkk..............",
+    "..............kkrrrrrrrrrrrrrrrrkk..............",
+    "..............kkrrrrrrrrrrrrrrrrkk..............",
+    "..............kkrrrrrrrrrrrrrrrrkk..............",
+    "..............kkrrrrrrrrrrrrrrrrkk..............",
+    "..............kkrrrrrrrrrrrrrrrrkk..............",
+    "..............kkrrrrrrrrrrrrrrrrkk.............."
+  ]
+}

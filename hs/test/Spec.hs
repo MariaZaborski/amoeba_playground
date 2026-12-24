@@ -9,6 +9,7 @@ import qualified FlashSpec
 import qualified HashSpec
 import qualified LinkSpec
 import qualified PlateSpec
+import qualified PrintSpec
 import qualified RisoSpec
 import qualified TimelineSpec
 import qualified PathSpec
@@ -29,3 +30,4 @@ main = hspec $ do
   ExportSpec.spec
   RisoSpec.spec
   PlateSpec.spec
+  PrintSpec.spec
