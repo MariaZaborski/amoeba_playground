@@ -11,6 +11,7 @@ import qualified LinkSpec
 import qualified PlateSpec
 import qualified PrintSpec
 import qualified RisoSpec
+import qualified TachieSpec
 import qualified TimelineSpec
 import qualified PathSpec
 import Test.Hspec (hspec)
@@ -31,3 +32,4 @@ main = hspec $ do
   RisoSpec.spec
   PlateSpec.spec
   PrintSpec.spec
+  TachieSpec.spec

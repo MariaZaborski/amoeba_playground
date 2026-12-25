@@ -5,10 +5,10 @@
 module ExportSpec (spec, inflate) where
 
 import Amoeba.Export.Crc (adler32, crc32, crc32Update)
-import Amoeba.Export.Deflate (canonicalCodes, deflateRaw, huffmanLengths, zlibCompress)
+import Amoeba.Export.Deflate (canonicalCodes, deflateRaw, deflateSmall, huffmanLengths, zlibCompress)
 import Amoeba.Export.Encoder
 import Amoeba.Export.Gif (lzwEncode)
-import Amoeba.Export.Quantize (Palette (..), buildPalette, medianCut)
+import Amoeba.Export.Quantize (Palette (..), blue, buildPalette, green, leastError, medianCut, red)
 import Data.Bits (shiftL, testBit, (.&.), (.|.))
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Char8 as BC
@@ -34,6 +34,11 @@ spec = do
     it "inflates back long repeats, runs and an empty input" $ do
       let inputs = [B.empty, B.replicate 100000 7, B.concat (replicate 3000 "amoeba "), B.pack (take 70000 (cycle [0 .. 255]))]
       mapM_ (\bs -> inflate (deflateRaw bs) `shouldBe` Just bs) inputs
+    it "inflates back from the slower, smaller way" $ property $ \(Bytes bs) -> inflate (deflateSmall bs) === Just bs
+    it "splits the slower way into blocks" $ do
+      let long = B.pack [fromIntegral ((k * k `div` 7 + k `div` 300) `mod` (if k > 150000 then 5 else 90)) | k <- [0 .. 299999 :: Int]]
+      inflate (deflateSmall long) `shouldBe` Just long
+      B.length (deflateSmall long) `shouldSatisfy` (< B.length (deflateRaw long))
     it "compresses repetitive data" $ B.length (deflateRaw (B.replicate 100000 0)) `shouldSatisfy` (< 1000)
     it "wraps zlib with header and Adler-32" $ do
       let z = zlibCompress "hello hello hello"
@@ -60,6 +65,16 @@ spec = do
       let n = 2 + n0 `mod` 255
           p = medianCut n cs
        in (length p <= n) .&&. (length (nub cs) <= n ==> all (`elem` cs) p)
+    it "keeps the same promise with the least error" $ property $ \(Colors cs) (Small n0) ->
+      let n = 2 + n0 `mod` 255
+          p = leastError n cs
+       in (length p <= n) .&&. (length (nub cs) <= n ==> all (`elem` cs) p)
+    it "keeps flat areas true when thin edges have many colors" $ do
+      let flats = [0xf8b4aaff, 0xffe4d2ff, 0x2e4c66ff, 0x46688fff]
+          edges = [(fromIntegral k * 0x01030500) + 0xff | k <- [0 .. 199 :: Int]]
+          p = leastError 12 (concatMap (replicate 2000) flats ++ edges)
+          off c = minimum [maximum [abs (f c - f q) | f <- [red, green, blue]] | q <- p]
+      map off flats `shouldSatisfy` all (<= 1)
     it "gives GIF a transparent index only when the art has transparent pixels" $ do
       palTransparent (buildPalette True 16 [0xff0000ff, 0x00ff00ff]) `shouldBe` Nothing
       palTransparent (buildPalette True 16 [0xff0000ff, 0x00ff0000]) `shouldBe` Just 1
@@ -73,13 +88,13 @@ spec = do
 
   describe "APNG" $ do
     it "lossless frames decode back to the same pixels" $ property $ \(Anim w h frames) -> ioProperty $ do
-      out <- encode (Options Apng w h (length frames) 0 False) frames
+      out <- encode (Options Apng w h (length frames) 0 False (w > 8)) frames
       pure $ case out of
         Left e -> counterexample e False
         Right bytes -> apngFrames w h bytes === Right (map snd frames)
     it "writes frame count, delays and an IEND, every chunk with a good CRC" $ do
       let frames = [(33333, B.replicate (4 * 4 * 3) (fromIntegral k)) | k <- [1 .. 30 :: Int]]
-      Right bytes <- encode (Options Apng 4 3 30 0 False) frames
+      Right bytes <- encode (Options Apng 4 3 30 0 False False) frames
       let cs = chunks (B.drop 8 bytes)
       B.take 8 bytes `shouldBe` B.pack [137, 80, 78, 71, 13, 10, 26, 10]
       map fst (filter ((== "fcTL") . fst) cs) `shouldSatisfy` ((== 30) . length)
@@ -87,23 +102,23 @@ spec = do
       sum [be (B.take 2 (B.drop 20 d)) | ("fcTL", d) <- cs] `shouldBe` 10000
     it "palette frames use at most the asked colors" $ do
       let frames = [(40000, B.pack (concat [[fromIntegral x, fromIntegral (x * 3), 9, 255] | x <- [0 .. 63 :: Int]]))]
-      Right bytes <- encode (Options Apng 8 8 1 4 True) frames
+      Right bytes <- encode (Options Apng 8 8 1 4 True False) frames
       [B.length d | ("PLTE", d) <- chunks (B.drop 8 bytes)] `shouldSatisfy` all (<= 12)
 
   describe "GIF" $ do
     it "art with few opaque colors decodes back to the same pixels" $ property $ \(Anim w h frames0) -> ioProperty $ do
       let frames = [(d, opaqueFew f) | (d, f) <- frames0]
-      out <- encode (Options Gif w h (length frames) 256 False) frames
+      out <- encode (Options Gif w h (length frames) 256 False False) frames
       pure $ case out of
         Left e -> counterexample e False
         Right bytes -> gifFrames w h bytes === Right (map snd frames)
     it "spreads delays in centiseconds so they add up to the length" $ do
       let frames = [(33333, B.replicate 4 (fromIntegral k)) | k <- [1 .. 30 :: Int]]
-      Right bytes <- encode (Options Gif 1 1 30 4 False) frames
+      Right bytes <- encode (Options Gif 1 1 30 4 False False) frames
       sum (gifDelays bytes) `shouldBe` 100
     it "the same frames give the same bytes" $ property $ \(Anim w h frames) -> ioProperty $ do
-      a <- encode (Options Gif w h (length frames) 64 True) frames
-      b <- encode (Options Gif w h (length frames) 64 True) frames
+      a <- encode (Options Gif w h (length frames) 64 True False) frames
+      b <- encode (Options Gif w h (length frames) 64 True False) frames
       pure (a === b)
     it "refuses bad options" $ do
       parseOptions (BL.pack "{\"format\":\"gif\",\"width\":10,\"height\":10,\"frames\":3,\"colors\":1}") `shouldSatisfy` isLeft

@@ -195,26 +195,28 @@ Holographic card, shaker, price calculation, and sending the order straight to t
 
 ## 4. Living tachie (TRPG / CCFOLIA)
 
-The MVP animates a still bust with breathing, blinking and a talking mouth, and generates a cut-in, all exported as a loop for CCFOLIA. It uses the variants (差分) drawn by the artist, without generating fake frames. It moves up to fourth place because this audience already buys tools on Booth.
+The MVP animates a still portrait with breathing, swaying hair, blinking and a talking mouth, and generates a cut-in, all exported as loops for CCFOLIA. It uses the variants (差分) drawn by the artist. **(updated 2026-12-25)** Half closed eyes and half open mouths are moved from those drawings. Cut-ins come after the first release: see `docs/superpowers/specs/2026-12-24-tachie-design.md`. It moves up to fourth place because this audience already buys tools on Booth.
 
 ### Inputs
 
 - Base tachie as a transparent PNG.
-- Closed-eye and open-mouth 差分, supplied by the artist.
-- Simple eye and mouth masks, drawn in the tool to cut out each 差分.
+- Closed-eye and open-mouth 差分, supplied by the artist, for as many expressions as they like.
+- The tool finds the eyes and the mouth by comparing the drawings; a brush limits what a 差分 may change.
+- Hair and cloth that sway, painted over in the tool.
 
 ### Animations
 
-- **Breathing:** a subtle sinusoidal deformation of the torso and shoulders, with adjustable amplitude and rhythm.
+- **Breathing:** the chest rises and the head rides on it without changing shape; the legs stay still.
+- **Sway:** a slight lean, and hair and cloth that follow from their roots.
 - **Blinking:** switches to the closed-eye 差分 at irregular intervals, adjusted so the loop closes.
-- **Talking mouth:** alternates open and closed mouth in a loop.
+- **Talking mouth:** phrases of open and closed shapes, with pauses.
 - **Cut-in:** a highlight band with action lines, entering and leaving the screen.
 
 ### Outputs
 
 - Animated tachie as APNG, WebP or GIF (formats CCFOLIA accepts), with a transparent background.
 - Cut-in as a separate file, or together with the tachie in one animation: the user chooses at export.
-- MP4 for promotion on social media.
+- MP4 for promotion on social media, after the first release.
 
 ### Haskell's part
 
@@ -321,6 +323,7 @@ Each tool has at least one competitor; the "Gap" column is the space the suite o
 | Manga / Riso | LlamaGen screentone tools | Manga halftone with DPI, LPI and angle, local in the browser | No paper and ink simulation |
 | Acsta | pokemon-cards-css | Holographic card effect in CSS (GPL-3.0) | Not a tool for acrylic pieces |
 | Acsta | **(updated)** [xTool's Standee and keychain Maker](https://www.atomm.com/creativetools/community/standee-and-keychain-maker) | Contour, white, slotted base, hole, 3D preview, SVG and DXF, for people who cut at home | Its page mentions no video; the look of the acrylic and the turning loop |
+| Living tachie | 動く立ち絵メーカー, 立ち絵ゆらゆらメーカー and others | Breathing, blinking, talking or swaying hair from ¥0 to ¥980 on Booth; compared in `docs/research/2026-12-25-tachie-tools.md` | A face that never stretches, 720 px within 1 MB on a flat-colored test character, halves made by the tool, free, in the browser |
 | Living tachie | にゃんにゃんアニメーカー | CCFOLIA animation in WebP/APNG/GIF; paid, on Booth | Free, web, with cut-in |
 | Living tachie | 立ち絵よろず変換 | Parts and state variants for CCFOLIA (static) | Animation |
 | Living tachie | PNGTuber Plus | PNG avatar with blinking and physics, for streaming | File export |

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import type { PlateClient } from '../../core/contract';
+  import ProgressBar from '../../core/ProgressBar.svelte';
   import ExportDialog from '../../core/export/ExportDialog.svelte';
   import { exportAnimated, measureAnimated } from '../../core/export/animated';
   import { animatedBytes, defaultSettings, mp4Bytes, type ExportSettings } from '../../core/export/estimate';
@@ -578,6 +579,10 @@
     <div class="tools">
       <button type="button" onclick={undo} disabled={!canUndo || busy} title={t('acsta.undoKeys')}>{t('acsta.undo')}</button>
       <button type="button" onclick={redo} disabled={!canRedo || busy} title={t('acsta.redoKeys')}>{t('acsta.redo')}</button>
+      {#if !progress}
+        <button type="button" disabled={!ready} onclick={() => (kitOpen = true)}>{t('kit.open')}</button>
+        <button type="button" class="primary export" disabled={!ready} onclick={openExport}>{t('impact.export')}</button>
+      {/if}
     </div>
     {#if piece === null}<LanguageSwitch />{/if}
   </header>
@@ -622,13 +627,11 @@
       <button type="button" aria-pressed={project.spinning} disabled={piece === null || busy} onclick={toggleSpin}>{t('acsta.turn')}</button>
       <button type="button" disabled={busy} onclick={() => fileInput.click()}>{t('acsta.openAnother')}</button>
       {#if progress}
-        <p class="progress" aria-live="polite">
-          {t('impact.exporting').replace('{done}', String(progress.done)).replace('{total}', String(progress.total))}
-        </p>
-        <button type="button" onclick={() => exportAbort?.abort()}>{t('impact.cancel')}</button>
-      {:else}
-        <button type="button" disabled={!ready} onclick={() => (kitOpen = true)}>{t('kit.open')}</button>
-        <button type="button" class="primary" disabled={!ready} onclick={openExport}>{t('impact.export')}</button>
+        <ProgressBar
+          {...progress}
+          label={t('impact.exporting').replace('{done}', String(progress.done)).replace('{total}', String(progress.total))}
+          onstop={() => exportAbort?.abort()}
+        />
       {/if}
       <div class="status" role="status">
         {#if waiting}<p>{t('acsta.opening')}</p>{/if}
@@ -770,7 +773,8 @@
     text-shadow: 5px 4px 0 #cfe6e0;
   }
 
-  .tools { display: flex; gap: 0.5rem; margin-left: auto; }
+  .tools { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-left: auto; }
+  .tools .export { font-size: 1.05rem; padding: 0.55rem 1.3rem; }
 
   .stage {
     grid-area: stage;
@@ -830,7 +834,6 @@
     background: var(--paper);
   }
 
-  .progress { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
   .status { margin-left: auto; color: var(--muted); font-size: 0.9rem; }
   .status p { margin: 0; }
 

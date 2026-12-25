@@ -6,7 +6,8 @@
 -- >                    -- DIR/links/NAME.result.json for every NAME.input.json,
 -- >                    -- DIR/riso/NAME.result.json for every NAME.request.json,
 -- >                    -- DIR/plate/NAME.result.json for every NAME.input.json,
--- >                    -- DIR/print/NAME.result.json for every NAME.input.json
+-- >                    -- DIR/print/NAME.result.json for every NAME.input.json,
+-- >                    -- DIR/tachie/NAME.result.json for every NAME.request.json and NAME.input.json
 -- > golden check DIR   -- exit 1, naming the files, if any result differs or is missing
 --
 -- DIR is the contract folder. The presets are every DIR/presets/*.json,
@@ -15,9 +16,11 @@
 -- also has @fieldCrc@. A print input is an object with @job@, @colors@ (one-letter names of RGBA colors) and
 -- @rows@ (those letters, a picture), perhaps with @more@ pictures of the job as such rows and @mask@, where white may
 -- go, as rows of @#@ and @.@; its result is the plan with @crcs@, one for each file.
+-- A tachie input is an object with @request@, @colors@, and @base@ and @variant@ as rows of those letters; its result
+-- also has @maskCrc@. One with @painted@ and @drawing@, rows of @#@ and @.@, has @weightsCrc@.
 module Main (main) where
 
-import Amoeba.Api (cutPlateJson, evaluateJson, readLinkJson, risoFramesJson)
+import Amoeba.Api (cutPlateJson, diffMaskJson, evaluateJson, readLinkJson, risoFramesJson, swayWeightsJson, tachieMotionJson)
 import Amoeba.Export.Crc (crc32)
 import Amoeba.Print.Session (planAnswer, planError, planFiles, planJob)
 import Control.Monad (filterM, forM, unless)
@@ -54,6 +57,8 @@ kinds =
   , Kind "riso" ".request.json" (\_ input -> risoFramesJson input)
   , Kind "plate" ".input.json" (const cutPlateInput)
   , Kind "print" ".input.json" (const printInput)
+  , Kind "tachie" ".request.json" (const tachieMotionJson)
+  , Kind "tachie" ".input.json" (const diffInput)
   ]
   where
     readLink presets input = case decode input of
@@ -66,14 +71,27 @@ kinds =
               Just (Object answer) -> encode (KM.insert "fieldCrc" (toJSON (if B.null field then 0 else crc32 field)) answer)
               _ -> result
       _ -> notAnInput
+    diffInput input = case decode input of
+      Just (Object o) | Just (Array painted) <- KM.lookup "painted" o, Just (Array drawing) <- KM.lookup "drawing" o ->
+        let cells rows = [alphaOf c | String row <- toList rows, c <- T.unpack row]
+            (result, weights) = swayWeightsJson (part "request" o) (B.pack (cells painted ++ cells drawing))
+         in case decode result of
+              Just (Object answer) -> encode (KM.insert "weightsCrc" (toJSON (if B.null weights then 0 else crc32 weights)) answer)
+              _ -> result
+      Just (Object o) | Just (Array base) <- KM.lookup "base" o, Just (Array variant) <- KM.lookup "variant" o, Just (Object colors) <- KM.lookup "colors" o ->
+        let (result, mask) = diffMaskJson (part "request" o) (B.pack (concat (picture colors base ++ picture colors variant)))
+         in case decode result of
+              Just (Object answer) -> encode (KM.insert "maskCrc" (toJSON (if B.null mask then 0 else crc32 mask)) answer)
+              _ -> result
+      _ -> notAnInput
+    color colors c = maybe [0, 0, 0, 0] (maybe [0, 0, 0, 0] id . decode . encode) (KM.lookup (K.fromString [c]) colors)
+    picture colors rows = [color colors c | String row <- toList rows, c <- T.unpack row]
     -- The pictures stand for themselves and for the small copies the plan is made from.
     printInput input = case decode input of
       Just (Object o) | Just (Array rows) <- KM.lookup "rows" o, Just (Object colors) <- KM.lookup "colors" o ->
-        let color c = maybe [0, 0, 0, 0] (maybe [0, 0, 0, 0] id . decode . encode) (KM.lookup (K.fromString [c]) colors)
-            picture more = [color c | String row <- toList more, c <- T.unpack row]
-            pixels = picture rows
+        let pixels = picture colors rows
             others = case KM.lookup "more" o of
-              Just (Array pictures) -> concat [concat (picture other) | Array other <- toList pictures]
+              Just (Array pictures) -> concat [concat (picture colors other) | Array other <- toList pictures]
               _ -> []
             mask = case KM.lookup "mask" o of
               Just (Array lines_) -> [alphaOf c | String row <- toList lines_, c <- T.unpack row]

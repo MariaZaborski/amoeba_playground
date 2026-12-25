@@ -1,0 +1,85 @@
+{
+ "request": {
+  "version": 1,
+  "width": 31,
+  "height": 24
+ },
+ "colors": {
+  "S": [
+   255,
+   230,
+   210,
+   255
+  ],
+  "O": [
+   40,
+   140,
+   130,
+   255
+  ],
+  "I": [
+   30,
+   20,
+   40,
+   255
+  ],
+  ".": [
+   0,
+   0,
+   0,
+   0
+  ]
+ },
+ "base": [
+  "..............................",
+  "..............................",
+  "...SSSSSSSSSSSSSSSSSSSSSSSS...",
+  "...SSSSSSSSSSSSSSSSSSSSSSSS...",
+  "...SSSSSSSSSSSSSSSSSSSSSSSS...",
+  "...SSSSSSSSSSSSSSSSSSSSSSSS...",
+  "...SSSSSSSSSSSSSSSSSSSSSSSS...",
+  "...SSSOOOOOOSSSSSSOOOOOOSSS...",
+  "...SSSOOOOOOSSSSSSOOOOOOSSS...",
+  "...SSSOOOOOOSSSSSSOOOOOOSSS...",
+  "...SSSOOOOOOSSSSSSOOOOOOSSS...",
+  "...SSSOOOOOOSSSSSSOOOOOOSSS...",
+  "...SSSOOOOOOSSSSSSOOOOOOSSS...",
+  "...SSSSSSSSSSSSSSSSSSSSSSSS...",
+  "...SSSSSSSSSSSSSSSSSSSSSSSS...",
+  "...SSSSSSSSSSSSSSSSSSSSSSSS...",
+  "...SSSSSSSSSSSSSSSSSSSSSSSS...",
+  "...SSSSSSSSSSSSSSSSSSSSSSSS...",
+  "...SSSSSSSSSSSSSSSSSSSSSSSS...",
+  "...SSSSSSSSSSSSSSSSSSSSSSSS...",
+  "...SSSSSSSSSSSSSSSSSSSSSSSS...",
+  "...SSSSSSSSSSSSSSSSSSSSSSSS...",
+  "..............................",
+  ".............................."
+ ],
+ "variant": [
+  "..............................",
+  "..............................",
+  "...SSSSSSSSSSSSSSSSSSSSSSSS...",
+  "...SSSSSSSSSSSSSSSSSSSSSSSS...",
+  "...SSSSSSSSSSSSSSSSSSSSSSSS...",
+  "...SSSSSSSSSSSSSSSSSSSSSSSS...",
+  "...SSSSSSSSSSSSSSSSSSSSSSSS...",
+  "...SSSSSSSSSSSSSSSSSSSSSSSS...",
+  "...SSSSSSSSSSSSSSSSSSSSSSSS...",
+  "...SSSSSSSSSSSSSSSSSSSSSSSS...",
+  "...SSSSSSSSSSSSSSSSSSSSSSSS...",
+  "...SSSIIIIIISSSSSSIIIIIISSS...",
+  "...SSSSSSSSSSSSSSSSSSSSSSSS...",
+  "...SSSSSSSSSSSSSSSSSSSSSSSS...",
+  "...SSSSSSSSSSSSSSSSSSSSSSSS...",
+  "...SSSSSSSSSSSSSSSSSSSSSSSS...",
+  "...SSSSSSSSSSSSSSSSSSSSSSSS...",
+  "...SSSSSSSSSSSSSSSSSSSSSSSS...",
+  "...SSSSSSSSSSSSSSSSSSSSSSSS...",
+  "...SSSSSSSSSSSSSSSSSSSSSSSS...",
+  "...SSSSSSSSSSSSSSSSSSSSSSSS...",
+  "...SSSSSSSSSSSSSSSSSSSSSSSS...",
+  "..............................",
+  ".............................."
+ ]
+}

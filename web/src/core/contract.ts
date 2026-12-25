@@ -187,3 +187,25 @@ export interface KitCheck { code: string; value: number; ink: string | null }
 export type KitPlan =
   | { ok: true; version: 1; files: string[]; checks: KitCheck[] }
   | { ok: false; error: { code: ErrorCode; path: string; message: string } };
+
+/** A request for Living Tachie's motion: see "Tachie" in contract/README.md. `duration` in microseconds, at most `poses` a second, the three amounts 0..1. */
+export interface TachieRequest { version: 1; duration: number; poses: number; hold: number; seed: number; breath: number; lean: number; wave: number; blinks: boolean; talks: boolean }
+/** Which drawing shows: the base, one half way, or the variant (eyes closed, mouth open). */
+export type Lid = 'rest' | 'half' | 'full';
+export interface TachieFrame { timeUs: number; breath: number; head: number; lean: number; wave: number; eyes: Lid; mouth: Lid }
+export type TachieResult =
+  | { ok: true; version: 1; frames: TachieFrame[] }
+  | { ok: false; error: { code: ErrorCode; path: string; message: string } };
+export interface PortraitSize { version: 1; width: number; height: number }
+/** A connected piece of what a variant changes, in pixels, and the row its lids or lips close on. */
+export interface TachiePart { box: Box; line: number }
+export type DiffResult =
+  | { ok: true; version: 1; changed: number; parts: TachiePart[] }
+  | { ok: false; error: { code: ErrorCode; path: string; message: string } };
+export interface TachieClient {
+  tachieMotion(request: TachieRequest): Promise<TachieResult>;
+  /** Straight RGBA, top row first. `mask`: one byte per pixel, how much of the variant shows; null on an error. */
+  diffMask(size: PortraitSize, base: Uint8ClampedArray, variant: Uint8ClampedArray): Promise<{ result: DiffResult; mask: Uint8Array | null }>;
+  /** One byte per pixel: what is painted (128 and more) and the drawing's alpha in, how freely each pixel sways out. */
+  swayWeights(size: PortraitSize, painted: Uint8Array, alpha: Uint8Array): Promise<Uint8Array>;
+}

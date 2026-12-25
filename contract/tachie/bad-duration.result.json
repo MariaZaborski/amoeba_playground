@@ -1,0 +1,1 @@
+{"error":{"code":"badValue","message":"duration must be from 3000000 to 12000000","path":"duration"},"ok":false}

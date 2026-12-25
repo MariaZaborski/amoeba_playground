@@ -43,6 +43,7 @@ export default defineConfig({
         impact: resolve(import.meta.dirname, 'impact/index.html'),
         riso: resolve(import.meta.dirname, 'riso/index.html'),
         acsta: resolve(import.meta.dirname, 'acsta/index.html'),
+        tachie: resolve(import.meta.dirname, 'tachie/index.html'),
       },
     },
   },

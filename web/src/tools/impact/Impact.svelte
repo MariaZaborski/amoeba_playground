@@ -11,6 +11,7 @@
   import { exportMov } from '../../core/export/mov';
   import { exportAnimated, measureAnimated, sampleIndices } from '../../core/export/animated';
   import { animatedBytes, defaultSettings, mp4Bytes, type ExportSettings } from '../../core/export/estimate';
+  import ProgressBar from '../../core/ProgressBar.svelte';
   import ExportDialog from '../../core/export/ExportDialog.svelte';
   import { PRESETS } from '../../core/presets';
   import { acceptStill, decodeStill, fileFromEvent } from '../../core/still';
@@ -953,10 +954,10 @@
         <button type="button" onclick={undo} disabled={!canUndo || !!progress} title={t('impact.undoKeys')}>{t('impact.undo')}</button>
         <button type="button" onclick={redo} disabled={!canRedo || !!progress} title={t('impact.redoKeys')}>{t('impact.redo')}</button>
         <button type="button" onclick={() => fileInput.click()} disabled={!!progress}>{t('impact.chooseAnother')}</button>
+        {#if !progress}<button type="button" class="primary export" onclick={openExport} disabled={!frames}>{t('impact.export')}</button>{/if}
       </div>
-    {:else}
-      <LanguageSwitch />
     {/if}
+    {#if !hasSource}<LanguageSwitch />{/if}
   </header>
 
     <div class="stage">
@@ -1026,6 +1027,13 @@
 
     {#if hasSource}
       <div class="time">
+        {#if progress}
+          <ProgressBar
+            {...progress}
+            label={t('impact.exporting').replace('{done}', String(progress.done)).replace('{total}', String(progress.total))}
+            onstop={() => exportAbort?.abort()}
+          />
+        {/if}
         <Timeline
           {frames}
           frameTimes={outTimes}
@@ -1184,21 +1192,12 @@
           onshowchange={() => (dirty = true)}
         />
 
-        <fieldset class="group export">
-          <legend>{t('impact.section.export')}</legend>
-          {#if progress}
-            <p class="progress" aria-live="polite">
-              {t('impact.exporting').replace('{done}', String(progress.done)).replace('{total}', String(progress.total))}
-            </p>
-            <div class="bar" aria-hidden="true"><span style:width={`${(progress.done / Math.max(1, progress.total)) * 100}%`}></span></div>
-            <button type="button" onclick={() => exportAbort?.abort()}>{t('impact.cancel')}</button>
-          {:else}
-            <button type="button" class="primary" onclick={openExport} disabled={!frames}>{t('impact.export')}</button>
-            <button type="button" onclick={copyLink}>{t('impact.link.copy')}</button>
-            <p class="hint">{t('impact.link.copyHint')}</p>
-            {#if linkToCopy}
-              <input class="link" type="text" readonly value={linkToCopy} aria-label={t('impact.link.copy')} onfocus={(e) => e.currentTarget.select()} />
-            {/if}
+        <fieldset class="group share">
+          <legend>{t('impact.section.share')}</legend>
+          <button type="button" onclick={copyLink}>{t('impact.link.copy')}</button>
+          <p class="hint">{t('impact.link.copyHint')}</p>
+          {#if linkToCopy}
+            <input class="link" type="text" readonly value={linkToCopy} aria-label={t('impact.link.copy')} onfocus={(e) => e.currentTarget.select()} />
           {/if}
         </fieldset>
       {/if}
@@ -1267,6 +1266,8 @@
   }
 
   .tools { display: flex; gap: 0.5rem; margin-left: auto; flex-wrap: wrap; }
+
+  .tools .export { font-size: 1.05rem; padding: 0.55rem 1.3rem; }
 
   .stage { grid-area: stage; min-height: 0; display: grid; }
 
@@ -1381,15 +1382,13 @@
 
   .message { margin: 0; padding: 0.75rem; border: 3px solid var(--ink); font-weight: 700; }
 
-  .export { justify-items: start; }
+  .share { justify-items: start; }
 
   /* Shake sits inside the impact group, under a dashed rule like a panel border in a storyboard. */
   .sub { display: grid; gap: 0.8rem; border-top: 2px dashed var(--ink); padding-top: 0.6rem; }
   .sub h3 { margin: 0; font-size: 0.92rem; font-weight: 900; }
 
   .hold { display: grid; gap: 0.4rem; padding-bottom: 0.6rem; border-bottom: 2px dashed var(--ink); }
-
-  .progress { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
 
   :global(.controls .row) { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
 
@@ -1417,7 +1416,7 @@
 
   :global(.impact button:disabled) { opacity: 0.4; cursor: default; }
 
-  /* Sliders and bars: a hatched track in a thin ink outline, filled solid ink up to the value, with a square
+  /* Sliders: a hatched track in a thin ink outline, filled solid ink up to the value, with a square
      ink thumb. The fill is the thumb's shadow, clipped by the track. */
   :global(.impact input[type='range']:not(.scrub)) {
     appearance: none;
@@ -1458,15 +1457,6 @@
     border-radius: 0;
     box-shadow: -100vw 0 0 100vw var(--ink), 0 0 0 1px var(--paper);
   }
-
-  .bar {
-    width: 100%;
-    height: 1rem;
-    border: 2px solid var(--ink);
-    background: repeating-linear-gradient(-45deg, var(--ink) 0 1px, var(--paper) 1px 5px);
-  }
-
-  .bar span { display: block; height: 100%; background: var(--ink); }
 
   @media (max-width: 52rem) {
     main, main.editing {

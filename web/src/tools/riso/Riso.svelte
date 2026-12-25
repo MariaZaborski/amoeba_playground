@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import type { RisoClient } from '../../core/contract';
+  import ProgressBar from '../../core/ProgressBar.svelte';
   import ExportDialog from '../../core/export/ExportDialog.svelte';
   import { exportAnimated, measureAnimated } from '../../core/export/animated';
   import { animatedBytes, defaultSettings, mp4Bytes, type ExportSettings } from '../../core/export/estimate';
@@ -439,6 +440,10 @@
     <div class="tools">
       <button type="button" onclick={undo} disabled={!canUndo || busy} title={t('riso.undoKeys')}>{t('riso.undo')}</button>
       <button type="button" onclick={redo} disabled={!canRedo || busy} title={t('riso.redoKeys')}>{t('riso.redo')}</button>
+      {#if !progress}
+        <button type="button" onclick={() => (kitOpen = true)} disabled={!source}>{t('kit.open')}</button>
+        <button type="button" class="primary export" onclick={openExport} disabled={page === null || !frames}>{t('impact.export')}</button>
+      {/if}
     </div>
     {#if page === null}<LanguageSwitch />{/if}
   </header>
@@ -483,13 +488,11 @@
       <button type="button" disabled={page === null} onclick={() => (zoom = (zoom + 1) % ZOOMS.length)}>{zoomLabel}</button>
       <button type="button" onclick={() => fileInput.click()} disabled={busy}>{t('riso.openAnother')}</button>
       {#if progress}
-        <p class="progress" aria-live="polite">
-          {t('impact.exporting').replace('{done}', String(progress.done)).replace('{total}', String(progress.total))}
-        </p>
-        <button type="button" onclick={() => exportAbort?.abort()}>{t('impact.cancel')}</button>
-      {:else}
-        <button type="button" onclick={() => (kitOpen = true)} disabled={!source}>{t('kit.open')}</button>
-        <button type="button" class="primary" onclick={openExport} disabled={page === null || !frames}>{t('impact.export')}</button>
+        <ProgressBar
+          {...progress}
+          label={t('impact.exporting').replace('{done}', String(progress.done)).replace('{total}', String(progress.total))}
+          onstop={() => exportAbort?.abort()}
+        />
       {/if}
       {#if message}<p class="status" role="status">{message}</p>{/if}
       {#if framesFailed}<p class="status" role="status">{t('riso.framesFailed')}</p>{/if}
@@ -596,7 +599,8 @@
     text-shadow: 3px 2px 0 #ff48b0;
   }
 
-  .tools { display: flex; gap: 0.5rem; margin-left: auto; }
+  .tools { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-left: auto; }
+  .tools .export { font-size: 1.05rem; padding: 0.55rem 1.3rem; }
 
   .stage {
     grid-area: stage;
@@ -657,7 +661,6 @@
     background: var(--paper);
   }
 
-  .progress { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
   .status { margin: 0 0 0 auto; color: var(--muted); font-size: 0.9rem; }
 
   .message { margin: 0; max-width: 30rem; padding: 0.75rem; border: 3px solid var(--ink); background: var(--paper); font-weight: 700; }

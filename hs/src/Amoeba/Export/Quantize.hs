@@ -1,12 +1,13 @@
 {-# LANGUAGE BangPatterns #-}
 
--- | Color reduction for GIF and palette APNG: a median-cut palette from sampled pixels, and a mapper from RGBA
+-- | Color reduction for GIF and palette APNG: a palette from sampled pixels, and a mapper from RGBA
 -- pixels to palette indices, with optional Floyd–Steinberg dithering. Deterministic: ties go to the lower index.
 module Amoeba.Export.Quantize
   ( Palette (..)
   , samplePixels
   , buildPalette
   , medianCut
+  , leastError
   , Mapper
   , newMapper
   , mapFrame
@@ -21,8 +22,9 @@ import Data.Bits (shiftL, shiftR, (.&.), (.|.))
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Internal as BI
 import qualified Data.ByteString.Unsafe as BU
-import Data.Int (Int32)
-import Data.List (sortOn)
+import Data.Int (Int32, Int64)
+import Data.List (partition, sortOn)
+import qualified Data.Map.Strict as M
 import qualified Data.Set as S
 import Data.Word (Word16, Word32, Word8)
 import Foreign.ForeignPtr (ForeignPtr, mallocForeignPtrArray, withForeignPtr)
@@ -66,7 +68,7 @@ buildPalette binaryAlpha n samples
           clear = any ((< 128) . alpha) samples
           colors = medianCut (if clear then n - 1 else n) opaque
        in Palette (colors ++ [0 | clear]) (if clear then Just (length colors) else Nothing)
-  | otherwise = Palette (medianCut n samples) Nothing
+  | otherwise = Palette (leastError n samples) Nothing
 
 -- | Median cut: the box with the widest channel is split at its median until there are n boxes; each box's
 -- color is its mean. With n or fewer distinct colors, those colors exactly.
@@ -98,6 +100,49 @@ medianCut n samples
       let len = length cs
           avg k = (sum (map (channel k) cs) + len `div` 2) `div` len
        in pack4 (avg 0) (avg 1) (avg 2) (avg 3)
+
+-- | A palette that keeps large areas of color true: the box with the largest sum of squared errors is split at its
+-- mean until there are n boxes, and then every color moves to the mean of the samples nearest to it, three times.
+-- The soft edges of line art, many colors on few pixels, then no longer crowd out the flat ones. With n or fewer
+-- distinct colors, those colors exactly.
+leastError :: Int -> [Word32] -> [Word32]
+leastError n samples
+  | n <= 0 || null samples = []
+  | M.size counts <= n = M.keys counts
+  | otherwise = S.toAscList (S.fromList (iterate settle (map (mean . snd) (go [box (M.toAscList counts)])) !! 3))
+  where
+    counts = M.fromListWith (+) [(c, 1 :: Int) | c <- samples]
+    channel k c = fromIntegral ((c `shiftR` (24 - 8 * k)) .&. 0xff) :: Int64
+    weight cs = sum (map (fromIntegral . snd) cs) :: Int64
+    total k cs = sum [channel k c * fromIntegral m | (c, m) <- cs]
+    average k cs = (total k cs + weight cs `div` 2) `div` weight cs
+    spread k cs = let a = average k cs in sum [(channel k c - a) * (channel k c - a) * fromIntegral m | (c, m) <- cs]
+    box cs = ([spread k cs | k <- [0 .. 3]], cs)
+    go boxes
+      | length boxes >= n = boxes
+      | otherwise = case break ((== worst) . sum . fst) boxes of
+          (before, (spreads, cs) : after)
+            | worst > 0 ->
+                let k = length (takeWhile (< maximum spreads) spreads)
+                    at = average k cs
+                    (low, high) = partition (\(c, _) -> channel k c < at) cs
+                    -- An average that rounds down to the lowest color would leave one side empty.
+                    (low', high') = if null low then partition (\(c, _) -> channel k c <= at) cs else (low, high)
+                 in if null high' then boxes else go (before ++ [box low', box high'] ++ after)
+          _ -> boxes
+      where
+        worst = maximum (map (sum . fst) boxes)
+    mean cs = let a k = fromIntegral (average k cs) in pack4 (a 0) (a 1) (a 2) (a 3)
+    settle colors =
+      let near = M.fromListWith (++) [(closest colors c, [(c, m)]) | (c, m) <- M.toAscList counts]
+       in [maybe color mean (M.lookup i near) | (i, color) <- zip [0 :: Int ..] colors]
+    closest colors c = pick (0 :: Int) 0 maxBound colors
+      where
+        pick !i !best !bestD (q : qs) =
+          let d = distance c q in if d < bestD then pick (i + 1) i d qs else pick (i + 1) best bestD qs
+        pick _ best _ [] = best
+    distance a b = sq (red a - red b) + sq (green a - green b) + sq (blue a - blue b) + sq (alpha a - alpha b)
+    sq x = x * x :: Int
 
 -- | Maps pixels to palette indices. Nearest colors are looked up per cell of 5 bits per color channel and 3 for
 -- alpha, and remembered.

@@ -18,6 +18,8 @@ export function crc32(data: Uint8Array): number {
   return (c ^ 0xffffffff) >>> 0;
 }
 
+/** The flag that says names are UTF-8, so that Japanese ones survive on Windows. */
+const UTF8_NAMES = 0x0800;
 const DOS_DATE_1980_01_01 = (0 << 9) | (1 << 5) | 1; // fixed date, so the same frames give the same file
 const MAX_ENTRIES = 0xffff;
 const MAX_OFFSET = 0xffffffff;
@@ -48,7 +50,7 @@ export async function zipStore(entries: { name: string; data: Blob }[]): Promise
     const local = header(30 + name.length, (v) => {
       v.setUint32(0, 0x04034b50, true);
       v.setUint16(4, 10, true); // version needed
-      v.setUint16(6, 0, true); // flags
+      v.setUint16(6, UTF8_NAMES, true);
       v.setUint16(8, 0, true); // stored
       v.setUint16(10, 0, true); // time
       v.setUint16(12, DOS_DATE_1980_01_01, true);
@@ -66,7 +68,7 @@ export async function zipStore(entries: { name: string; data: Blob }[]): Promise
           v.setUint32(0, 0x02014b50, true);
           v.setUint16(4, 20, true); // version made by
           v.setUint16(6, 10, true); // version needed
-          v.setUint16(8, 0, true);
+          v.setUint16(8, UTF8_NAMES, true);
           v.setUint16(10, 0, true);
           v.setUint16(12, 0, true);
           v.setUint16(14, DOS_DATE_1980_01_01, true);

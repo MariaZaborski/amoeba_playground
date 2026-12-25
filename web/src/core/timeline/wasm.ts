@@ -1,5 +1,5 @@
 // The Haskell timeline core, compiled to WebAssembly by hs/build-wasm.sh. Loading follows docs/setup-wasm.md.
-import type { LinkResult, PlateClient, PlateResult, Preset, RisoClient, RisoResult, TimelineClient, TimelineResult } from '../contract';
+import type { DiffResult, LinkResult, PlateClient, PlateResult, PortraitSize, Preset, RisoClient, RisoResult, TachieClient, TachieResult, TimelineClient, TimelineResult } from '../contract';
 import { instantiateGhcWasm, type BuildOutput } from '../ghcWasm';
 
 /** The `evaluate` export of amoeba-core.wasm: presets JSON and request JSON in, result JSON out. */
@@ -8,15 +8,22 @@ export type EvaluateExport = (presetsJson: string, requestJson: string) => strin
 export type ReadLinkExport = (presetsJson: string, timingJson: string, linkJson: string) => string;
 /** The `risoFrames` export: riso request JSON in, result JSON out. Builds before the riso tool lack it. */
 export type RisoFramesExport = (requestJson: string) => string;
-/** What `cutPlate` needs: pixels go through a buffer in the module's memory, and `coreTake` copies the last field into one. */
-export interface PlateExports {
+/** Pixels go through a buffer in the module's memory, and `coreTake` copies the bytes the last call made into one. */
+interface PixelExports {
   memory: WebAssembly.Memory;
   coreAlloc(bytes: number): number;
   coreFree(pointer: number): void;
-  cutPlate(requestJson: string, alpha: number, bytes: number): string;
   coreTake(pointer: number): void;
 }
-export interface CoreExports { evaluate: EvaluateExport; readLink: ReadLinkExport; risoFrames?: RisoFramesExport; plate?: PlateExports }
+export interface PlateExports extends PixelExports {
+  cutPlate(requestJson: string, alpha: number, bytes: number): string;
+}
+export interface TachieExports extends PixelExports {
+  tachieMotion(requestJson: string): string;
+  diffMask(sizeJson: string, pictures: number, bytes: number): string;
+  swayWeights(sizeJson: string, pictures: number, bytes: number): string;
+}
+export interface CoreExports { evaluate: EvaluateExport; readLink: ReadLinkExport; risoFrames?: RisoFramesExport; plate?: PlateExports; tachie?: TachieExports }
 
 export type { BuildOutput };
 
@@ -51,32 +58,66 @@ export async function loadWasmPlate(output: BuildOutput = built): Promise<PlateC
 }
 
 function plateClientFor(core: PlateExports): PlateClient {
-  // The memory's buffer is replaced when it grows, so it is read again for every copy.
-  const withBuffer = <T>(bytes: number, use: (pointer: number) => T): T => {
-    const pointer = core.coreAlloc(bytes);
-    try {
-      return use(pointer);
-    } finally {
-      core.coreFree(pointer);
-    }
-  };
   return {
     cutPlate: async (request, alpha) => {
-      const answer = withBuffer(alpha.length, (pointer) => {
-        new Uint8Array(core.memory.buffer, pointer, alpha.length).set(alpha);
-        return core.cutPlate(JSON.stringify(request), pointer, alpha.length);
-      });
+      const answer = withPixels(core, [alpha], (pointer, bytes) => core.cutPlate(JSON.stringify(request), pointer, bytes));
       if (!answer) throw new Error('cutPlate failed inside the wasm module');
       const result = JSON.parse(answer) as PlateResult;
-      if (!result.ok) return { result, field: null };
-      const bytes = 4 * result.grid[0] * result.grid[1];
-      const field = withBuffer(bytes, (pointer) => {
-        core.coreTake(pointer);
-        return new Float32Array(core.memory.buffer.slice(pointer, pointer + bytes));
-      });
-      return { result, field };
+      return { result, field: result.ok ? new Float32Array(taken(core, 4 * result.grid[0] * result.grid[1])) : null };
     },
   };
+}
+
+/** The wasm client for Living Tachie, or null when the build output is absent, fails to load or predates it. It has no stand-in. */
+export async function loadWasmTachie(output: BuildOutput = built): Promise<TachieClient | null> {
+  const tachie = (await load(output))?.tachie;
+  return tachie ? tachieClientFor(tachie) : null;
+}
+
+function tachieClientFor(core: TachieExports): TachieClient {
+  const pixels = ({ width, height }: PortraitSize) => width * height;
+  return {
+    tachieMotion: async (request) => JSON.parse(core.tachieMotion(JSON.stringify(request))) as TachieResult,
+    diffMask: async (size, base, variant) => {
+      const answer = withPixels(core, [base, variant], (pointer, bytes) => core.diffMask(JSON.stringify(size), pointer, bytes));
+      if (!answer) throw new Error('diffMask failed inside the wasm module');
+      const result = JSON.parse(answer) as DiffResult;
+      return { result, mask: result.ok ? new Uint8Array(taken(core, pixels(size))) : null };
+    },
+    swayWeights: async (size, painted, alpha) => {
+      const answer = withPixels(core, [painted, alpha], (pointer, bytes) => core.swayWeights(JSON.stringify(size), pointer, bytes));
+      if (!answer || !(JSON.parse(answer) as { ok: boolean }).ok) throw new Error('swayWeights failed inside the wasm module');
+      return new Uint8Array(taken(core, pixels(size)));
+    },
+  };
+}
+
+// The memory's buffer is replaced when it grows, so it is read again for every copy.
+function withBuffer<T>(core: PixelExports, bytes: number, use: (pointer: number) => T): T {
+  const pointer = core.coreAlloc(bytes);
+  try {
+    return use(pointer);
+  } finally {
+    core.coreFree(pointer);
+  }
+}
+
+/** Calls the module with pictures laid one after the other in its memory. */
+function withPixels<T>(core: PixelExports, pictures: ArrayLike<number>[], use: (pointer: number, bytes: number) => T): T {
+  const bytes = pictures.reduce((sum, p) => sum + p.length, 0);
+  return withBuffer(core, bytes, (pointer) => {
+    const memory = new Uint8Array(core.memory.buffer, pointer, bytes);
+    pictures.reduce((at, p) => (memory.set(p, at), at + p.length), 0);
+    return use(pointer, bytes);
+  });
+}
+
+/** The bytes the last call made. */
+function taken(core: PixelExports, bytes: number): ArrayBuffer {
+  return withBuffer(core, bytes, (pointer) => {
+    core.coreTake(pointer);
+    return core.memory.buffer.slice(pointer, pointer + bytes) as ArrayBuffer;
+  });
 }
 
 function load(output: BuildOutput): Promise<CoreExports | null> {
@@ -100,13 +141,14 @@ async function instantiate(output: BuildOutput): Promise<CoreExports | null> {
   if (!output.wasmUrl || !output.jsffi) return null;
   try {
     const exports = await instantiateGhcWasm(output);
-    const { evaluate, readLink, risoFrames, cutPlate } = exports;
+    const { evaluate, readLink, risoFrames, cutPlate, swayWeights } = exports;
     if (typeof evaluate !== 'function' || typeof readLink !== 'function') throw new Error('amoeba-core.wasm lacks evaluate or readLink; rebuild it');
     return {
       evaluate: evaluate as EvaluateExport,
       readLink: readLink as ReadLinkExport,
       ...(typeof risoFrames === 'function' ? { risoFrames: risoFrames as RisoFramesExport } : {}),
       ...(typeof cutPlate === 'function' ? { plate: exports as unknown as PlateExports } : {}),
+      ...(typeof swayWeights === 'function' ? { tachie: exports as unknown as TachieExports } : {}),
     };
   } catch (e) {
     console.warn('The Haskell timeline could not load; using the TypeScript stand-in.', e);

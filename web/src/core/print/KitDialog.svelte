@@ -4,7 +4,9 @@
   import type { Snippet } from 'svelte';
   import type { KitCheck, KitPlan, PrintJob } from '../contract';
   import { t } from '../i18n';
+  import ProgressBar from '../ProgressBar.svelte';
   import { createKitMaker, type KitSource, type Progress } from './maker';
+  import { loadPace, paceAfter, savePace, shareDone } from './pace';
 
   let {
     open = $bindable(),
@@ -43,6 +45,7 @@
   const maker = createKitMaker();
   let plan = $state.raw<KitPlan | null>(null);
   let progress = $state.raw<Progress | null>(null);
+  let share = $state(0); // of the work, for the bar
   let failed = $state<'plan' | 'make' | null>(null);
 
   const jobJson = $derived(JSON.stringify(job));
@@ -77,13 +80,29 @@
     if (progress || !files.length) return;
     failed = null;
     progress = { done: 0, total: files.length };
+    // The kit is what it was when it was asked for; the bar moves on by the clock between its files.
+    const [names, tool] = [files, job.tool];
+    const began = performance.now();
+    let pace = loadPace(tool);
+    let last = began;
+    share = 0;
+    const clock = setInterval(() => (share = Math.max(share, shareDone(names, progress?.done ?? 0, performance.now() - last, pace))), 200);
+    const onProgress = (p: Progress) => {
+      last = performance.now();
+      pace = paceAfter(names, p.done, last - began, pace);
+      progress = p;
+    };
     try {
-      const zip = await maker.make({ job: JSON.parse(jobJson) as PrintJob, smalls }, sources, files.length, (p) => (progress = p));
-      if (zip) save(zip, `${files[0].split('_')[0]}_kit.zip`);
+      const zip = await maker.make({ job: JSON.parse(jobJson) as PrintJob, smalls }, sources, files.length, onProgress);
+      if (zip) {
+        savePace(tool, pace);
+        save(zip, `${files[0].split('_')[0]}_kit.zip`);
+      }
     } catch (e) {
       console.warn('The print kit could not be made.', e);
       failed = 'make';
     }
+    clearInterval(clock);
     progress = null;
   }
 
@@ -155,17 +174,22 @@
     </fieldset>
 
     <div class="actions">
-      <p class="state" role="status">
-        {#if progress}
-          {t('kit.making').replace('{done}', String(Math.min(progress.done + 1, progress.total))).replace('{total}', String(progress.total))}
-        {:else if failed}
+      {#if progress}
+        <ProgressBar
+          done={Math.min(0.99, share)}
+          total={1}
+          label={t('kit.making').replace('{done}', String(Math.min(progress.done + 1, progress.total))).replace('{total}', String(progress.total))}
+        />
+      {/if}
+      <p class="state" role="status" hidden={progress !== null}>
+        {#if failed}
           {t(`kit.failed.${failed}`)}
         {:else if plan?.ok && files.length === 0}
           {t('kit.nothing')}
         {/if}
       </p>
       <button type="button" onclick={() => (progress ? maker.stop() : (open = false))}>{t(progress ? 'kit.stop' : 'kit.close')}</button>
-      <button type="submit" class="primary" disabled={progress !== null || files.length === 0}>{t('kit.make').replace('{n}', String(files.length))}</button>
+      {#if !progress}<button type="submit" class="primary make" disabled={files.length === 0}>{t('kit.make').replace('{n}', String(files.length))}</button>{/if}
     </div>
   </form>
 </dialog>
@@ -214,7 +238,8 @@
   .checks ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 0.5rem; }
 
   .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 0.6rem; padding: 0.75rem 1.1rem; border-top: 3px solid var(--ink); }
-  .state { margin: 0 auto 0 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .state { margin: 0 auto 0 0; font-weight: 700; }
+  .actions .make { font-size: 1.05rem; padding: 0.55rem 1.3rem; }
 
   @media (max-width: 52rem) {
     .columns { grid-template-columns: minmax(0, 1fr); }

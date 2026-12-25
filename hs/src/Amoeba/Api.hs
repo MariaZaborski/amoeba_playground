@@ -1,3 +1,5 @@
+{-# LANGUAGE OverloadedStrings #-}
+
 -- | The JSON entry point: text in, text out. This is what the wasm module
 -- exports to the page, so it is total: any bytes give a result, never an
 -- exception.
@@ -6,6 +8,9 @@ module Amoeba.Api
   , readLinkJson
   , risoFramesJson
   , cutPlateJson
+  , tachieMotionJson
+  , diffMaskJson
+  , swayWeightsJson
   ) where
 
 import Amoeba.Contract (Result (..))
@@ -13,8 +18,11 @@ import Amoeba.Contract.Validate (parseLink, parsePresets, parseRequest, parseTim
 import Amoeba.Link (fitLink)
 import Amoeba.Plate (cutPlate, parsePlateRequest, plateField)
 import Amoeba.Riso (parseRisoRequest, risoFrames)
+import Amoeba.Tachie.Diff (diffMask, diffMaskBytes, parseDiffRequest)
+import Amoeba.Tachie.Sway (swayWeights)
+import Amoeba.Tachie.Motion (parseTachieRequest, tachieMotion)
 import Amoeba.Timeline (evaluate)
-import Data.Aeson (encode)
+import Data.Aeson (encode, object, (.=))
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Lazy as BL
 
@@ -49,3 +57,22 @@ cutPlateJson :: BL.ByteString -> B.ByteString -> (BL.ByteString, B.ByteString)
 cutPlateJson requestText alpha = either (\e -> (encode (ResultError e), B.empty)) (\p -> (encode p, plateField p)) outcome
   where
     outcome = parsePlateRequest requestText >>= \request -> cutPlate request alpha
+
+-- | Tachie request text gives the loop's frames, or an error in the same shape as 'evaluateJson' gives.
+tachieMotionJson :: BL.ByteString -> BL.ByteString
+tachieMotionJson requestText = either (encode . ResultError) (encode . tachieMotion) (parseTachieRequest requestText)
+
+-- | Diff request text and the pixels of the base followed by the variant's give the parts that differ and the
+-- mask, or an error in the same shape as 'evaluateJson' gives and no mask.
+diffMaskJson :: BL.ByteString -> B.ByteString -> (BL.ByteString, B.ByteString)
+diffMaskJson requestText pixels = either (\e -> (encode (ResultError e), B.empty)) (\d -> (encode d, diffMaskBytes d)) outcome
+  where
+    outcome = parseDiffRequest requestText >>= \request -> uncurry (diffMask request) (B.splitAt (B.length pixels `div` 2) pixels)
+
+-- | What is painted and then the drawing's alpha, a byte per pixel each, and the weights out, in the same request
+-- as a comparison's.
+swayWeightsJson :: BL.ByteString -> B.ByteString -> (BL.ByteString, B.ByteString)
+swayWeightsJson requestText pixels = either (\e -> (encode (ResultError e), B.empty)) (\bytes -> (encode done, bytes)) outcome
+  where
+    outcome = parseDiffRequest requestText >>= \request -> uncurry (swayWeights request) (B.splitAt (B.length pixels `div` 2) pixels)
+    done = object ["ok" .= True, "version" .= (1 :: Int)]
