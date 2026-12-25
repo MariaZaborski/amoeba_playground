@@ -17,10 +17,10 @@
 -- @rows@ (those letters, a picture), perhaps with @more@ pictures of the job as such rows and @mask@, where white may
 -- go, as rows of @#@ and @.@; its result is the plan with @crcs@, one for each file.
 -- A tachie input is an object with @request@, @colors@, and @base@ and @variant@ as rows of those letters; its result
--- also has @maskCrc@.
+-- also has @maskCrc@. One with @painted@ and @drawing@, rows of @#@ and @.@, has @weightsCrc@.
 module Main (main) where
 
-import Amoeba.Api (cutPlateJson, diffMaskJson, evaluateJson, readLinkJson, risoFramesJson, tachieMotionJson)
+import Amoeba.Api (cutPlateJson, diffMaskJson, evaluateJson, readLinkJson, risoFramesJson, swayWeightsJson, tachieMotionJson)
 import Amoeba.Export.Crc (crc32)
 import Amoeba.Print.Session (planAnswer, planError, planFiles, planJob)
 import Control.Monad (filterM, forM, unless)
@@ -72,6 +72,12 @@ kinds =
               _ -> result
       _ -> notAnInput
     diffInput input = case decode input of
+      Just (Object o) | Just (Array painted) <- KM.lookup "painted" o, Just (Array drawing) <- KM.lookup "drawing" o ->
+        let cells rows = [alphaOf c | String row <- toList rows, c <- T.unpack row]
+            (result, weights) = swayWeightsJson (part "request" o) (B.pack (cells painted ++ cells drawing))
+         in case decode result of
+              Just (Object answer) -> encode (KM.insert "weightsCrc" (toJSON (if B.null weights then 0 else crc32 weights)) answer)
+              _ -> result
       Just (Object o) | Just (Array base) <- KM.lookup "base" o, Just (Array variant) <- KM.lookup "variant" o, Just (Object colors) <- KM.lookup "colors" o ->
         let (result, mask) = diffMaskJson (part "request" o) (B.pack (concat (picture colors base ++ picture colors variant)))
          in case decode result of

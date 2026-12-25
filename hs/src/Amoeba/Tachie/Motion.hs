@@ -33,7 +33,8 @@ import Data.Word (Word32)
 
 data TachieRequest = TachieRequest
   { reqDuration :: Int64 -- ^ of the loop, in microseconds
-  , reqPoses :: Int -- ^ body poses a second
+  , reqPoses :: Int -- ^ body poses a second, at most
+  , reqHold :: Double -- ^ a pose stays until something has moved this far, in the units of 'travel'
   , reqSeed :: Word32
   , reqBreath :: Double -- ^ 0 to 1, how deep; 0 holds the body still
   , reqLean :: Double -- ^ 0 to 1
@@ -63,22 +64,24 @@ newtype TachieMotion = TachieMotion [TachieFrame]
 
 parseTachieRequest :: BL.ByteString -> Either ContractError TachieRequest
 parseTachieRequest bytes = do
-  ((version, duration, poses, seed), (breath, lean, wave), (withBlinks, withSpeech)) <- decodeWith parser bytes
+  ((version, duration, poses, hold, seed), (breath, lean, wave), (withBlinks, withSpeech)) <- decodeWith parser bytes
   when (version /= 1) $ Left (ContractError BadVersion "version" "expected version 1")
   unless (duration >= 3000000 && duration <= 12000000) $ badValue "duration" "duration must be from 3000000 to 12000000"
   unless (poses >= 2 && poses <= 30) $ badValue "poses" "poses must be from 2 to 30"
+  unless (hold >= 0 && hold <= 0.1) $ badValue "hold" "hold must be from 0 to 0.1"
   unless (seed >= 0 && seed <= maxSeed) $ badValue "seed" "seed must be an integer from 0 to 4294967295"
   unless (inUnit breath) $ badValue "breath" "breath must be from 0 to 1"
   unless (inUnit lean) $ badValue "lean" "lean must be from 0 to 1"
   unless (inUnit wave) $ badValue "wave" "wave must be from 0 to 1"
-  pure (TachieRequest duration (fromIntegral poses) (fromIntegral seed) breath lean wave withBlinks withSpeech)
+  pure (TachieRequest duration (fromIntegral poses) hold (fromIntegral seed) breath lean wave withBlinks withSpeech)
   where
     parser = withObject "TachieRequest" $ \o ->
       (,,)
-        <$> ( (,,,)
+        <$> ( (,,,,)
                 <$> explicitParseField safeInt o "version"
                 <*> explicitParseField safeInt o "duration"
                 <*> explicitParseField safeInt o "poses"
+                <*> explicitParseField finiteNumber o "hold"
                 <*> explicitParseField safeInt o "seed"
             )
         <*> ( (,,)
@@ -100,23 +103,24 @@ tachieFrames r = merge [frameAt t | t <- M.keys times]
     moves = any (> 0) [reqBreath r, reqLean r, reqWave r]
     count = max 1 (fromIntegral (reqPoses r) * len `div` 1000000) :: Int64
     poseTimes = if moves then [k * len `div` count | k <- [0 .. count - 1]] else [0]
-    poses = M.fromList [(t, ()) | t <- poseTimes]
-    times = M.unions [poses, () <$ eyes, () <$ mouth]
+    poses = M.fromList (held [(t, bodyAt t) | t <- poseTimes])
+    -- Leaves out the poses that nothing has moved far enough for.
+    held ((t, a) : rest) = (t, a) : held (dropWhile (\(_, b) -> travel r a b < reqHold r) rest)
+    held [] = []
+    times = M.unions [() <$ poses, () <$ eyes, () <$ mouth]
     at m t = maybe Rest snd (M.lookupLE t m)
     -- Between two poses the body waits, also while an eye or the mouth changes.
     frameAt t =
-      let pose = maybe 0 fst (M.lookupLE t poses)
-          u = fromIntegral pose / fromIntegral len :: Double
+      let Body chest headUp lean wave = maybe (bodyAt 0) snd (M.lookupLE t poses)
+       in TachieFrame t chest headUp lean wave (at eyes t) (at mouth t)
+    bodyAt t =
+      let u = fromIntegral t / fromIntegral len :: Double
           breathAt lag = reqBreath r * breathCurve (wrap (fromIntegral breaths * u - lag))
-       in TachieFrame
-            { frTime = t
-            , frBreath = tidy (breathAt 0)
-            , frHead = tidy (breathAt headLag)
-            , frLean = tidy (reqLean r * sin (2 * pi * fromIntegral leans * u))
-            , frWave = if reqWave r > 0 then tidy (wrap (fromIntegral waves * u)) else 0
-            , frEyes = at eyes t
-            , frMouth = at mouth t
-            }
+       in Body
+            (tidy (breathAt 0))
+            (tidy (breathAt headLag))
+            (tidy (reqLean r * sin (2 * pi * fromIntegral leans * u)))
+            (if reqWave r > 0 then tidy (wrap (fromIntegral waves * u)) else 0)
     breaths = cycles breathUs len
     leans = cycles leanUs len
     waves = cycles waveUs len
@@ -124,6 +128,16 @@ tachieFrames r = merge [frameAt t | t <- M.keys times]
       | a {frTime = 0} == b {frTime = 0} = merge (a : rest)
       | otherwise = a : merge (b : rest)
     merge fs = fs
+
+-- | Breath, head, lean and wave, as in a frame.
+data Body = Body !Double !Double !Double !Double
+
+-- | How far the page moves the place that moves most from one pose to another, roughly: the tip of a lock of hair on
+-- a head that rises and tilts. The unit is the page's too: a head, or a quarter of the figure if that is less.
+travel :: TachieRequest -> Body -> Body -> Double
+travel r (Body c h l w) (Body c' h' l' w') = 0.05 * max (abs (c - c')) (abs (h - h')) + 0.07 * abs (l - l') + 0.075 * reqWave r * abs (tip w - tip w')
+  where
+    tip x = sin (2 * pi * x - 2.4)
 
 wrap :: Double -> Double
 wrap x = x - fromIntegral (floor x :: Int)

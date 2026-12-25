@@ -364,6 +364,7 @@ Pixels are `width × height × 4` bytes of straight (not premultiplied) RGBA, wr
 | `frames` | int, 1 to 4000 | Exactly how many frames follow (APNG writes the count first) |
 | `colors` | int, 0 or 2 to 256 | Palette size; 0 is lossless RGBA and is only allowed for APNG. Default 0 |
 | `dither` | bool | Floyd–Steinberg dithering when there is a palette. Default false |
+| `small` | bool | APNG: look for a smaller file, about a sixth less, in several times the time. Default false |
 
 What the module does with them:
 

@@ -1,1 +1,1 @@
-{"version": 1, "duration": 1000000, "poses": 8, "seed": 1, "breath": 0.6, "lean": 0.3, "wave": 0.5, "blinks": true, "talks": false}
+{"version": 1, "duration": 1000000, "poses": 8, "hold": 0, "seed": 1, "breath": 0.6, "lean": 0.3, "wave": 0.5, "blinks": true, "talks": false}

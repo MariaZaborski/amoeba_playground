@@ -5,8 +5,10 @@
 -- because the project adds no packages; it is deterministic: the same bytes always give the same stream.
 module Amoeba.Export.Deflate
   ( zlibCompress
+  , zlibCompressSmall
   , zlibParts
   , deflateRaw
+  , deflateSmall
   , huffmanLengths
   , canonicalCodes
   , runLengths
@@ -30,6 +32,10 @@ import System.IO.Unsafe (unsafeDupablePerformIO)
 -- | A zlib stream: header, deflate data, Adler-32.
 zlibCompress :: B.ByteString -> B.ByteString
 zlibCompress input = B.concat [B.pack [0x78, 0x01], deflateRaw input, be32 (adler32 input)]
+
+-- | The same with 'deflateSmall'.
+zlibCompressSmall :: B.ByteString -> B.ByteString
+zlibCompressSmall input = B.concat [B.pack [0x78, 0xda], deflateSmall input, be32 (adler32 input)]
 
 -- | A zlib stream made piece by piece, for files too large to hold: compressing the pieces costs a little size, as
 -- no match reaches back into the piece before. Lazy: each piece is compressed when its output is asked for.
@@ -81,41 +87,58 @@ deflateWith ends input = unsafeDupablePerformIO $ BU.unsafeUseAsCStringLen input
                 forM_ (zip [pos ..] [0, 0, 0xff, 0xff]) $ \(at, b) -> pokeByteOff dst at (b :: Word8)
                 pure (pos + 4)
 
+byteAt :: Ptr Word8 -> Int -> IO Int
+byteAt src i = fromIntegral <$> (peekByteOff src i :: IO Word8)
+{-# INLINE byteAt #-}
+
+-- | The hash of the three bytes at a place. Wide reads are little-endian on every target (x86, ARM, wasm), so the
+-- output is the same everywhere.
+hashAt :: Ptr Word8 -> Int -> Int -> IO Int
+hashAt src n i = do
+  w <-
+    if i + 3 < n
+      then peekByteOff src i :: IO Word32
+      else do
+        b0 <- byteAt src i
+        b1 <- byteAt src (i + 1)
+        b2 <- byteAt src (i + 2)
+        pure (fromIntegral (b0 .|. (b1 `shiftL` 8) .|. (b2 `shiftL` 16)))
+  pure (fromIntegral (((w .&. 0xffffff) * 2654435761) `shiftR` 17))
+{-# INLINE hashAt #-}
+
+-- | Puts a place at the head of its hash's chain.
+remember :: Ptr Int32 -> Ptr Int32 -> Int -> Int -> IO ()
+remember heads prev i h = do
+  old <- peekElemOff heads h
+  pokeElemOff prev (i .&. (windowSize - 1)) old
+  pokeElemOff heads h (fromIntegral i)
+{-# INLINE remember #-}
+
+-- | How many bytes at two places agree, up to a limit.
+agreement :: Ptr Word8 -> Int -> Int -> Int -> IO Int
+agreement src a b limit = loop 0
+  where
+    loop k
+      | k + 8 <= limit = do
+          x <- peekByteOff src (a + k) :: IO Word64
+          y <- peekByteOff src (b + k) :: IO Word64
+          if x == y then loop (k + 8) else pure (k + countTrailingZeros (x `xor` y) `div` 8)
+      | k >= limit = pure k
+      | otherwise = do
+          x <- byteAt src (a + k)
+          y <- byteAt src (b + k)
+          if x == y then loop (k + 1) else pure k
+{-# INLINE agreement #-}
+
 -- Symbols: a literal byte as itself; a match as 0x80000000 .|. length << 16 .|. distance.
 compress :: Bool -> Ptr Word8 -> Int -> Ptr Word8 -> Ptr Int32 -> Ptr Int32 -> Ptr Word32 -> Ptr Word64 -> IO ()
 compress ends src n dst heads prev syms st = go 0 0 0
   where
-    rd :: Int -> IO Int
-    rd i = fromIntegral <$> (peekByteOff src i :: IO Word8)
-    -- Wide reads are little-endian on every target (x86, ARM, wasm), so the output is the same everywhere.
-    hashAt :: Int -> IO Int
-    hashAt i = do
-      w <-
-        if i + 3 < n
-          then peekByteOff src i :: IO Word32
-          else do
-            b0 <- rd i
-            b1 <- rd (i + 1)
-            b2 <- rd (i + 2)
-            pure (fromIntegral (b0 .|. (b1 `shiftL` 8) .|. (b2 `shiftL` 16)))
-      pure (fromIntegral (((w .&. 0xffffff) * 2654435761) `shiftR` 17))
-    insertAt i h = do
-      old <- peekElemOff heads h
-      pokeElemOff prev (i .&. (windowSize - 1)) old
-      pokeElemOff heads h (fromIntegral i)
-    insert i = when (i + 2 < n) $ hashAt i >>= insertAt i
-    matchLength a b limit = loop 0
-      where
-        loop k
-          | k + 8 <= limit = do
-              x <- peekByteOff src (a + k) :: IO Word64
-              y <- peekByteOff src (b + k) :: IO Word64
-              if x == y then loop (k + 8) else pure (k + countTrailingZeros (x `xor` y) `div` 8)
-          | k >= limit = pure k
-          | otherwise = do
-              x <- rd (a + k)
-              y <- rd (b + k)
-              if x == y then loop (k + 1) else pure k
+    rd = byteAt src
+    hashOf = hashAt src n
+    insertAt = remember heads prev
+    insert i = when (i + 2 < n) $ hashOf i >>= insertAt i
+    matchLength = agreement src
     findMatch :: Int -> Int -> IO Int
     findMatch i h = do
       first <- peekElemOff heads h
@@ -144,7 +167,7 @@ compress ends src n dst heads prev syms st = go 0 0 0
           found <-
             if i + 2 < n
               then do
-                h <- hashAt i
+                h <- hashOf i
                 m <- findMatch i h
                 insertAt i h
                 pure m
@@ -160,6 +183,135 @@ compress ends src n dst heads prev syms st = go 0 0 0
               b <- rd i
               pokeElemOff syms count (fromIntegral b)
               go (i + 1) (count + 1) blockStart
+
+-- | Raw deflate data that is smaller, and takes several times as long. For every block it lists the matches at each
+-- place, and then looks for the cheapest way through them: first by a guess of what each symbol costs, then twice more
+-- by what the symbols of the last way would cost (as Zopfli does).
+deflateSmall :: B.ByteString -> B.ByteString
+deflateSmall input = unsafeDupablePerformIO $ BU.unsafeUseAsCStringLen input $ \(srcC, n) -> do
+  let src = castPtr srcC :: Ptr Word8
+      size = min n smallBlock
+  BI.createUptoN (n + 5 * (2 * (n `div` 32768) + 4) + 16) $ \dst ->
+    allocaArray hashSize $ \heads -> allocaArray windowSize $ \prev -> allocaArray 3 $ \st ->
+      allocaArray (size + 1) $ \syms -> allocaArray (size + 1) $ \firsts -> allocaArray ((size + 1) * listed) $ \matches ->
+        allocaArray (size + 1) $ \cost -> allocaArray (size + 1) $ \from -> allocaArray (256 + 259 + 30) $ \prices -> do
+          fillBytes (heads :: Ptr Int32) 0xff (hashSize * 4)
+          fillBytes (prev :: Ptr Int32) 0xff (windowSize * 4)
+          pokeArray st [0, 0, 0 :: Word64]
+          let block start = do
+                let end = min n (start + smallBlock)
+                listMatches src n start end heads prev firsts matches
+                guessPrices src start end prices
+                count <- cheapest src start end firsts matches prices cost from syms
+                again <- repriced count syms prices >> cheapest src start end firsts matches prices cost from syms
+                final <- repriced again syms prices >> cheapest src start end firsts matches prices cost from syms
+                emitBlock src dst syms st final start end (end == n)
+                when (end < n) (block end)
+          block 0
+          alignOut dst st
+          fromIntegral <$> peekElemOff st 2
+
+-- | Bytes in a block, how far a chain is followed and how many matches are kept for one place.
+smallBlock, smallChain, listed :: Int
+smallBlock = 49152
+smallChain = 200
+listed = 12
+
+-- | For each place of a block, its matches from the nearest and shortest to the farthest and longest, packed as in a
+-- symbol. `firsts` has where each place's list starts.
+listMatches :: Ptr Word8 -> Int -> Int -> Int -> Ptr Int32 -> Ptr Int32 -> Ptr Int32 -> Ptr Word32 -> IO ()
+listMatches src n start end heads prev firsts matches = go start 0
+  where
+    go !i !at = do
+      pokeElemOff firsts (i - start) (fromIntegral at)
+      when (i < end) $
+        if i + 2 >= n
+          then go (i + 1) at
+          else do
+            h <- hashAt src n i
+            first <- peekElemOff heads h
+            -- A match may not reach over the block's end, where the next block's codes start.
+            next <- follow i (min 258 (end - i)) smallChain (fromIntegral first) 2 at at
+            remember heads prev i h
+            go (i + 1) next
+    follow :: Int -> Int -> Int -> Int -> Int -> Int -> Int -> IO Int
+    follow !i !limit !chain !cand !best !begin !at
+      | chain <= 0 || cand < 0 || i - cand > windowSize || best >= limit = pure at
+      | otherwise = do
+          worth <- (==) <$> byteAt src (cand + best) <*> byteAt src (i + best)
+          l <- if worth then agreement src cand i limit else pure 0
+          next <- fromIntegral <$> peekElemOff prev (cand .&. (windowSize - 1))
+          if l > best
+            then do
+              let slot = min at (begin + listed - 1) -- a full list keeps the longest
+              pokeElemOff matches slot ((fromIntegral l `shiftL` 16) .|. fromIntegral (i - cand))
+              follow i limit (chain - 1) next l begin (slot + 1)
+            else follow i limit (chain - 1) next best begin at
+
+-- Prices are in 1/256 bit: 256 for the literals, then one for each match length from 0 to 258, then 30 for the
+-- distance codes, extra bits included.
+guessPrices :: Ptr Word8 -> Int -> Int -> Ptr Int32 -> IO ()
+guessPrices src start end prices = do
+  literals <- allocaArray 256 $ \counts -> do
+    pokeArray (counts :: Ptr Int) (replicate 256 0)
+    forM_ [start .. end - 1] $ \i -> byteAt src i >>= \b -> peekElemOff counts b >>= pokeElemOff counts b . (+ 1)
+    peekArray 256 counts
+  setPrices prices literals (replicate 29 (max 1 ((end - start) `div` 60))) (replicate 30 1)
+
+repriced :: Int -> Ptr Word32 -> Ptr Int32 -> IO ()
+repriced count syms prices = do
+  (litF, distF) <- frequencies syms count
+  setPrices prices litF (drop 257 litF) distF
+
+setPrices :: Ptr Int32 -> [Int] -> [Int] -> [Int] -> IO ()
+setPrices prices literals lengths distances = do
+  let total = sum (take 256 literals) + sum lengths + 1
+      price sums f = round (256 * logBase 2 (fromIntegral (max 1 sums) / (if f > 0 then fromIntegral f else 0.5)) :: Double) :: Int
+      lengthPrices = zipWith (\f e -> price total f + 256 * e) lengths lenExtra
+  pokeArray prices (map (fromIntegral . price total) (take 256 literals))
+  forM_ [3 .. 258] $ \l -> pokeElemOff prices (256 + l) (fromIntegral (lengthPrices !! lenCode l))
+  forM_ (zip3 [0 ..] distances distExtra) $ \(d, f, e) -> pokeElemOff prices (256 + 259 + d) (fromIntegral (price (sum distances) f + 256 * e))
+
+-- | Writes the cheapest symbols for a block and gives how many they are.
+cheapest :: Ptr Word8 -> Int -> Int -> Ptr Int32 -> Ptr Word32 -> Ptr Int32 -> Ptr Int32 -> Ptr Word32 -> Ptr Word32 -> IO Int
+cheapest src start end firsts matches prices cost from syms = do
+  forM_ [1 .. size] $ \k -> pokeElemOff cost k (maxBound :: Int32)
+  pokeElemOff cost 0 0
+  forward 0
+  count <- steps size 0
+  backward size count
+  pure count
+  where
+    size = end - start
+    reach k total step = do
+      old <- peekElemOff cost k
+      when (total < old) $ pokeElemOff cost k total >> pokeElemOff from k step
+    forward !k = when (k < size) $ do
+      here <- peekElemOff cost k
+      b <- byteAt src (start + k)
+      literal <- peekElemOff prices b
+      reach (k + 1) (here + literal) (fromIntegral b)
+      a <- peekElemOff firsts k
+      z <- peekElemOff firsts (k + 1)
+      lists k here (fromIntegral a) (fromIntegral z) 3
+      forward (k + 1)
+    lists !k !here !a !z !shortest = when (a < z) $ do
+      m <- peekElemOff matches a
+      let longest = fromIntegral (m `shiftR` 16) :: Int
+          dist = m .&. 0xffff
+      far <- peekElemOff prices (256 + 259 + distCode (fromIntegral dist))
+      let try !l = when (l <= longest) $ do
+            p <- peekElemOff prices (256 + l)
+            reach (k + l) (here + far + p) (0x80000000 .|. (fromIntegral l `shiftL` 16) .|. dist)
+            try (l + 1)
+      try shortest
+      lists k here (a + 1) z (longest + 1)
+    width w = if w < 0x80000000 then 1 else fromIntegral ((w `shiftR` 16) .&. 0x1ff) :: Int
+    steps !k !count = if k <= 0 then pure count else peekElemOff from k >>= \w -> steps (k - width w) (count + 1 :: Int)
+    backward !k !i = when (k > 0) $ do
+      w <- peekElemOff from k
+      pokeElemOff syms (i - 1) w
+      backward (k - width w) (i - 1)
 
 lenBase, lenExtra, distBase, distExtra :: [Int]
 lenBase = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258]
@@ -190,22 +342,26 @@ distCode d = at8 distCodeTable (if d <= 256 then d - 1 else 256 + ((d - 1) `shif
 distBaseOf :: Int -> Int
 distBaseOf c = at8 distBaseTable (2 * c) .|. (at8 distBaseTable (2 * c + 1) `shiftL` 8)
 
+-- | How often the symbols of a block use each literal or length code, the block's end included, and distance code.
+frequencies :: Ptr Word32 -> Int -> IO ([Int], [Int])
+frequencies syms count = allocaArray 286 $ \lf -> allocaArray 30 $ \df -> do
+  -- Int is 4 bytes on wasm32 and 8 natively: zero the counters by element, never by an assumed size.
+  pokeArray (lf :: Ptr Int) (replicate 286 0)
+  pokeArray (df :: Ptr Int) (replicate 30 0)
+  let bump p i = peekElemOff p i >>= pokeElemOff p i . (+ 1)
+  forM_ [0 .. count - 1] $ \k -> do
+    w <- peekElemOff syms k
+    if w < 0x80000000
+      then bump lf (fromIntegral w)
+      else do
+        bump lf (257 + lenCode (fromIntegral ((w `shiftR` 16) .&. 0x1ff)))
+        bump df (distCode (fromIntegral (w .&. 0xffff)))
+  bump lf 256
+  (,) <$> peekArray 286 lf <*> peekArray 30 df
+
 emitBlock :: Ptr Word8 -> Ptr Word8 -> Ptr Word32 -> Ptr Word64 -> Int -> Int -> Int -> Bool -> IO ()
 emitBlock src dst syms st count start end final = do
-  (litF, distF) <- allocaArray 286 $ \lf -> allocaArray 30 $ \df -> do
-    -- Int is 4 bytes on wasm32 and 8 natively: zero the counters by element, never by an assumed size.
-    pokeArray (lf :: Ptr Int) (replicate 286 0)
-    pokeArray (df :: Ptr Int) (replicate 30 0)
-    let bump p i = peekElemOff p i >>= pokeElemOff p i . (+ 1)
-    forM_ [0 .. count - 1] $ \k -> do
-      w <- peekElemOff syms k
-      if w < 0x80000000
-        then bump lf (fromIntegral w)
-        else do
-          bump lf (257 + lenCode (fromIntegral ((w `shiftR` 16) .&. 0x1ff)))
-          bump df (distCode (fromIntegral (w .&. 0xffff)))
-    bump lf 256
-    (,) <$> peekArray 286 lf <*> peekArray 30 df
+  (litF, distF) <- frequencies syms count
   let litL = atLeastTwo (huffmanLengths 15 litF)
       distL = atLeastTwo (huffmanLengths 15 distF)
       hlit = max 257 (lastUsed litL + 1)

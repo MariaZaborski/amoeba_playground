@@ -17,7 +17,7 @@ module Amoeba.Export.Encoder
   , maxSide
   ) where
 
-import Amoeba.Export.Deflate (zlibCompress)
+import Amoeba.Export.Deflate (zlibCompress, zlibCompressSmall)
 import Amoeba.Export.Gif (gifFrame, gifHeader, gifTrailer, paletteBits)
 import Amoeba.Export.Png (actl, be32, chunk, fctl, filterRows, ihdr, plte, pngSignature, trns)
 import Amoeba.Export.Quantize (Mapper, Palette (..), buildPalette, mapFrame, newMapper, samplePixels)
@@ -43,6 +43,7 @@ data Options = Options
   , optFrames :: Int
   , optColors :: Int
   , optDither :: Bool
+  , optSmall :: Bool -- ^ APNG: take longer over a smaller file
   }
   deriving (Eq, Show)
 
@@ -65,6 +66,7 @@ parseOptions text = do
         <*> o .: "frames"
         <*> o .:? "colors" .!= 0
         <*> o .:? "dither" .!= False
+        <*> o .:? "small" .!= False
     check o
       | optWidth o < 1 || optWidth o > maxSide || optHeight o < 1 || optHeight o > maxSide = Left "width and height must be 1 to 8192"
       | optFrames o < 1 || optFrames o > 4000 = Left "frames must be 1 to 4000"
@@ -119,7 +121,7 @@ addFrame s durationUs rgba
             Gif -> gifFrame (maybe 8 (paletteBits . fst) palette) (if isJust clear then 2 else 1) clear delay region part
             Apng ->
               let control = fctl (sSeq s) region (delay, 10000)
-                  zdata = zlibCompress (filterRows bpp (rw * bpp) rh (bpp == 4) part)
+                  zdata = (if optSmall o then zlibCompressSmall else zlibCompress) (filterRows bpp (rw * bpp) rh (bpp == 4) part)
                in if first
                     then control <> chunk "IDAT" zdata
                     else control <> chunk "fdAT" (be32 (sSeq s + 1) <> zdata)

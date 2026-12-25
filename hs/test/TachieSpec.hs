@@ -5,6 +5,7 @@ module TachieSpec (spec) where
 import Amoeba.Contract (ContractError (..), ErrorCode (..))
 import Amoeba.Tachie.Diff
 import Amoeba.Tachie.Motion
+import Amoeba.Tachie.Sway
 import qualified Data.ByteString as B
 import Data.Int (Int64)
 import Data.Word (Word8)
@@ -17,7 +18,8 @@ genRequest = do
   poses <- chooseInt (2, 30)
   seed <- arbitraryBoundedIntegral
   let amount = oneof [pure 0, choose (0, 1)]
-  TachieRequest duration poses seed <$> amount <*> amount <*> amount <*> arbitrary <*> arbitrary
+  hold <- oneof [pure 0, choose (0, 0.02)]
+  TachieRequest duration poses hold seed <$> amount <*> amount <*> amount <*> arbitrary <*> arbitrary
 
 forRequests :: Testable p => (TachieRequest -> p) -> Property
 forRequests = forAll genRequest
@@ -53,7 +55,7 @@ spec = describe "Living Tachie" $ do
       -- One step of the breath is at most its steepest slope, pi/2 over 0.38 of a breath of at least 1.8 s.
       let fs = tachieFrames r
           step = pi / 2 / 0.38 * (1.05 / fromIntegral (min 30 (reqPoses r))) / 2.4
-       in reqPoses r >= 8 ==> frBreath (last fs) <= step .&&. frEyes (last fs) === Rest .&&. frMouth (last fs) === Rest
+       in reqPoses r >= 8 ==> frBreath (last fs) <= step + reqHold r / 0.05 .&&. frEyes (last fs) === Rest .&&. frMouth (last fs) === Rest
     it "never repeats a frame, so that held poses cost nothing" $ forRequests $ \r ->
       let fs = map (\f -> f {frTime = 0}) (tachieFrames r) in conjoin (zipWith (\a b -> a =/= b) fs (drop 1 fs))
     it "keeps every value in its range" $ forRequests $ \r ->
@@ -85,7 +87,7 @@ spec = describe "Living Tachie" $ do
       breathCurve 0.9 `shouldBe` 0
 
   describe "parseTachieRequest" $ do
-    let request d p = "{\"version\":1,\"duration\":" <> d <> ",\"poses\":" <> p <> ",\"seed\":1,\"breath\":0.5,\"lean\":0,\"wave\":0,\"blinks\":true,\"talks\":false}"
+    let request d p = "{\"version\":1,\"duration\":" <> d <> ",\"poses\":" <> p <> ",\"hold\":0,\"seed\":1,\"breath\":0.5,\"lean\":0,\"wave\":0,\"blinks\":true,\"talks\":false}"
         errorOf = either (\e -> Just (errCode e, errPath e)) (const Nothing)
     it "takes a loop of 3 to 12 s and 2 to 30 poses a second" $ do
       errorOf (parseTachieRequest (request "6000000" "8")) `shouldBe` Nothing
@@ -122,5 +124,26 @@ spec = describe "Living Tachie" $ do
       B.index (diffMaskBytes diff) (5 * w + 5) `shouldBe` 0
     it "refuses pictures of another size" $
       either errPath (const "") (diffMask (DiffRequest 2 2) (B.replicate 16 0) (B.replicate 12 0)) `shouldBe` "variant"
+
+  describe "swayWeights" $ do
+    let genCells = do
+          w <- chooseInt (1, 30)
+          h <- chooseInt (1, 30)
+          let bytes = B.pack <$> vectorOf (w * h) (elements [0, 0, 255])
+          (,,) (DiffRequest w h) <$> bytes <*> bytes
+    it "leaves everything that was not painted where it is" $ forAll genCells $ \(r, painted, alpha) ->
+      case swayWeights r painted alpha of
+        Left e -> counterexample (show e) False
+        Right weights -> conjoin [counterexample (show k) (B.index weights k === 0) | k <- [0 .. B.length alpha - 1], B.index alpha k > 0, B.index painted k == 0]
+    it "holds a lock of hair at its root and moves its tip the most" $ do
+      let (w, h) = (90, 90)
+          lock x y = x >= 40 && x < 50 && y >= 20 && y < 80
+          cells f = B.pack [if f x y then 255 else 0 | y <- [0 .. h - 1], x <- [0 .. w - 1 :: Int]]
+          Right weights = swayWeights (DiffRequest w h) (cells lock) (cells (\x y -> lock x y || y < (20 :: Int)))
+          down = [B.index weights (y * w + 45) | y <- [20 .. 79]]
+      down `shouldBe` scanl1 max down
+      (head down, last down) `shouldBe` (0, 255)
+    it "refuses pictures of another size" $
+      either errPath (const "") (swayWeights (DiffRequest 2 2) (B.replicate 4 0) (B.replicate 3 0)) `shouldBe` "alpha"
   where
     picture w h f = B.pack (concat [f x y | y <- [0 .. h - 1], x <- [0 .. w - 1 :: Int]]) :: B.ByteString

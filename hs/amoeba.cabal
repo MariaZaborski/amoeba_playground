@@ -47,6 +47,7 @@ library
                     Amoeba.Riso
                     Amoeba.Tachie.Diff
                     Amoeba.Tachie.Motion
+                    Amoeba.Tachie.Sway
                     Amoeba.Timeline
                     Amoeba.Timeline.Curve
                     Amoeba.Timeline.Eval
@@ -92,7 +93,7 @@ executable amoeba-core
   main-is:          Core.hs
   if arch(wasm32)
     build-depends:  amoeba, base, bytestring, text, ghc-experimental
-    ghc-options:    -no-hs-main -optl-mexec-model=reactor "-optl-Wl,--export=evaluate" "-optl-Wl,--export=readLink" "-optl-Wl,--export=risoFrames" "-optl-Wl,--export=coreAlloc,--export=coreFree,--export=cutPlate,--export=diffMask,--export=tachieMotion,--export=coreTake"
+    ghc-options:    -no-hs-main -optl-mexec-model=reactor "-optl-Wl,--export=evaluate" "-optl-Wl,--export=readLink" "-optl-Wl,--export=risoFrames" "-optl-Wl,--export=coreAlloc,--export=coreFree,--export=cutPlate,--export=diffMask,--export=swayWeights,--export=tachieMotion,--export=coreTake"
   else
     buildable:      False
 
