@@ -1,10 +1,7 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import type { PlateClient } from '../../core/contract';
-  import DemoStrip from '../../core/DemoStrip.svelte';
   import ProgressBar from '../../core/ProgressBar.svelte';
-  import { demoFile, wantsDemo } from '../../core/demo';
-  import demoPicture from '../../core/demo/tachie.png';
   import ExportDialog from '../../core/export/ExportDialog.svelte';
   import { exportAnimated, measureAnimated } from '../../core/export/animated';
   import { animatedBytes, defaultSettings, mp4Bytes, type ExportSettings } from '../../core/export/estimate';
@@ -68,8 +65,6 @@
 
   let opened = 0; // files opened so far; only the last one counts
   let opening = $state(false);
-  let isDemo = $state(false); // the open drawing is the app's own
-  let demoComing = $state(wantsDemo());
   let dropping = $state(0);
   let message = $state('');
   let noWebgl = $state(false);
@@ -451,7 +446,7 @@
 
   // ---------- input ----------
 
-  async function openFile(file: File | null, demo = false) {
+  async function openFile(file: File | null) {
     if (!file || locked) return;
     if (!acceptStill(file.type)) {
       message = t('acsta.unsupported');
@@ -462,25 +457,14 @@
       const next = await readDrawing(file, number);
       if (!next || number !== opened) return;
       drawing = next;
-      isDemo = demo;
       // The back and the painted white belong to the drawing before.
       backDrawing = null;
       whiteMask = null;
       showExtras();
       if (project.back === 'own') commit({ ...project, back: 'same' });
       kitName = nameOf(file);
-      if (linkNote === t('acsta.link.waiting')) linkNote = demo ? t('acsta.link.applied') : '';
+      if (linkNote === t('acsta.link.waiting')) linkNote = '';
     });
-  }
-
-  async function openDemo() {
-    try {
-      const file = await demoFile(demoPicture, 'demo.png');
-      if (!opened) await openFile(file, true);
-    } catch (e) {
-      console.warn('The demo could not be opened.', e);
-    }
-    demoComing = false;
   }
 
   /** Runs `read` as the newest file being opened, and says when that fails. */
@@ -570,11 +554,7 @@
     }
     createPlateClient().then((c) => (c ? (client = c) : (noCore = true)));
     window.addEventListener('hashchange', readHashLink);
-    takeSharedFile().then((file) => {
-      if (!file && demoComing) return openDemo();
-      demoComing = false;
-      if (file) openFile(file);
-    });
+    takeSharedFile().then((file) => file && openFile(file));
     const stop = startDrawing();
     return () => {
       stop();
@@ -604,11 +584,10 @@
         <button type="button" class="primary export" disabled={!ready} onclick={openExport}>{t('impact.export')}</button>
       {/if}
     </div>
-    {#if piece === null || isDemo}<LanguageSwitch />{/if}
+    {#if piece === null}<LanguageSwitch />{/if}
   </header>
 
   <section class="stage" aria-label={t('acsta.preview')}>
-    {#if isDemo}<DemoStrip open={() => fileInput.click()} formats={t('acsta.formats')} disabled={busy} />{/if}
     <div class="view" bind:clientWidth={view.width} bind:clientHeight={view.height}>
       {#if noWebgl}
         <p class="message">{t('acsta.noWebgl')}</p>
@@ -634,7 +613,7 @@
         onlostpointercapture={onPointerEnd}
         onkeydown={onCanvasKey}
       ></canvas>
-      {#if piece === null && !noWebgl && !noCore && !demoComing}
+      {#if piece === null && !noWebgl && !noCore}
         <div class="drop">
           <p class="drop-title">{t('acsta.drop')}</p>
           <button type="button" class="primary" onclick={() => fileInput.click()}>{t('acsta.chooseFile')}</button>
@@ -646,7 +625,7 @@
     {#if dropping > 0}<div class="dropping" aria-hidden="true">{t('acsta.dropHere')}</div>{/if}
     <div class="bar">
       <button type="button" aria-pressed={project.spinning} disabled={piece === null || busy} onclick={toggleSpin}>{t('acsta.turn')}</button>
-      {#if !isDemo}<button type="button" disabled={busy} onclick={() => fileInput.click()}>{t('acsta.openAnother')}</button>{/if}
+      <button type="button" disabled={busy} onclick={() => fileInput.click()}>{t('acsta.openAnother')}</button>
       {#if progress}
         <ProgressBar
           {...progress}

@@ -61,7 +61,7 @@ Other places: ユドナリウム takes 2 MB a picture, APNG included. A Discord 
 
 ## 5. File size
 
-An APNG cannot show an earlier pose again without storing it again, so the number of pose changes decides the size, and waiting on a pose costs almost nothing. Measured with our encoder on the demo character, 720 px tall, 6 s, breathing, leaning, hair, and blinks [M]:
+An APNG cannot show an earlier pose again without storing it again, so the number of pose changes decides the size, and waiting on a pose costs almost nothing. Measured with our encoder on a flat-colored test character, 720 px tall, 6 s, breathing, leaning, hair, and blinks [M]:
 
 | Poses held until a move of | Colors or quality | Size |
 |---|---|---|
@@ -73,7 +73,7 @@ An APNG cannot show an earlier pose again without storing it again, so the numbe
 | 0.006 | WebP, 0.75 | 1,372 kB |
 | 0.012 | WebP, 0.6 | 668 kB |
 
-The hold is in the unit of `tachieMotion` (`contract/README.md`): a head, or a quarter of the figure. The browser's own WebP encoder writes whole frames, so WebP is not smaller here than an APNG with a palette, but it keeps soft shading better. Our demo is flat cel art; painted portraits will be larger.
+The hold is in the unit of `tachieMotion` (`contract/README.md`): a head, or a quarter of the figure. The browser's own WebP encoder writes whole frames, so WebP is not smaller here than an APNG with a palette, but it keeps soft shading better. The test character was flat cel art; painted portraits will be larger.
 
 ## 6. Not known
 

@@ -11,10 +11,7 @@
   import { exportMov } from '../../core/export/mov';
   import { exportAnimated, measureAnimated, sampleIndices } from '../../core/export/animated';
   import { animatedBytes, defaultSettings, mp4Bytes, type ExportSettings } from '../../core/export/estimate';
-  import DemoStrip from '../../core/DemoStrip.svelte';
   import ProgressBar from '../../core/ProgressBar.svelte';
-  import { demoFile, wantsDemo } from '../../core/demo';
-  import demoPicture from '../../core/demo/impact.png';
   import ExportDialog from '../../core/export/ExportDialog.svelte';
   import { PRESETS } from '../../core/presets';
   import { acceptStill, decodeStill, fileFromEvent } from '../../core/still';
@@ -49,11 +46,6 @@
   let backend = $state<'wasm' | 'standin' | null>(null);
 
   let hasSource = $state(false);
-  let isDemo = $state(false); // the open picture is the app's own
-  let demoComing = $state(wantsDemo());
-  let ownFile = false; // the person has picked a file, so the demo no longer opens
-  /** Where the blow lands in the demo picture. */
-  const DEMO_CENTER: [number, number] = [0.655, 0.5];
   let isClip = $state(false);
   let sourceVideo = $state.raw<SourceVideo | null>(null); // how the open clip was encoded; null for stills and GIFs
   /** The still has transparent pixels, so it can be put over a background. */
@@ -79,7 +71,6 @@
   let progress = $state<{ done: number; total: number } | null>(null);
   /** A preset link's JSON text, waiting for a picture or clip to be applied to. */
   let pendingLink: string | null = null;
-  let demoLink: string | null = null; // the last link put on the demo
   let linkNote = $state<string | null>(null);
   let otherTool = $state<string | null>(null); // where another tool's link opened here belongs
   /** The link that was copied, shown for copying by hand when the clipboard refused it. */
@@ -128,11 +119,7 @@
       message = t('impact.gpuLost');
     });
     createTimelineClient(PRESETS).then(useClient);
-    takeSharedFile().then((file) => {
-      if (!file && demoComing) return openDemo();
-      demoComing = false;
-      if (file) openFile(file);
-    });
+    takeSharedFile().then((file) => file && openFile(file));
     readHashLink();
     window.addEventListener('hashchange', readHashLink);
 
@@ -312,10 +299,7 @@
     clipMasks.clear();
   }
 
-  function startOver(next: Source, width: number, height: number, nextTiming: Timing, nextProject: Project, demo = false) {
-    if (isDemo && !demo) pendingLink ??= demoLink; // a link opened on the demo is for the person's own picture too
-    isDemo = demo;
-    demoLink = null;
+  function startOver(next: Source, width: number, height: number, nextTiming: Timing, nextProject: Project) {
     size = { width, height };
     sourceVideo = next.kind === 'clip' ? next.clip.sourceVideo : null;
     exportSettings = defaultSettings(width, height, sourceVideo);
@@ -341,19 +325,8 @@
     applyPendingLink();
   }
 
-  async function openDemo() {
-    try {
-      const file = await demoFile(demoPicture, 'demo.png');
-      if (!ownFile) await openFile(file, true);
-    } catch (e) {
-      console.warn('The demo could not be opened.', e);
-    }
-    demoComing = false;
-  }
-
-  async function openFile(file: File | null, demo = false) {
+  async function openFile(file: File | null) {
     if (!file || progress || !renderer) return; // never swap the picture during an export
-    ownFile ||= !demo;
     if (acceptClip(file.type)) return openClipFile(file);
     if (!acceptStill(file.type)) {
       message = t('impact.unsupported');
@@ -366,7 +339,7 @@
       message = t('impact.decodeFailed');
       return;
     }
-    if (!image || (demo && ownFile)) return image?.close(); // overtaken by a newer picture, or an export started meanwhile
+    if (!image) return; // overtaken by a newer picture, or an export started meanwhile
     try {
       renderer.setImage(image);
     } catch {
@@ -377,7 +350,7 @@
     closeSource();
     trim = null;
     stillHasAlpha = pictureHasTransparency(image);
-    startOver({ kind: 'still', image }, image.width, image.height, stillTiming(), demo ? newProject([newImpact(0, DEMO_CENTER)]) : newProject(), demo);
+    startOver({ kind: 'still', image }, image.width, image.height, stillTiming(), newProject());
     playing = !reduceMotion;
     playStart = performance.now();
   }
@@ -603,7 +576,6 @@
     const text = pendingLink;
     if (!text || !hasSource) return;
     pendingLink = null;
-    if (isDemo) demoLink = text;
     clearHash();
     const on = timing;
     const c = client ?? useClient(await createTimelineClient(PRESETS));
@@ -981,15 +953,14 @@
       <div class="tools">
         <button type="button" onclick={undo} disabled={!canUndo || !!progress} title={t('impact.undoKeys')}>{t('impact.undo')}</button>
         <button type="button" onclick={redo} disabled={!canRedo || !!progress} title={t('impact.redoKeys')}>{t('impact.redo')}</button>
-        {#if !isDemo}<button type="button" onclick={() => fileInput.click()} disabled={!!progress}>{t('impact.chooseAnother')}</button>{/if}
+        <button type="button" onclick={() => fileInput.click()} disabled={!!progress}>{t('impact.chooseAnother')}</button>
         {#if !progress}<button type="button" class="primary export" onclick={openExport} disabled={!frames}>{t('impact.export')}</button>{/if}
       </div>
     {/if}
-    {#if !hasSource || isDemo}<LanguageSwitch />{/if}
+    {#if !hasSource}<LanguageSwitch />{/if}
   </header>
 
-    <div class="stage" class:demo={isDemo}>
-      {#if isDemo}<DemoStrip open={() => fileInput.click()} formats={t('impact.formats')} button={t('impact.demo.open')} disabled={!!progress || opening} />{/if}
+    <div class="stage">
       <div class="panel" class:empty={!hasSource}>
         <div class="frame" hidden={!hasSource}>
           <canvas
@@ -1043,7 +1014,7 @@
             </label>
             <button type="button" class="primary" disabled={opening} onclick={() => trim && useClip(trim.file, trim.startUs)}>{t('impact.trimUse')}</button>
           </div>
-        {:else if !hasSource && !demoComing}
+        {:else if !hasSource}
           <div class="drop">
             <p class="drop-title">{t('impact.drop')}</p>
             <button type="button" class="primary" onclick={() => fileInput.click()}>{t('impact.chooseFile')}</button>
@@ -1299,8 +1270,6 @@
   .tools .export { font-size: 1.05rem; padding: 0.55rem 1.3rem; }
 
   .stage { grid-area: stage; min-height: 0; display: grid; }
-  .stage.demo { grid-template-rows: auto minmax(0, 1fr); }
-  .stage.demo :global(.demo-strip) { border: 6px solid var(--ink); border-bottom: 0; }
 
   .panel {
     border: 6px solid var(--ink);
@@ -1359,8 +1328,6 @@
   .drop label { display: grid; gap: 0.3rem; font-weight: 700; width: 100%; }
 
   .formats { margin: 0; color: var(--muted); font-size: 0.875rem; }
-
-  .stage.demo canvas { max-height: calc(100dvh - 23rem); }
 
   .time { grid-area: time; min-width: 0; }
 
@@ -1500,6 +1467,6 @@
     }
     .controls { overflow: visible; padding-right: 0; }
     .panel { min-height: 50dvh; border-width: 4px; padding: 0.5rem; }
-    canvas, .stage.demo canvas { max-height: 62dvh; }
+    canvas { max-height: 62dvh; }
   }
 </style>

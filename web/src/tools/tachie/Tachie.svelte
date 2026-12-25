@@ -1,14 +1,6 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import type { TachieClient, TachieFrame } from '../../core/contract';
-  import DemoStrip from '../../core/DemoStrip.svelte';
-  import { demoFile, wantsDemo } from '../../core/demo';
-  import demoBase from '../../core/demo/tachie.png';
-  import demoClosed from '../../core/demo/tachie-eyes-closed.png';
-  import demoHalfClosed from '../../core/demo/tachie-eyes-half.png';
-  import demoHalfOpen from '../../core/demo/tachie-mouth-half.png';
-  import demoOpen from '../../core/demo/tachie-mouth-open.png';
-  import demoSway from '../../core/demo/tachie-sway.png';
   import { hash32 } from '../../core/hash';
   import { createHistory, undoKey } from '../../core/history';
   import { t } from '../../core/i18n';
@@ -52,7 +44,6 @@
 
   let expressions = $state.raw<Expression[]>([]);
   let current = $state(0);
-  let isDemo = $state(false);
   let painted = $state.raw<OffscreenCanvas | null>(null); // the hair and cloth that sway, as alpha
   let weights = $state.raw<{ data: Uint8Array; width: number; height: number } | null>(null);
   let frames = $state.raw<TachieFrame[] | null>(null);
@@ -171,14 +162,13 @@
     for (const v of Object.values(old.variants)) v.picture.close();
   }
 
-  function setCharacter(next: Expression[], demo: boolean) {
+  function setCharacter(next: Expression[]) {
     const old = expressions;
     expressions = next;
     current = 0;
     painted = null;
     weights = null;
-    isDemo = demo;
-    if (!demo && project.shoulders !== null) commit({ ...project, shoulders: null }); // the line belonged to another figure
+    if (project.shoulders !== null) commit({ ...project, shoulders: null }); // the line belonged to another figure
     old.forEach(release);
     applyPendingLink();
   }
@@ -204,10 +194,10 @@
     if (!stills.length) return void (notes = [t('riso.unsupported')]);
     void change(async (c) => {
       let where = as;
-      if (where === 'anywhere') where = isDemo || !shown || !cast || stills.length > 1 ? 'character' : await placeOf(c, cast, shown, stills[0]);
+      if (where === 'anywhere') where = !shown || !cast || stills.length > 1 ? 'character' : await placeOf(c, cast, shown, stills[0]);
       if (where === 'character' || !shown) {
         const { expressions: next, notes: said } = await openExpressions(c, stills, null, []);
-        if (next.length) setCharacter(next, false);
+        if (next.length) setCharacter(next);
         return said;
       }
       if (where === 'expression') {
@@ -264,28 +254,6 @@
     expressions = expressions.filter((e) => e !== old);
     current = Math.min(current, expressions.length - 1);
     release(old);
-  }
-
-  async function openDemo() {
-    await change(async (c) => {
-      const files = await Promise.all(
-        ([[demoBase, 'demo.png'], [demoClosed, 'demo_目閉じ.png'], [demoHalfClosed, 'demo_半目.png'], [demoOpen, 'demo_口開け.png'], [demoHalfOpen, 'demo_口半開き.png']] as const).map(([url, name]) => demoFile(url, name)),
-      );
-      const sway = await createImageBitmap(await demoFile(demoSway, 'sway.png'));
-      const { expressions: next, notes: said } = await openExpressions(c, files, null, []);
-      if (expressions.length) return []; // someone was faster with a drawing of their own
-      setCharacter(next, true);
-      painted = paintFrom(sway);
-      sway.close();
-      return said;
-    });
-  }
-
-  /** White on black as paint. */
-  function paintFrom(picture: ImageBitmap): OffscreenCanvas {
-    const data = new ImageData(pixelsOf(picture) as Uint8ClampedArray<ArrayBuffer>, picture.width, picture.height);
-    for (let i = 0; i < data.data.length; i += 4) data.data[i + 3] = data.data[i];
-    return onCanvas(data);
   }
 
   function onCanvas(data: ImageData): OffscreenCanvas {
@@ -443,10 +411,7 @@
       motions = c && createMotions(c);
       return c;
     });
-    takeSharedFile().then((file) => {
-      if (file) openFiles([file], 'character');
-      else if (wantsDemo() && !expressions.length) void openDemo();
-    });
+    takeSharedFile().then((file) => file && openFiles([file], 'character'));
     readHashLink();
     window.addEventListener('hashchange', readHashLink);
     let raf = requestAnimationFrame(function loop(now) {
@@ -478,11 +443,10 @@
       <button type="button" onclick={redo} disabled={!canRedo || exporting} title={t('riso.redoKeys')}>{t('riso.redo')}</button>
       <button type="button" class="primary export" onclick={() => (exportOpen = true)} disabled={!cast || busy || noWebgl || gpuLost}>{t('tachie.export')}</button>
     </div>
-    {#if !shown || isDemo}<LanguageSwitch />{/if}
+    {#if !shown}<LanguageSwitch />{/if}
   </header>
 
   <section class="stage" aria-label={t('riso.preview')}>
-    {#if isDemo}<DemoStrip open={() => pick('character')} formats={t('tachie.formats')} button={t('tachie.demo.open')} disabled={busy} />{/if}
     <div class="view {backdrop}">
       {#if noWebgl}<p class="message">{t('tachie.noWebgl')}</p>{:else if noCore}<p class="message">{t('tachie.noCore')}</p>{:else if gpuLost}<p class="message">{t('tachie.lost')}</p>{/if}
       <canvas bind:this={canvas} hidden={!shown || noWebgl || gpuLost} aria-label={t('riso.preview')}></canvas>
@@ -506,7 +470,7 @@
       <label class="backdrop"><span>{t('tachie.backdrop')}</span>
         <select bind:value={backdrop}>{#each BACKDROPS as b (b)}<option value={b}>{t(`tachie.backdrop.${b}`)}</option>{/each}</select>
       </label>
-      {#if shown && !isDemo}<button type="button" class="open" disabled={busy} onclick={() => pick('character')}>{t('tachie.openAnother')}</button>{/if}
+      {#if shown}<button type="button" class="open" disabled={busy} onclick={() => pick('character')}>{t('tachie.openAnother')}</button>{/if}
       <div class="status" role="status">
         {#if opening}<p>{t('riso.opening')}</p>{/if}
         {#if failed}<p>{t('tachie.failed')}</p>{/if}

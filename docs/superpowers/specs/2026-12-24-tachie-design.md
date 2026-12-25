@@ -11,7 +11,7 @@ TRPG players on CCFOLIA use a standing portrait (立ち絵) for their character.
 When this was first written, no tool we knew blinked and talked. Since 2026-12-20 one does (動く立ち絵メーカー, ¥500), and another sways hair (立ち絵ゆらゆらメーカー, ¥980 for the full version). So this release has to be better at what they leave open:
 
 - **The face never stretches.** The head moves as a whole.
-- **The portrait stays 720 px tall** in a free room's 1 MB, where a rival's own figures end at 431 px. Measured on our flat-colored demo; painted art will need more.
+- **The portrait stays 720 px tall** in a free room's 1 MB, where a rival's own figures end at 431 px. Measured on a flat-colored test character; painted art will need more.
 - **Two drawings are enough** for a soft blink or speech: the tool makes the half closed eyes and the half open mouth from them.
 - **It talks in phrases,** with pauses, not for the whole loop.
 - **All expressions at once,** sorted by their file names, with one motion and one frame size, so nothing jumps when the label changes.
@@ -39,7 +39,7 @@ The full list with sources is in `docs/research/2026-12-25-tachie-tools.md`. Wha
 - **Talking:** phrases of uneven shapes with pauses.
 - **Export:** one file per expression at rest and one talking, named as their labels, in a ZIP with a text that says how to add them. APNG, or WebP where the browser can write it.
 - **Fit the limit** of a free room, of PRO, or none, and say what was given up.
-- Preset links, undo and redo, English and Japanese, as in the other tools. A demo character is open from the start.
+- Preset links, undo and redo, English and Japanese, as in the other tools.
 
 ## Non-goals (this release)
 
@@ -110,7 +110,7 @@ The project holds the controls, for undo and links (`tool: "tachie"`). Drawings 
 | Risk | What we do |
 |---|---|
 | CCFOLIA treats a file differently from what we read | Make a free account and try the files in a room before the release: size, 差分 in the message window, labels, WebP |
-| Painted portraits with soft shading are heavier than our demo | The fit gives up size when it must. Try 5 real portraits; WebP may be the better default for them |
+| Painted portraits with soft shading are heavier than our test character | The fit gives up size when it must. Try 5 real portraits; WebP may be the better default for them |
 | 差分 with many small changes give a messy mask | The page warns, and the brush limits them. Try 5 real 差分 sets |
 | The motion looks wrong to someone who draws. Its amounts are guesses | Someone who draws watches it and tunes `RISE`, `WIDEN`, `TILT` and `SWAY` in `motion.ts` (and `travel` in `Motion.hs`) |
 | Hair over an eye, glasses, or eyes closed as ＞＜ make a poor half | The artist can add a half drawing of their own |

@@ -16,8 +16,7 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const address = process.argv[2] ?? process.env.SMOKE_URL ?? 'https://amoeba-playground-deploy.pages.dev/riso/';
-const url = new URL('?blank', address).href; // without the demo, which has a check of its own
+const url = process.argv[2] ?? process.env.SMOKE_URL ?? 'https://amoeba-playground-deploy.pages.dev/riso/';
 const PAPER_WHITE = [255, 255, 255];
 const TOLERANCE = 6;
 
@@ -240,7 +239,7 @@ try {
   const half = await picture(true);
   const tab = await context.newPage(); // the page loaded again from the link
   tab.on('pageerror', (e) => consoleErrors.push(String(e)));
-  await tab.goto(link.replace('#', '?blank#'), { waitUntil: 'networkidle' });
+  await tab.goto(link, { waitUntil: 'networkidle' });
   await tab.waitForSelector('text=Open a picture to use them', { timeout: 30000 });
   await open(tab, 'half.png', half);
   await tab.waitForSelector('text=Settings from the link are in', { timeout: 30000 });
@@ -298,19 +297,6 @@ try {
   const toImpactHref = (await toImpact.count()) ? await toImpact.getAttribute('href') : null;
   check('an Impact Frames link opened in Manga / Riso points to Impact Frames', toImpactHref === `/impact/${impactLink}`, String(toImpactHref));
   await inRiso.close();
-
-  phase = 'demo';
-  // Opened plainly, the tool shows a demo until a picture of one's own takes its place.
-  const demo = await context.newPage();
-  demo.on('pageerror', (e) => consoleErrors.push(String(e)));
-  await demo.goto(address, { waitUntil: 'networkidle' });
-  const strip = demo.getByText('This is a demo.');
-  const greeted = await strip.waitFor({ timeout: 60000 }).then(() => demo.locator('.view canvas').waitFor({ timeout: 60000 })).then(() => true, () => false);
-  const canExport = await demo.getByRole('button', { name: 'Export…' }).isEnabled({ timeout: 5000 }).catch(() => false);
-  await demo.setInputFiles('input[type=file]:not([multiple])', { name: 'own.png', mimeType: 'image/png', buffer: Buffer.from(half) });
-  const replaced = await strip.waitFor({ state: 'detached', timeout: 60000 }).then(() => true, () => false);
-  check("the page opens with a demo that can be exported, until one's own picture replaces it", greeted && canExport && replaced, JSON.stringify({ greeted, canExport, replaced }));
-  await demo.close();
 
   const origin = new URL(url).origin;
   const ownCode = (r) => r.method === 'GET' && r.url.startsWith(`${origin}/assets/`) && /\.(js|wasm)$/.test(r.url);

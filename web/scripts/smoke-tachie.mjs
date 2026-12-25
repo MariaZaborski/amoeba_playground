@@ -2,11 +2,11 @@
 //
 //   pnpm -C web smoke:tachie [URL]   (default: the public demo; use http://localhost:4173/tachie/ for a local build)
 //
-// Checks: the page opens with a demo that moves; `?blank` opens it empty; a character and its variants, opened together,
+// Checks: the page opens empty, with a button to choose files; a character and its variants, opened together,
 // go to their places and make it blink and talk; a variant from another canvas is refused with its size; a drawing
 // without a telling name finds its place; painted hair sways; the files for a free CCFOLIA room are APNGs of one size
 // under 1 MB, with a progress bar while they are written; a copied link brings its settings; WebP comes out animated;
-// nothing is sent over the network once the page has loaded (the site's own code and demo drawings are the exception);
+// nothing is sent over the network once the page has loaded (the site's own code is the exception);
 // no CSP errors.
 //
 // Needs Chromium for Playwright (`pnpm -C web exec playwright install chromium`). Exit code 0 when every check
@@ -120,19 +120,17 @@ function unzip(b) {
 
 try {
   await page.goto(url, { waitUntil: 'networkidle' });
-  await page.waitForSelector('text=This is a demo.', { timeout: 60000 });
-  await page.waitForSelector('canvas:not([hidden])');
+  await button('Choose files').waitFor({ timeout: 60000 });
   loaded = true;
-  check('the page opens with a demo that moves', (await pictures(page)) > 3);
-  await button('Talking').click();
-  check('the demo talks', (await pictures(page)) > 3 && (await button('Talking').getAttribute('aria-pressed')) === 'true');
-  await button('Resting').click();
+  check('there is nothing to export before a character is open', await button('Export for CCFOLIA…').isDisabled());
 
-  // A character of one's own takes the demo's place.
   const [base, closed, open] = [await drawing('hero.png'), await drawing('hero_目閉じ.png', { eyes: false }), await drawing('hero_mouth_open.png', { mouth: true })];
-  await pick(button('Open your character'), [open, base, closed]);
-  check('a character of one\'s own replaces the demo', (await page.getByText('This is a demo.').count()) === 0);
+  await pick(button('Choose files'), [open, base, closed]);
   check('variants go to their places by name', (await slot('Eyes closed').innerText()).includes('目閉じ') && (await slot('Mouth open').innerText()).includes('mouth_open'), await status());
+  check('the character moves', (await pictures(page)) > 3);
+  await button('Talking').click();
+  check('it talks', (await pictures(page)) > 3 && (await button('Talking').getAttribute('aria-pressed')) === 'true');
+  await button('Resting').click();
 
   await pick(slot('Eyes half closed'), [await drawing('half.png', { height: 700 })]);
   check('a variant from another canvas is refused, with both sizes', /500 × 700.*500 × 1000/.test(await status()), await status());
@@ -200,8 +198,7 @@ try {
   await page.waitForSelector('text=Link copied.');
   const link = await page.evaluate(() => navigator.clipboard.readText());
   const tab = await context.newPage();
-  await tab.goto(link.replace('/tachie/', '/tachie/?blank'), { waitUntil: 'networkidle' });
-  check('?blank opens an empty page', (await tab.getByRole('button', { name: 'Choose files' }).isVisible()) && (await tab.getByText('This is a demo.').count()) === 0);
+  await tab.goto(link, { waitUntil: 'networkidle' });
   await tab.setInputFiles('input[type=file]', [base]);
   await tab.waitForSelector('canvas:not([hidden])', { timeout: 30000 });
   check('a link brings its settings', (await tab.locator('label', { hasText: 'Breath' }).locator('input').inputValue()) === '0.9');

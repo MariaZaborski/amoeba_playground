@@ -323,7 +323,7 @@ Each tool has at least one competitor; the "Gap" column is the space the suite o
 | Manga / Riso | LlamaGen screentone tools | Manga halftone with DPI, LPI and angle, local in the browser | No paper and ink simulation |
 | Acsta | pokemon-cards-css | Holographic card effect in CSS (GPL-3.0) | Not a tool for acrylic pieces |
 | Acsta | **(updated)** [xTool's Standee and keychain Maker](https://www.atomm.com/creativetools/community/standee-and-keychain-maker) | Contour, white, slotted base, hole, 3D preview, SVG and DXF, for people who cut at home | Its page mentions no video; the look of the acrylic and the turning loop |
-| Living tachie | 動く立ち絵メーカー, 立ち絵ゆらゆらメーカー and others | Breathing, blinking, talking or swaying hair from ¥0 to ¥980 on Booth; compared in `docs/research/2026-12-25-tachie-tools.md` | A face that never stretches, 720 px within 1 MB on our own demo, halves made by the tool, free, in the browser |
+| Living tachie | 動く立ち絵メーカー, 立ち絵ゆらゆらメーカー and others | Breathing, blinking, talking or swaying hair from ¥0 to ¥980 on Booth; compared in `docs/research/2026-12-25-tachie-tools.md` | A face that never stretches, 720 px within 1 MB on a flat-colored test character, halves made by the tool, free, in the browser |
 | Living tachie | にゃんにゃんアニメーカー | CCFOLIA animation in WebP/APNG/GIF; paid, on Booth | Free, web, with cut-in |
 | Living tachie | 立ち絵よろず変換 | Parts and state variants for CCFOLIA (static) | Animation |
 | Living tachie | PNGTuber Plus | PNG avatar with blinking and physics, for streaming | File export |

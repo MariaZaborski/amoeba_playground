@@ -1,10 +1,7 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import type { RisoClient } from '../../core/contract';
-  import DemoStrip from '../../core/DemoStrip.svelte';
   import ProgressBar from '../../core/ProgressBar.svelte';
-  import { demoFile, wantsDemo } from '../../core/demo';
-  import demoPicture from '../../core/demo/riso.png';
   import ExportDialog from '../../core/export/ExportDialog.svelte';
   import { exportAnimated, measureAnimated } from '../../core/export/animated';
   import { animatedBytes, defaultSettings, mp4Bytes, type ExportSettings } from '../../core/export/estimate';
@@ -49,8 +46,6 @@
   let pictureVersion = $state(0); // a new picture, or the GPU came back
   let separatedFor = ''; // the inks and line plate the coverage texture was made for
 
-  let isDemo = $state(false); // the open picture is the app's own
-  let demoComing = $state(wantsDemo());
   let frame = $state(0);
   let original = $state(false);
   let zoom = $state(0);
@@ -341,7 +336,7 @@
 
   // ---------- input ----------
 
-  async function openFile(file: File | null, demo = false) {
+  async function openFile(file: File | null) {
     if (!file || busy || kitOpen) return;
     if (!acceptStill(file.type)) {
       message = t('riso.unsupported');
@@ -352,10 +347,8 @@
     try {
       const size = await probeSize(file);
       const image = await decodeStill(file, async () => size);
-      if (demo && page) return image.close(); // a picture of one's own was faster
       renderer.setPicture(image, image.width, image.height);
       page = { width: image.width, height: image.height };
-      isDemo = demo;
       source = { file, size, small: smallCopy(image) };
       kitPages = [source];
       kitName = nameOf(file);
@@ -367,16 +360,6 @@
     } catch {
       message = t('riso.decodeFailed');
     }
-  }
-
-  async function openDemo() {
-    try {
-      const file = await demoFile(demoPicture, 'demo.png');
-      if (!page) await openFile(file, true);
-    } catch (e) {
-      console.warn('The demo could not be opened.', e);
-    }
-    demoComing = false;
   }
 
   function onDrop(e: DragEvent) {
@@ -420,11 +403,7 @@
       });
     }
     createRisoClient().then((c) => (client = c));
-    takeSharedFile().then((file) => {
-      if (!file && demoComing) return openDemo();
-      demoComing = false;
-      if (file) openFile(file);
-    });
+    takeSharedFile().then((file) => file && openFile(file));
     readHashLink();
     window.addEventListener('hashchange', readHashLink);
 
@@ -466,11 +445,10 @@
         <button type="button" class="primary export" onclick={openExport} disabled={page === null || !frames}>{t('impact.export')}</button>
       {/if}
     </div>
-    {#if page === null || isDemo}<LanguageSwitch />{/if}
+    {#if page === null}<LanguageSwitch />{/if}
   </header>
 
   <section class="stage" aria-label={t('riso.preview')}>
-    {#if isDemo}<DemoStrip open={() => fileInput.click()} formats={t('riso.formats')} disabled={busy} />{/if}
     <div class="view" class:zoomed={zoom > 0}>
       {#if noWebgl}
         <p class="message">{t('riso.noWebgl')}</p>
@@ -484,7 +462,7 @@
         style:width={zoom && output ? `${output.width * ZOOMS[zoom]}px` : null}
         style:height={zoom && output ? `${output.height * ZOOMS[zoom]}px` : null}
       ></canvas>
-      {#if page === null && !noWebgl && !demoComing}
+      {#if page === null && !noWebgl}
         <div class="drop">
           <p class="drop-title">{t('riso.drop')}</p>
           <button type="button" class="primary" onclick={() => fileInput.click()}>{t('riso.chooseFile')}</button>
@@ -508,7 +486,7 @@
         onblur={() => (original = false)}>{t('riso.holdOriginal')}</button
       >
       <button type="button" disabled={page === null} onclick={() => (zoom = (zoom + 1) % ZOOMS.length)}>{zoomLabel}</button>
-      {#if !isDemo}<button type="button" onclick={() => fileInput.click()} disabled={busy}>{t('riso.openAnother')}</button>{/if}
+      <button type="button" onclick={() => fileInput.click()} disabled={busy}>{t('riso.openAnother')}</button>
       {#if progress}
         <ProgressBar
           {...progress}
