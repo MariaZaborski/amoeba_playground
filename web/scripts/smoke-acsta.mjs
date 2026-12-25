@@ -22,7 +22,8 @@
 // passes, 1 when one fails, 2 when Playwright cannot be loaded.
 import { readFileSync } from 'node:fs';
 
-const url = process.argv[2] ?? process.env.SMOKE_URL ?? 'https://amoeba-playground-deploy.pages.dev/acsta/';
+const address = process.argv[2] ?? process.env.SMOKE_URL ?? 'https://amoeba-playground-deploy.pages.dev/acsta/';
+const url = new URL('?blank', address).href; // without the demo, which has a check of its own
 const part = process.argv[3];
 const PARTS = ['piece', 'scenes', 'links', 'export', 'kit', 'extras', 'video', 'clear', 'still', 'trouble'];
 if (part && !PARTS.includes(part)) throw new Error(`no part ${part}: use ${PARTS.join(', ')}`);
@@ -277,6 +278,21 @@ try {
     check('undoing a drag turns the piece back, in one step', (await look(page)).digest === first.digest && (await undo.isDisabled()));
   }
 
+  if (runs('extras')) {
+    phase = 'demo';
+    // Opened plainly, the tool shows a demo until a picture of one's own takes its place.
+    const demo = await context.newPage();
+    demo.on('pageerror', (e) => consoleErrors.push(String(e)));
+    await demo.goto(address, { waitUntil: 'networkidle' });
+    const strip = demo.getByText('This is a demo.');
+    const greeted = await strip.waitFor({ timeout: 60000 }).then(() => demo.locator('canvas[tabindex]:not([hidden])').waitFor({ timeout: 60000 })).then(() => true, () => false);
+    const canExport = await demo.getByRole('button', { name: 'Export…' }).isEnabled({ timeout: 5000 }).catch(() => false);
+    await demo.setInputFiles('input[type=file] >> nth=0', { name: 'own.png', mimeType: 'image/png', buffer: Buffer.from(disc) });
+    const replaced = await strip.waitFor({ state: 'detached', timeout: 60000 }).then(() => true, () => false);
+    check("the page opens with a demo that can be exported, until one's own picture replaces it", greeted && canExport && replaced, JSON.stringify({ greeted, canExport, replaced }));
+    await demo.close();
+  }
+
   if (runs('trouble')) {
     // What the page says when something goes wrong, and only that. The browser's own errors about it do not count.
     const visit = async (before) => {
@@ -424,7 +440,7 @@ try {
     shared.on('pageerror', (e) => consoleErrors.push(`${phase}: ${e}`));
     await shared.goto(new URL('/', url).href, { waitUntil: 'networkidle' });
     const listed = await shared.locator('.tools a').evaluateAll((links) => links.map((a) => a.getAttribute('href')));
-    check('the home page lists Acsta after Manga / Riso', listed.join(' ') === '/impact/ /riso/ /acsta/', listed.join(' '));
+    check('the home page lists the four tools in order', listed.join(' ') === '/impact/ /riso/ /acsta/ /tachie/', listed.join(' '));
     // As the service worker leaves a picture shared to the installed app.
     await shared.evaluate(async (bytes) => {
       const cache = await caches.open('amoeba-share');
@@ -446,7 +462,7 @@ try {
     await source.close();
     const target = await context.newPage();
     target.on('pageerror', (e) => consoleErrors.push(`${phase}: ${e}`));
-    await target.goto(link, { waitUntil: 'networkidle' });
+    await target.goto(link.replace('#', '?blank#'), { waitUntil: 'networkidle' });
     await openPiece(target, 'disc.png', disc);
     check('a copied link gives the same pixels on the same drawing', (await look(target)).digest === sent.digest, `link of ${link.length} characters`);
     await target.close();
@@ -459,7 +475,7 @@ try {
       phase = `${there} link in ${here}`;
       const tab = await context.newPage();
       tab.on('pageerror', (e) => consoleErrors.push(`${phase}: ${e}`));
-      await tab.goto(new URL(`/${here}/${its}`, url).href, { waitUntil: 'networkidle' });
+      await tab.goto(new URL(`/${here}/?blank${its}`, url).href, { waitUntil: 'networkidle' });
       const way = tab.getByRole('link', { name: 'Open it there' });
       await way.waitFor({ timeout: 10000 }).catch(() => {});
       const href = (await way.count()) ? await way.getAttribute('href') : null;
@@ -468,7 +484,7 @@ try {
     }
   }
 
-  const draft = new URL('?draft', url).href; // exports are a third of the size, with one sample per frame
+  const draft = new URL('?blank&draft', url).href; // exports are a third of the size, with one sample per frame
   if (runs('export')) {
     phase = 'export';
     const exporting = await openWith({ turn: 0.4 }, 'disc.png', disc, undefined, draft);

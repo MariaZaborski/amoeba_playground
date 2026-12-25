@@ -21,7 +21,7 @@
     background: #ffe14d;
     color: var(--ink);
   }
-  .demo-strip button { font: inherit; font-size: 1.1rem; font-weight: 900; padding: 0.65rem 1.3rem; border: 2px solid var(--ink); background: var(--ink); color: #fff; cursor: pointer; }
-  .demo-strip button:hover:not(:disabled) { background: #fff; color: var(--ink); }
+  .demo-strip button.primary { font: inherit; font-size: 1.1rem; font-weight: 900; padding: 0.65rem 1.3rem; border: 2px solid var(--ink); background: var(--ink); color: #fff; cursor: pointer; }
+  .demo-strip button.primary:hover:not(:disabled) { background: #fff; color: var(--ink); }
   p { margin: 0; flex: 1 1 16rem; font-size: 0.92rem; }
 </style>

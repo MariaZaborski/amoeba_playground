@@ -7,7 +7,7 @@
 </script>
 
 <div class="progress-row">
-  <p aria-live="polite">{label}</p>
+  <p class="progress" aria-live="polite">{label}</p>
   <div class="track" role="progressbar" aria-label={label} aria-valuemin="0" aria-valuemax="100" aria-valuenow={percent}><span style:width={`${percent}%`}></span></div>
   <p class="percent">{percent}%</p>
   {#if onstop}<button type="button" onclick={onstop}>{t('impact.cancel')}</button>{/if}

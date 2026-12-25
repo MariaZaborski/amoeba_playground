@@ -16,7 +16,8 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const url = process.argv[2] ?? process.env.SMOKE_URL ?? 'https://amoeba-playground-deploy.pages.dev/impact/';
+const address = process.argv[2] ?? process.env.SMOKE_URL ?? 'https://amoeba-playground-deploy.pages.dev/impact/';
+const url = new URL('?blank', address).href; // without the demo, which has a check of its own
 const EXPECTED_FRAMES = 48;
 const EXPECTED_FLASHES = [1, 2, 3, 4]; // 1-based, from the default sakuga preset (contract/presets/sakuga.json)
 
@@ -262,7 +263,7 @@ try {
   const link = await page.evaluate(() => navigator.clipboard.readText());
   const tab = await context.newPage();
   tab.on('pageerror', (e) => consoleErrors.push(String(e)));
-  await tab.goto(link, { waitUntil: 'networkidle' });
+  await tab.goto(link.replace('#', '?blank#'), { waitUntil: 'networkidle' });
   await tab.waitForSelector('text=Open a picture or clip to use them', { timeout: 30000 });
   await tab.setInputFiles('input[type=file]', { name: 'cutout.png', mimeType: 'image/png', buffer: Buffer.from(cutout) });
   await tab.waitForSelector('text=Settings from the link are in', { timeout: 30000 });
@@ -279,6 +280,33 @@ try {
     `${JSON.stringify(got)}, link of ${link.length} characters`,
   );
   await tab.close();
+
+  phase = 'demo';
+  // Opened plainly, the tool shows a demo until a picture of one's own takes its place.
+  const demo = await context.newPage();
+  demo.on('pageerror', (e) => consoleErrors.push(String(e)));
+  await demo.goto(address, { waitUntil: 'networkidle' });
+  const strip = demo.getByText('This is a demo.');
+  const greeted = await strip.waitFor({ timeout: 60000 }).then(() => demo.locator('.frame canvas').waitFor({ timeout: 60000 })).then(() => true, () => false);
+  const canExport = await demo.getByRole('button', { name: 'Export…' }).isEnabled({ timeout: 5000 }).catch(() => false);
+  await demo.setInputFiles('input[type=file][accept*=video]', { name: 'own.png', mimeType: 'image/png', buffer: Buffer.from(cutout) });
+  const replaced = await strip.waitFor({ state: 'detached', timeout: 60000 }).then(() => true, () => false);
+  check("the page opens with a demo that can be exported, until one's own picture replaces it", greeted && canExport && replaced, JSON.stringify({ greeted, canExport, replaced }));
+  await demo.close();
+
+  // A link opened on the demo shows there at once, and stays for the picture that follows.
+  const linked = await context.newPage();
+  linked.on('pageerror', (e) => consoleErrors.push(String(e)));
+  await linked.goto(link, { waitUntil: 'networkidle' });
+  await linked.waitForSelector('text=Settings from the link are in', { timeout: 30000 });
+  const onDemo = await linked.getByLabel('Intensity', { exact: true }).inputValue();
+  await linked.setInputFiles('input[type=file][accept*=video]', { name: 'cutout.png', mimeType: 'image/png', buffer: Buffer.from(cutout) });
+  await linked.getByText('This is a demo.').waitFor({ state: 'detached', timeout: 30000 });
+  await linked.waitForSelector('text=Settings from the link are in', { timeout: 30000 });
+  const onOwn = await linked.getByLabel('Intensity', { exact: true }).inputValue();
+  check("a link opened on the demo goes on to one's own picture", onDemo === '0.35' && onOwn === '0.35', `${onDemo}, then ${onOwn}`);
+  await linked.close();
+
   const origin = new URL(url).origin;
   const ownCode = (r) => r.method === 'GET' && r.url.startsWith(`${origin}/assets/`) && /\.(js|wasm)$/.test(r.url);
   const stray = requestsAfterLoad.filter((r) => !ownCode(r));

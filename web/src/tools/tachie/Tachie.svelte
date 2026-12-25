@@ -624,7 +624,7 @@
   :global(.tachie button:hover:not(:disabled)), :global(.tachie button:active:not(:disabled)), :global(.tachie button.primary), :global(.tachie button[aria-pressed='true']) { background: var(--ink); color: var(--paper); }
   :global(.tachie button.primary:hover:not(:disabled)) { background: var(--paper); color: var(--ink); }
   :global(.tachie button:disabled) { opacity: 0.4; cursor: default; }
-  .export { font-size: 1.05rem; padding: 0.55rem 1.3rem; }
+  .tools .export { font-size: 1.05rem; padding: 0.55rem 1.3rem; }
 
   /* Sliders: a hatched track in a thin ink outline, filled solid ink up to the value, with a square ink thumb. */
   :global(.tachie input[type='range']) { appearance: none; width: 100%; height: 1rem; margin: 0; background: transparent; overflow: hidden; cursor: pointer; }
