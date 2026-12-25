@@ -73,10 +73,10 @@ const drawing = async (name, { eyes = true, mouth = false, height = 1000 } = {})
   ),
 });
 
-/** How many different pictures the preview shows over a while. */
-const pictures = async (on, ms = 2000) => {
+/** Whether the preview goes through several different pictures. A machine without a GPU takes a while to draw them. */
+const moves = async (on) => {
   const seen = new Set();
-  for (const end = Date.now() + ms; Date.now() < end; await on.waitForTimeout(90))
+  for (const end = Date.now() + 30000; seen.size < 4 && Date.now() < end; await on.waitForTimeout(90))
     seen.add(
       await on.evaluate(async () => {
         const c = document.querySelector('canvas');
@@ -86,7 +86,7 @@ const pictures = async (on, ms = 2000) => {
         return Array.from(new Uint8Array(hash), (b) => b.toString(16)).join('');
       }),
     );
-  return seen.size;
+  return seen.size >= 4;
 };
 
 const button = (name) => page.getByRole('button', { name });
@@ -127,9 +127,9 @@ try {
   const [base, closed, open] = [await drawing('hero.png'), await drawing('hero_目閉じ.png', { eyes: false }), await drawing('hero_mouth_open.png', { mouth: true })];
   await pick(button('Choose files'), [open, base, closed]);
   check('variants go to their places by name', (await slot('Eyes closed').innerText()).includes('目閉じ') && (await slot('Mouth open').innerText()).includes('mouth_open'), await status());
-  check('the character moves', (await pictures(page)) > 3);
+  check('the character moves', await moves(page));
   await button('Talking').click();
-  check('it talks', (await pictures(page)) > 3 && (await button('Talking').getAttribute('aria-pressed')) === 'true');
+  check('it talks', await moves(page) && (await button('Talking').getAttribute('aria-pressed')) === 'true');
   await button('Resting').click();
 
   await pick(slot('Eyes half closed'), [await drawing('half.png', { height: 700 })]);
@@ -161,7 +161,7 @@ try {
   await page.locator('label', { hasText: 'Breath' }).locator('input').fill('0');
   await page.locator('label', { hasText: 'Lean' }).locator('input').fill('0');
   await page.waitForTimeout(800);
-  check('it moves with breath and lean at nothing', (await pictures(page)) > 3);
+  check('it moves with breath and lean at nothing', await moves(page));
   await button('Undo').click();
   await button('Undo').click();
   check('Undo puts the sliders back', (await page.locator('label', { hasText: 'Breath' }).locator('input').inputValue()) === '0.5');
@@ -185,8 +185,10 @@ try {
   const plays = await page.evaluate(async (bytes) => {
     const decoder = new ImageDecoder({ data: new Uint8Array(bytes), type: 'image/webp' });
     await decoder.tracks.ready;
-    await decoder.decode({ frameIndex: decoder.tracks.selectedTrack.frameCount - 1 });
-    return decoder.tracks.selectedTrack.frameCount;
+    const { frameCount } = decoder.tracks.selectedTrack;
+    (await decoder.decode({ frameIndex: frameCount - 1 })).image.close();
+    decoder.close();
+    return frameCount;
   }, [...webp]);
   check('and the browser plays it', plays > 10, `${plays} frames`);
   await page.locator('dialog').getByRole('button', { name: 'Close' }).click();
@@ -202,7 +204,7 @@ try {
   await tab.setInputFiles('input[type=file]', [base]);
   await tab.waitForSelector('canvas:not([hidden])', { timeout: 30000 });
   check('a link brings its settings', (await tab.locator('label', { hasText: 'Breath' }).locator('input').inputValue()) === '0.9');
-  check('one drawing alone moves', (await pictures(tab)) > 3);
+  check('one drawing alone moves', await moves(tab));
   await tab.close();
 
   const origin = new URL(url).origin;
