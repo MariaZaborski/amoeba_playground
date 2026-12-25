@@ -368,7 +368,7 @@ Pixels are `width × height × 4` bytes of straight (not premultiplied) RGBA, wr
 
 What the module does with them:
 
-- The palette is a median cut over the sampled pixels (8192 per sample frame), or over the first frame when nothing was sampled. With as many distinct colors as the palette holds or fewer, it is those colors exactly.
+- The palette comes from the sampled pixels (8192 per sample frame), or from the first frame when nothing was sampled: a median cut for GIF, and for APNG the colors with the smallest squared error. With as many distinct colors as the palette holds or fewer, it is those colors exactly.
 - GIF: pixels under half opacity become one transparent index. With transparency every frame is a full image cleared before the next; without, every frame after the first carries only the rectangle that changed. Delays are in centiseconds, carried over so their sum stays on the real length, and never below 2 (browsers slow faster frames down to 10).
 - APNG: frames after the first carry only the changed rectangle, drawn over the frame before (dispose none, blend source). Delays are in 1/10000 s, carried over the same way. Lossless rows take the filter with the smallest sum of absolute values; palette rows are not filtered.
 - A frame identical to the one before is written as one unchanged pixel, so held frames stay small.

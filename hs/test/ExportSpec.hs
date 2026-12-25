@@ -8,7 +8,7 @@ import Amoeba.Export.Crc (adler32, crc32, crc32Update)
 import Amoeba.Export.Deflate (canonicalCodes, deflateRaw, deflateSmall, huffmanLengths, zlibCompress)
 import Amoeba.Export.Encoder
 import Amoeba.Export.Gif (lzwEncode)
-import Amoeba.Export.Quantize (Palette (..), buildPalette, medianCut)
+import Amoeba.Export.Quantize (Palette (..), blue, buildPalette, green, leastError, medianCut, red)
 import Data.Bits (shiftL, testBit, (.&.), (.|.))
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Char8 as BC
@@ -65,6 +65,16 @@ spec = do
       let n = 2 + n0 `mod` 255
           p = medianCut n cs
        in (length p <= n) .&&. (length (nub cs) <= n ==> all (`elem` cs) p)
+    it "keeps the same promise with the least error" $ property $ \(Colors cs) (Small n0) ->
+      let n = 2 + n0 `mod` 255
+          p = leastError n cs
+       in (length p <= n) .&&. (length (nub cs) <= n ==> all (`elem` cs) p)
+    it "keeps flat areas true when thin edges have many colors" $ do
+      let flats = [0xf8b4aaff, 0xffe4d2ff, 0x2e4c66ff, 0x46688fff]
+          edges = [(fromIntegral k * 0x01030500) + 0xff | k <- [0 .. 199 :: Int]]
+          p = leastError 12 (concatMap (replicate 2000) flats ++ edges)
+          off c = minimum [maximum [abs (f c - f q) | f <- [red, green, blue]] | q <- p]
+      map off flats `shouldSatisfy` all (<= 1)
     it "gives GIF a transparent index only when the art has transparent pixels" $ do
       palTransparent (buildPalette True 16 [0xff0000ff, 0x00ff00ff]) `shouldBe` Nothing
       palTransparent (buildPalette True 16 [0xff0000ff, 0x00ff0000]) `shouldBe` Just 1
