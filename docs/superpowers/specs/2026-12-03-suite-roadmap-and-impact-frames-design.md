@@ -206,7 +206,7 @@ Order is the MVP's. No dates are assigned here.
 | 2 | Manga / Riso | Print export path: tiles, progress, ZIP | Spot-ink separation, 1-bit halftone at 600 dpi, grayscale per ink | Speed of 26 million pixels in wasm; measure in a prototype |
 | 3 | Acsta studio | Own core: 3D preview (Three.js, earcut) | Contour, offset, 白版 shrink, hole, base slot, SVG, layered PDF | What 3 to 5 target print shops accept. Non-code work; can start any time |
 | 4 | Tachie | APNG, animated WebP (libwebp wasm) | Blink schedule that closes the loop, quantization to a size target, APNG encoder | File size on real CCFOLIA rooms |
-| 5 | 90s Cel | Little; mostly shaders | 2s/3s rhythm, gate weave, dust seeds | Period-style backgrounds: make or license |
+| 5 | Anime Cel | Little; mostly shaders | 2s/3s rhythm, gate weave, dust seeds | Period-style backgrounds: make or license |
 | 6 | Watercolor | Own core: stateful simulation on float textures | Native reference model for tuning and for checking the shader | Does it look like watercolor; biggest schedule risk |
 | – | Shader EDSL (optional track) | Shaders generated from Haskell at build time | The EDSL | Only if H wants it, any time after milestone 1 |
 

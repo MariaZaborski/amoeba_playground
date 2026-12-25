@@ -1,7 +1,7 @@
 # amoeba_playground
 
 Browser-based micro-tools for artists. Six tools, built in this order:
-Impact Frames → Manga/Riso → Acsta → Tachie → 90s Cel → Watercolor.
+Impact Frames → Manga/Riso → Acsta → Tachie → Anime Cel → Watercolor.
 Full scope, per-tool features and rationale: `docs/mvp-scope.md`. Read the section for a tool before starting work on it.
 
 ## Non-negotiables

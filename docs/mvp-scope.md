@@ -20,14 +20,14 @@ Principles shared by all six:
 | 2 | Manga / Risograph simulator | Production + viral | High as a tool | Separation, halftone, print files |
 | 3 | Acsta studio | Production: 3D preview + print-shop files | High | Geometry, 白版, 面付け, PDF and SVG |
 | 4 | Living tachie (TRPG / CCFOLIA) | TRPG niche, an audience that already buys tools | Medium | Blink schedule, color quantization, APNG |
-| 5 | 90s anime cel | Viral | Medium | 2s/3s rhythm and dust seeds |
+| 5 | Anime Cel | Viral | Medium | 2s/3s rhythm, weave, dust seeds |
 | 6 | Lineart-bounded watercolor | Technical showcase | High | Native reference model for tuning parameters |
 
 **Why this order:** the core is built for animated effects (shaders, loop, encoders), and Acsta barely uses it. Starting with Impact Frames validates the core and distribution with the fastest tool. Acsta comes third, once the Haskell module is running with the riso tool. Watercolor, the biggest schedule risk, comes last.
 
 ## Shared core
 
-Almost every tool uses the same base. For Impact Frames, Cel, Tachie and the riso simulation, each new tool becomes a shader, an interface and a timeline preset. Acsta and Watercolor have their own cores (geometry and 3D; a stateful simulation) and use only input and the encoders.
+Almost every tool uses the same base. For Impact Frames, Anime Cel, Tachie and the riso simulation, each new tool becomes a shader, an interface and a timeline preset. Acsta and Watercolor have their own cores (geometry and 3D; a stateful simulation) and use only input and the encoders.
 
 1. **Input:** drag and drop, Ctrl+V, file picker and Web Share Target on Android. Accepts PNG, JPEG and WebP, preserving alpha.
 2. **Effects pipeline:** a chain of WebGL2 shader passes, with parameters bound to interface controls. Optionally, shaders can be written in a Haskell EDSL that generates GLSL at build time.
@@ -232,7 +232,9 @@ State variants (damage, sepia, silence): 立ち絵よろず変換 already covers
 - **File size:** a long APNG with transparency gets heavy; keep loops short and use the size target above.
 - **Effect name:** avoid "Persona" in the product name and the preset names.
 
-## 5. 90s anime cel
+## 5. Anime Cel
+
+**(updated)** Called "90s anime cel" until 2026-12-25. The corrections below come from `docs/research/2026-12-25-anime-cel.md`; read it before designing this tool.
 
 The MVP simulates the acetate and film of hand-made animation, without VHS. For VHS, ntsc-rs is already the reference and users will be pointed to it.
 
@@ -243,11 +245,11 @@ The MVP simulates the acetate and film of hand-made animation, without VHS. For 
 
 ### Effects
 
-- **Cel shadow:** the shadow the acetate casts on the painted background.
-- **Dust and scratches:** particles and scratches on the cel that change every frame.
-- **Film grain and gate weave:** 16/35mm grain and the frame wobble of the projector.
-- **Telecine color:** the washed-out, faded colors of the transfer to video.
-- **Animation on 2s/3s:** the cel moves a few pixels every 2 or 3 frames, as in hand-drawn animation.
+- **Cel shadow:** **(updated)** the shadow the sheet and its paint cast on the painted background. It was a fault: 1 to 2 px at 1440 px wide when the cel lay flat, much wider when it lifted. Artists may want far more than the real amount.
+- **Dust and scratches:** **(updated)** dirt on the cel stays while its drawing is held and moves with it, dirt on the background stays for the whole cut, and only dirt on the film changes every frame.
+- **Film grain and gate weave:** **(updated)** soft 16/35mm grain, and the slow, slight weave of camera, printer and telecine, about half a pixel at 1440 px wide.
+- **Telecine color:** **(updated)** the lifted, reddish blacks and faded colors of old transfers to video. This is one look among several: 35mm films and remasters are not faded.
+- **Animation on 2s/3s:** **(updated)** each drawing is held for 2 or 3 frames, and swapping the cel shifts it very slightly. A held cel does not drift by itself.
 
 ### Outputs
 
@@ -264,6 +266,7 @@ VHS and analog TV (ntsc-rs), PSD import, and animation of multiple cels.
 
 ### Risks
 
+- **(updated)** **Grain and file size:** in our test, grain made a GIF about 90 times larger. MP4 comes first.
 - **Generated background:** a flat background weakens the effect; it is worth having a few ready-made period-style backgrounds, made or licensed for the tool.
 
 ## 6. Lineart-bounded watercolor
@@ -327,5 +330,5 @@ Each tool has at least one competitor; the "Gap" column is the space the suite o
 | Living tachie | にゃんにゃんアニメーカー | CCFOLIA animation in WebP/APNG/GIF; paid, on Booth | Free, web, with cut-in |
 | Living tachie | 立ち絵よろず変換 | Parts and state variants for CCFOLIA (static) | Animation |
 | Living tachie | PNGTuber Plus | PNG avatar with blinking and physics, for streaming | File export |
-| 90s cel | ntsc-rs | Faithful VHS and analog TV emulation, with a web app | Acetate and film (cel shadow, dust, gate weave) |
+| Anime Cel | ntsc-rs | Faithful VHS and analog TV emulation, with a web app | Acetate and film (cel shadow, dust, gate weave) |
 | Watercolor | Rebelle (desktop, paid) | Painting with watercolor simulation | No web version with lineart as a barrier |
