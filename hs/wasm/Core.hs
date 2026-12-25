@@ -2,10 +2,11 @@
 -- text and gets the result as JSON text, and `readLink` with the presets, the timing and a preset
 -- link to get the link fitted to that timing, and `risoFrames` with a riso request. `cutPlate` also takes pixels:
 -- the page writes them into a buffer from `coreAlloc`, and copies the plate's distance field out with `coreTake`.
+-- `tachieMotion` is to `risoFrames` as `diffMask` is to `cutPlate`, for Living Tachie.
 -- Nothing else lives here (docs/setup-wasm.md).
 module Main (main) where
 
-import Amoeba.Api (cutPlateJson, evaluateJson, readLinkJson, risoFramesJson)
+import Amoeba.Api (cutPlateJson, diffMaskJson, evaluateJson, readLinkJson, risoFramesJson, tachieMotionJson)
 import Control.Exception (SomeException, evaluate, try)
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Lazy as BL
@@ -46,9 +47,17 @@ foreign export javascript "risoFrames sync"
 risoFramesJs :: JSString -> IO JSString
 risoFramesJs request = pure (toText (risoFramesJson (fromText request)))
 
+-- Synchronous and total too.
+foreign export javascript "tachieMotion sync"
+  tachieMotionJs :: JSString -> IO JSString
+
+tachieMotionJs :: JSString -> IO JSString
+tachieMotionJs request = pure (toText (tachieMotionJson (fromText request)))
+
 foreign export javascript "coreAlloc sync" coreAlloc :: Int -> IO (Ptr Word8)
 foreign export javascript "coreFree sync" coreFree :: Ptr Word8 -> IO ()
 foreign export javascript "cutPlate sync" cutPlateJs :: JSString -> Ptr Word8 -> Int -> IO JSString
+foreign export javascript "diffMask sync" diffMaskJs :: JSString -> Ptr Word8 -> Int -> IO JSString
 foreign export javascript "coreTake sync" coreTake :: Ptr Word8 -> IO ()
 
 coreAlloc :: Int -> IO (Ptr Word8)
@@ -57,18 +66,24 @@ coreAlloc = mallocBytes
 coreFree :: Ptr Word8 -> IO ()
 coreFree = free
 
--- | The distance field of the last plate, until the page takes it.
+-- | The distance field of the last plate or the mask of the last comparison, until the page takes it.
 field :: IORef B.ByteString
 field = unsafePerformIO (newIORef B.empty)
 {-# NOINLINE field #-}
 
 -- | An empty text means that it failed for a reason of its own, such as running out of memory.
 cutPlateJs :: JSString -> Ptr Word8 -> Int -> IO JSString
-cutPlateJs request p n = do
+cutPlateJs = withPixels cutPlateJson
+
+diffMaskJs :: JSString -> Ptr Word8 -> Int -> IO JSString
+diffMaskJs = withPixels diffMaskJson
+
+withPixels :: (BL.ByteString -> B.ByteString -> (BL.ByteString, B.ByteString)) -> JSString -> Ptr Word8 -> Int -> IO JSString
+withPixels run request p n = do
   answer <- try $ do
-    alpha <- B.packCStringLen (castPtr p, n)
-    let (result, distances) = cutPlateJson (fromText request) alpha
-    B.length distances `seq` writeIORef field distances
+    pixels <- B.packCStringLen (castPtr p, n)
+    let (result, bytes) = run (fromText request) pixels
+    B.length bytes `seq` writeIORef field bytes
     evaluate (toText result)
   case answer of
     Right text -> pure text
@@ -76,8 +91,8 @@ cutPlateJs request p n = do
 
 coreTake :: Ptr Word8 -> IO ()
 coreTake p = do
-  distances <- readIORef field
-  BU.unsafeUseAsCStringLen distances $ \(from, n) -> copyBytes p (castPtr from) n
+  bytes <- readIORef field
+  BU.unsafeUseAsCStringLen bytes $ \(from, n) -> copyBytes p (castPtr from) n
   writeIORef field B.empty
 
 fromText :: JSString -> BL.ByteString

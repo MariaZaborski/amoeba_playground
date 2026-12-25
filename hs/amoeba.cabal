@@ -45,6 +45,8 @@ library
                     Amoeba.Print.Sheet
                     Amoeba.Print.Vector
                     Amoeba.Riso
+                    Amoeba.Tachie.Diff
+                    Amoeba.Tachie.Motion
                     Amoeba.Timeline
                     Amoeba.Timeline.Curve
                     Amoeba.Timeline.Eval
@@ -68,6 +70,7 @@ test-suite spec
                     PlateSpec
                     PrintSpec
                     RisoSpec
+                    TachieSpec
                     TimelineSpec
                     PathSpec
   build-depends:    amoeba, base, hspec, QuickCheck, aeson, bytestring, text, directory, filepath, containers
@@ -89,7 +92,7 @@ executable amoeba-core
   main-is:          Core.hs
   if arch(wasm32)
     build-depends:  amoeba, base, bytestring, text, ghc-experimental
-    ghc-options:    -no-hs-main -optl-mexec-model=reactor "-optl-Wl,--export=evaluate" "-optl-Wl,--export=readLink" "-optl-Wl,--export=risoFrames" "-optl-Wl,--export=coreAlloc,--export=coreFree,--export=cutPlate,--export=coreTake"
+    ghc-options:    -no-hs-main -optl-mexec-model=reactor "-optl-Wl,--export=evaluate" "-optl-Wl,--export=readLink" "-optl-Wl,--export=risoFrames" "-optl-Wl,--export=coreAlloc,--export=coreFree,--export=cutPlate,--export=diffMask,--export=tachieMotion,--export=coreTake"
   else
     buildable:      False
 
