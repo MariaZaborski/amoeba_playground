@@ -66,6 +66,7 @@ jobs:
       matrix:
         test:
           - smoke http://localhost:4173/impact/
+          - smoke:tachie http://localhost:4173/tachie/
           - smoke:acsta http://localhost:4173/acsta/ piece
           - smoke:acsta http://localhost:4173/acsta/ scenes
           - smoke:acsta http://localhost:4173/acsta/ links
