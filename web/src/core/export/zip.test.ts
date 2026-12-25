@@ -14,6 +14,7 @@ test('zipStore lays out two stored entries correctly', async () => {
   ])).arrayBuffer());
   const view = new DataView(bytes.buffer);
   expect(view.getUint32(0, true)).toBe(0x04034b50); // first local header
+  expect(view.getUint16(6, true)).toBe(0x0800); // names are UTF-8
   expect(view.getUint16(8, true)).toBe(0); // stored
   expect(view.getUint32(14, true)).toBe(crc32(new TextEncoder().encode('hi')));
   const end = bytes.length - 22;

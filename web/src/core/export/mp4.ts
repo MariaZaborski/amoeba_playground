@@ -77,7 +77,7 @@ export interface ExportOptions {
   source?: SourceVideo | null;
   /** Where the sound stops for a held frame, in clip time. */
   audioGaps?: AudioGap[];
-  onProgress?: (done: number, total: number) => void;
+  onProgress?: (done: number, total: number, bytes?: number) => void;
   signal?: AbortSignal;
 }
 
