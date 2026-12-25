@@ -338,9 +338,70 @@ With `close = 4.5`. "Grow by d" keeps the cells within `d` of the set, "shrink b
 
 In the wasm module, the page writes the alpha into memory from `coreAlloc(n)`, calls `cutPlate(requestJson, pointer, n)`, which returns the result as JSON, and copies the field out with `coreTake(pointer)`, `4 · w · h` bytes. `coreFree(pointer)` frees what `coreAlloc` gave.
 
+## Tachie
+
+Living Tachie moves a character's portrait. Three calls give it the motion of a loop, the place of the eyes and the mouth, and how far painted hair sways. No presets are involved. Errors have the same shape as in `evaluate`; as there, text that does not parse as a JSON object with these fields and types is `badJson` at `""`, and unknown extra fields are ignored. Validation follows the order of each table.
+
+### Motion
+
+```
+tachieMotion(request) -> result
+```
+
+```json
+{ "version": 1, "duration": 6000000, "poses": 12, "hold": 0.006, "seed": 7, "breath": 0.5, "lean": 0.3, "wave": 0.5, "blinks": true, "talks": false }
+```
+
+| Field | Rule | Error code |
+|---|---|---|
+| `version` | equals 1 | `badVersion` |
+| `duration` | integer, 3 000 000 to 12 000 000: the loop, in microseconds | `badValue` |
+| `poses` | integer, 2 to 30: body poses a second, at most | `badValue` |
+| `hold` | number, 0 to 0.1: a pose stays until something has moved this far | `badValue` |
+| `seed` | integer, 0 to 4294967295 | `badValue` |
+| `breath`, `lean`, `wave` | number, 0 to 1 | `badValue` |
+| `blinks`, `talks` | boolean | `badJson` |
+
+```
+{ "ok": true, "version": 1, "frames": [{ "timeUs", "breath", "head", "lean", "wave", "eyes", "mouth" }, ...] }
+```
+
+A frame lasts until the next one's `timeUs`, the last until `duration`; no two in a row are the same. The first is the drawing at rest: every amount 0, both lids `"rest"`. The loop closes.
+
+- `breath` and `head` are how full the chest is, 0 to the request's `breath`; the head follows a moment later. `lean` goes from side to side, within ± the request's. `wave` is a place in the sway's cycle, 0 to 1. All are rounded to six decimals.
+- `eyes` and `mouth` are `"rest"` (the base drawing), `"half"` or `"full"` (the variant: closed eyes, open mouth). They change at their own times, between poses if need be, and the body waits meanwhile.
+- `hold` is in units of a head's height, or a quarter of the figure's if that is less. It leaves out the poses that hardly differ, which is most of an animated file's size. What a full amount moves is known to both sides: `travel` in `hs/src/Amoeba/Tachie/Motion.hs`, and `RISE`, `TILT` and `SWAY` in `web/src/tools/tachie/motion.ts`.
+- Blinks start 2 to 5.2 s apart, also across the loop's end; one of them may be a double blink. Speech comes in phrases with pauses, and a mouth shape is never followed by itself.
+
+### Comparing two drawings
+
+```
+diffMask(request, base, variant) -> result, mask
+```
+
+`request` is `{ "version": 1, "width": w, "height": h }`, sides from 1 to 1920 (`badVersion`, `badValue`). `base` and `variant` are straight RGBA, top row first, `4 · w · h` bytes each, or `badValue` at `base` or `variant`.
+
+```
+{ "ok": true, "version": 1, "changed": 0.013, "parts": [{ "box": [x, y, width, height], "line": 311.4 }, ...] }
+```
+
+- A pixel changed when a channel differs by more than 10 of 255, colors taken times alpha. Changes at most about 1/150 of the longer side apart form one part; a part with fewer than `longer side² / 90000` changed pixels is dropped as noise.
+- `changed` is the share of the pixels visible in either drawing that changed. `line` is the row the lids or the lips close on: the darkest line of the variant's part.
+- `mask` is one byte per pixel, how much of the variant shows: 255 on every changed pixel, soft at the edge, and 0 everywhere when no part is left.
+
+### What sways
+
+```
+swayWeights(request, painted, alpha) -> { "ok": true, "version": 1 }, weights
+```
+
+The same `request`. `painted` (128 and more is painted) and the drawing's `alpha` have one byte per pixel, or `badValue` at the field. `weights` has one byte per pixel: 0 at the top of each painted piece and next to anything drawn that was not painted, 255 at the most at its lower end.
+
+In the wasm module, `diffMask` and `swayWeights` work as `cutPlate` does: the page writes the two pictures one after the other into memory from `coreAlloc`, and takes the mask or the weights with `coreTake`, `w · h` bytes.
+
 ## Golden files
 
-`contract/examples/NAME.request.json` is written by hand. `contract/examples/NAME.result.json` is written by the Haskell `golden` command and never by hand. Both test suites load every pair. Integers and strings must match exactly; other numbers within `1e-9`. `contract/links/NAME.input.json` (`{timing, link}`) and `NAME.result.json` work the same way for `readLink`. `contract/riso/NAME.request.json` and `NAME.result.json` work the same way for `risoFrames`. `contract/plate/NAME.input.json` (`{request, alpha}`, where `alpha` is rows of `#` for 255, `+` for 60 and `.` for 0) and `NAME.result.json` work the same way for `cutPlate`; their result also has `fieldCrc`, the CRC-32 of the field's bytes, 0 on an error. `contract/print/NAME.input.json` (`{job, colors, rows}`, a picture as rows of letters with an RGBA color for each; `more` holds the rows of the job's other pictures, `mask` the white mask as rows of `#` for 255 and `.` for 0) and `NAME.result.json` work the same way for print kits, with that picture also as the small copy; their result also has `crcs`, the CRC-32 of every file.
+`contract/examples/NAME.request.json` is written by hand. `contract/examples/NAME.result.json` is written by the Haskell `golden` command and never by hand. Both test suites load every pair. Integers and strings must match exactly; other numbers within `1e-9`. `contract/links/NAME.input.json` (`{timing, link}`) and `NAME.result.json` work the same way for `readLink`. `contract/riso/NAME.request.json` and `NAME.result.json` work the same way for `risoFrames`. `contract/plate/NAME.input.json` (`{request, alpha}`, where `alpha` is rows of `#` for 255, `+` for 60 and `.` for 0) and `NAME.result.json` work the same way for `cutPlate`; their result also has `fieldCrc`, the CRC-32 of the field's bytes, 0 on an error. `contract/print/NAME.input.json` (`{job, colors, rows}`, a picture as rows of letters with an RGBA color for each; `more` holds the rows of the job's other pictures, `mask` the white mask as rows of `#` for 255 and `.` for 0) and `NAME.result.json` work the same way for print kits, with that picture also as the small copy; their result also has `crcs`, the CRC-32 of every file. `contract/tachie/NAME.request.json` and `NAME.result.json` work the same way for `tachieMotion`; `NAME.input.json` holds `{request, colors, base, variant}` for `diffMask`, pictures as rows of letters again, or `{request, painted, drawing}` for `swayWeights`, rows of `#` and `.`; their results also have `maskCrc` or `weightsCrc`, the CRC-32 of the bytes.
 
 ## GIF and APNG export
 

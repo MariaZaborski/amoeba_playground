@@ -2,45 +2,54 @@
 
 Milestone 4, first step. Written 2026-12-24 after a design conversation with H and research on CCFOLIA and similar tools. Scope: section 4 of `docs/mvp-scope.md`. Items marked **(call)** were decided by Claude while writing and are open to change.
 
+**Revised 2026-12-25**, after a second round of research (`docs/research/2026-12-25-tachie-tools.md`) and with the tool built: this text now describes what is there. What changed since the first version: several expressions, swaying hair, a slight lean, halves made by the tool and animated WebP came in; cut-ins moved to a later release; and the facts about CCFOLIA's limits are corrected. The changes are **(call)**s.
+
 ## Why
 
-TRPG players on CCFOLIA use a standing portrait (立ち絵) for their character. A portrait that breathes, blinks and moves its mouth looks alive on the board. Making one by hand takes an animation tool and many tries at fitting the CCFOLIA file limit. The tool we found closest, うごく立ち絵メーカー (¥500, booth 9099140, November 2026), moves one image (breathing, sway, tremble and so on) but does not blink or talk. Blinking and talking from the artist's own 差分, inside the size limit, is what this release adds.
+TRPG players on CCFOLIA use a standing portrait (立ち絵) for their character. A portrait that breathes, blinks and moves its mouth looks alive on the board. Making one by hand takes an animation tool and many tries at fitting the file limit.
+
+When this was first written, no tool we knew blinked and talked. Since 2026-12-20 one does (動く立ち絵メーカー, ¥500), and another sways hair (立ち絵ゆらゆらメーカー, ¥980 for the full version). So this release has to be better at what they leave open:
+
+- **The face never stretches.** The head moves as a whole.
+- **The portrait stays 720 px tall** in a free room's 1 MB, where a rival's own figures end at 431 px. Measured on our flat-colored demo; painted art will need more.
+- **Two drawings are enough** for a soft blink or speech: the tool makes the half closed eyes and the half open mouth from them.
+- **It talks in phrases,** with pauses, not for the whole loop.
+- **All expressions at once,** sorted by their file names, with one motion and one frame size, so nothing jumps when the label changes.
+- **It says what is wrong** with a 差分 (another size, nothing changed, too much changed) and offers a brush to limit it.
+- **Free, in the browser,** and the drawings stay on the machine.
 
 ## What we found
 
-- **CCFOLIA limits.** Free plan: 1 MB per image, 1280×720. PRO: 5 MB, 2560×1440. A file over the limit is recompressed by the server, and an APNG loses its animation. An APNG under the limit is kept as uploaded.
-- **Animated WebP** animates in CCFOLIA according to two user write-ups, while one cut-in guide says WebP is refused. Not settled.
-- **差分 in CCFOLIA** are added under 立ち絵・差分, each with a label. A chat message that ends with the label switches to it (`@label` hides the text). CCFOLIA has no automatic "talking" state and no blinking of its own.
-- **Cut-in.** Started by its title at the end of a chat message. It stays until its sound ends, or until someone clicks outside when it has no sound. Its size and position on screen are not documented. Sold cut-ins are often 500×500.
-- **Sizes.** A board square is 24 px; sides in multiples of 12 or 24 px avoid blur. CCFOLIA's help warns that a portrait much taller than wide gets its top cut off in the message window.
-- **Blink timing** (animators' notes): open, closed, half, open, at about 10 fps, with the eyes open 2 to 3.5 s between blinks and an occasional quick double blink.
-- **Our APNG encoder** already stores only the rectangle that changed since the previous frame (`hs/src/Amoeba/Export/Encoder.hs`). Blinks and mouth flaps are small rectangles. Breathing moves most of the body, so it decides the file size.
+The full list with sources is in `docs/research/2026-12-25-tachie-tools.md`. What shapes the design:
+
+- **Limits.** Free room: 1 MB, 1280×720. PRO: 5 MB, 2560×1440. Since v1.33.5 CCFOLIA makes a larger file smaller and keeps its frames; a file under the limit is kept as it is. So going over costs sharpness, and by one report patches of the picture, not the animation.
+- **Animated WebP** moves in CCFOLIA in two users' tests, though its help does not list it.
+- **Labels.** A message that ends with a label switches the portrait, the longest label wins, and the text from `@` on is hidden. The portrait goes on talking until another label is sent.
+- **Sizes.** A board square is 24 px; sides in multiples of 12 px avoid blur.
+- **An APNG's size** is decided by how many poses it holds. Showing an earlier pose again costs as much as a new one; waiting costs almost nothing.
 
 ## Goals
 
-- Open a transparent PNG (also JPEG and WebP; drop, paste, file picker, Android share) as the **base portrait**.
-- Add the artist's **差分**: eyes closed (needed to blink) and mouth open (needed to talk). Eyes half closed and mouth half open are optional; with them, blinks and speech are smoother. Every 差分 has the base's size, or the page says so.
-- **Find the eyes and mouth automatically** by comparing each 差分 with the base. The artist sees the result and fixes it with a brush when the 差分 has other changes.
-- **Breathing:** the body below a shoulder line stretches slightly up and down on a sine; the head above it rides along without deforming. The page guesses the line; the artist can drag it. One intensity control.
-- **Blinking:** irregular, seeded from the preset, closing the loop without a jump.
-- **Talking:** mouth shapes change every 0.1 to 0.15 s in a seeded order that never shows the same shape twice in a row.
-- **Export a set of 差分**, named to become CCFOLIA labels: `通常.png` (breathes and blinks) and `発言.png` (breathes, blinks and talks), both APNG.
-- **Fit the limit automatically.** The artist picks free (1 MB, at most 720 px tall) or "I have CCFOLIA PRO" (5 MB, 1440 px). The tool lowers colors first, then fps, then size until the file fits, says what it gave up ("128 colors, 10 fps"), and lets the artist change it by hand. Sides are rounded to multiples of 12 px.
-- **Cut-in, last step of the plan:** a highlight band with action lines and the character sliding in, about 2 s, played once. It comes with a silent WAV of the same length, so it leaves the screen on its own; the artist can swap in a sound effect of their own.
-- Preset links, undo and redo, English text with Japanese keys, as in the other tools.
+- Open one or more transparent PNGs (also WebP and JPEG; drop, paste, file picker, Android share). The file names say which is the base and which the 差分: 目閉じ, 半目, 口開け, closed, open and the like. Anything can be moved by hand.
+- **差分:** eyes closed (needed to blink), mouth open (needed to talk), and halves of both, which are optional. Any number of **expressions**, each with its own drawings.
+- **Find the eyes and the mouth** by comparing each 差分 with its base. The artist sees how much changes and can erase what should not.
+- **Breathing:** the chest rises and widens a little, the head rides on it a moment later, and the legs stay still. The page guesses the shoulder line; the artist can move it.
+- **Lean and sway:** a slight lean from side to side, and hair, ribbons and hems that the artist paints over sway from their roots.
+- **Blinking:** irregular, from the seed, sometimes double, closing the loop without a jump.
+- **Talking:** phrases of uneven shapes with pauses.
+- **Export:** one file per expression at rest and one talking, named as their labels, in a ZIP with a text that says how to add them. APNG, or WebP where the browser can write it.
+- **Fit the limit** of a free room, of PRO, or none, and say what was given up.
+- Preset links, undo and redo, English and Japanese, as in the other tools. A demo character is open from the start.
 
 ## Non-goals (this release)
 
-- Animated WebP. It needs libwebp in wasm, a new dependency. Added later if APNG does not fit 1 MB well.
-- Body motions other than breathing (sway, tremble, float).
-- State variants (angry, sad); 立ち絵よろず変換 already does them.
-- A mouth driven by live audio.
-- Separate part files (eyes and mouth as their own PNGs) and layered PSD.
-- MP4 for promotion. Comes after the CCFOLIA outputs work.
+- Cut-ins. A crowded field, and their size and restart have to be tried in a room. When they come: a loop of about 2 s that starts and ends clear, with a sound as long, not a file that plays once.
+- A room ZIP with the character already filled in. It would save registering each 差分, but CCFOLIA does not document the format.
+- Other body motions (hop, tremble, float), state variants, a mouth driven by live audio, layered PSD, MP4.
 
 ## Anti-goals
 
-- A file that CCFOLIA recompresses: losing the animation is the worst outcome, worse than fewer colors.
+- A file that CCFOLIA makes smaller and blurrier.
 - A face that stretches when the character breathes.
 - A blink on a fixed beat, or a loop whose seam you can see.
 - Any name or look taken from Persona.
@@ -49,8 +58,9 @@ TRPG players on CCFOLIA use a standing portrait (立ち絵) for their character.
 
 - Client-side only. The portrait never leaves the machine.
 - Same preset and seed, same frames and same files.
-- Timeline math in Haskell: the blink, mouth and breathing values for each frame come from Haskell; shaders only draw them.
-- No flashes in the tachie loops. The cut-in follows the 3 flashes per second rule.
+- Timeline math in Haskell: the blink, mouth and body values for each frame come from Haskell; shaders only draw them.
+- No flashes.
+- No new packages.
 - Not yet tested in a real CCFOLIA room: we have no account. A free account is needed before the release (see Risks).
 
 ## Approaches considered
@@ -59,62 +69,52 @@ TRPG players on CCFOLIA use a standing portrait (立ち絵) for their character.
 
 **What to export.** (a) A set of 差分 files to switch by label. (b) One file with everything, where the mouth moves even when the character is quiet. Chosen: **(a)**, because it matches how CCFOLIA switches portraits.
 
+**How to move the body.** (a) Stretch the whole picture. (b) Move the chest and carry the head along, with painted places that sway. (c) A mesh with bones, as Live2D. Chosen: **(b)** **(call)**: (a) is what makes rivals' faces stretch, and (c) asks the artist to rig.
+
 **Fitting the limit.** (a) Automatic, in a fixed order, with a note and manual override. (b) Manual controls with a live size estimate, as Impact Frames' export. (c) Automatic only. Chosen: **(a)**: the artist gets a file that works without knowing what fps or a palette is, and still has a way out.
 
 ## Design
 
 ### Where it lives
 
-- `web/src/tools/tachie/`: page, controls, brush, breathing shader, export. Reuses the frame source, recorder, export dialog pieces, `zip.ts` and Impact Frames' brush (`web/src/tools/impact/mask.ts`, `paint.ts`).
-- `hs/src/Amoeba/Tachie/`: 差分 comparison, schedules, fit search.
-- `contract/tachie/`: request and result types with golden examples, as `contract/riso/`.
+- `web/src/tools/tachie/`: page, drawings, controls, brush, shaders, fit and export. The brush, the encoders and `zip.ts` are shared with the other tools.
+- `hs/src/Amoeba/Tachie/`: `Motion.hs`, `Diff.hs`, `Sway.hs`.
+- `contract/tachie/`: golden examples. The three calls are described under "Tachie" in `contract/README.md`.
 
-### What Haskell computes (contract change)
+### What Haskell computes
 
-1. **`diffMask`**: base and one 差分 as RGBA bytes in; a mask and its bounding box out. A pixel counts as changed when its color or alpha differs by more than a small threshold **(call: about 8 of 255 per channel)**. Isolated specks (compression noise) are dropped, and the edge is softened by 1 to 2 px so the 差分 blends in. Property: every pixel that differs by more than the threshold, outside dropped specks, is inside the mask.
-2. **`tachieTimeline`**: loop length, fps, seed, breathing intensity and shoulder line, and which drawings exist; one entry per frame out, with the breathing phase (a stretch amount), which eye drawing (open, half, closed) and which mouth drawing (closed, half, open; 発言 only). Properties:
-   - The loop closes: frame after the last equals the first.
-   - Gaps between blinks stay within bounds (**call:** 2 to 5 s, with a double blink at most once per loop).
-   - The mouth never shows the same drawing on two shape changes in a row.
-   - The same request gives the same frames.
-3. **Fit to limit**: given the frames' size and the limit, the export tries settings in the fixed order (colors, then fps, then scale) with the existing encoder, and stops at the first file that fits. Property: the chosen file is never over the limit. Where the search runs (one call in the export module, or a loop on the page calling the encoder) is left to the builder.
+1. **`tachieMotion`**: the frames of a loop: how full the chest is, where the head is, the lean, the sway's place in its cycle, and which eye and mouth drawing shows. Properties: the loop closes; blinks are 2 to 5.2 s apart, also across the seam; a mouth shape never follows itself; the same request gives the same frames.
+2. **`diffMask`**: where a 差分 differs, as a mask and as parts with the line each closes on. Specks are dropped. Property: every changed pixel of a part that is kept shows in full.
+3. **`swayWeights`**: how freely each painted pixel sways: not at all at its root and beside anything unpainted, most at its tip.
 
-Changing the contract touches both sides in the same PR, as usual.
+### Drawing
 
-### Rendering
+`compose.frag` puts the 差分 over the base through their masks. A half closed eye is the open one pressed towards the lid's line over the closed one, and a half open mouth likewise; fading between two drawings would show both. `warp.frag` then moves the result, from the full drawing to the output in one step so that lines stay sharp. Drawings are read at 1920 px at most, which every WebGL2 GPU takes.
 
-The page draws each frame on the GPU from the base, the 差分 cut by their masks, and the timeline entry: the 差分 for the current eye and mouth drawings over the base, then the breathing stretch below the shoulder line, anchored at the feet. The downloaded APNG is encoded in Haskell from these frames, as Impact Frames' exports are.
+### Fit
+
+The page draws a few frames at each setting and measures them, then writes whole files at the first setting that should fit, and goes on if one turns out too large. Order: fewer in-between poses and fewer colors in turn, and the picture's size last, since a small portrait looks blurred on the board. The limits leave some room: 950 kB and 4.75 MB. All files of a set share the settings.
 
 ### Export
 
-- A ZIP with `通常.png` and `発言.png`, or each file alone. A short note says how to add them in CCFOLIA (立ち絵・差分, with these labels).
-- Cut-in: `カットイン.png` plus `カットイン.wav` (silence, 8 kHz mono, written by the page without a library).
-- The result line shows size and what was given up, for example "980 KB · 128 colors · 10 fps".
+- `living-tachie.zip`, for example with `通常.png`, `発言.png`, `笑顔.png`, `笑顔_発言.png` and a text with the labels (`@通常` and so on), or the one file alone.
+- Files are written in workers, up to three at a time, with a progress bar and a way to stop.
+- WebP is written with the browser's encoder and our own container (`web/src/core/export/webp.ts`). Safari cannot encode it and offers APNG only.
 
 ### Project and links
 
-The project holds the controls (shoulder line, intensity, loop length, seed, limit) and the brush fixes, saved as JSON for undo and links (`tool: "tachie"`). Images are never in a link.
+The project holds the controls, for undo and links (`tool: "tachie"`). Drawings and painted places are never in a link.
 
 ## Risks
 
 | Risk | What we do |
 |---|---|
-| Breathing makes the file too big for 1 MB. Rough guess: 400×720 at 12 fps over 6 s is 72 frames; at 20 to 40 KB per frame of body it does not fit. | **First step of the plan:** encode test APNGs from real portraits and measure. Then set the default fps and loop length, and decide whether breathing uses fewer distinct poses repeated through the loop. |
-| CCFOLIA treats a file differently from what we read (size, animation, cut-in placement) | Make a free CCFOLIA account and test the outputs in a room before the release. The cut-in canvas size is decided after that test. |
-| 差分 with many small changes give a messy mask | Try 5 real 差分 sets; the brush fix is part of the first release, not an extra. |
-
-## Left to the builder
-
-- Shader structure and uniforms.
-- Exact thresholds, speck size and edge softening for `diffMask`, within the properties above.
-- Default loop length and fps, after the measurement.
-- Test split. At least: property and golden tests for `diffMask` and `tachieTimeline`; a test that fit-to-limit never returns a file over the limit; unit tests for project and links; a smoke check that the two files download with the right names and nothing is sent after load.
-
-## Work split
-
-- **H (hs/):** `diffMask`, `tachieTimeline`, the fit search and any encoder change it needs.
-- **W (web/):** page, 差分 upload, shoulder line, brush fix, breathing shader, export screen, cut-in drawing.
+| CCFOLIA treats a file differently from what we read | Make a free account and try the files in a room before the release: size, 差分 in the message window, labels, WebP |
+| Painted portraits with soft shading are heavier than our demo | The fit gives up size when it must. Try 5 real portraits; WebP may be the better default for them |
+| 差分 with many small changes give a messy mask | The page warns, and the brush limits them. Try 5 real 差分 sets |
+| The motion looks wrong to someone who draws. Its amounts are guesses | Someone who draws watches it and tunes `RISE`, `WIDEN`, `TILT` and `SWAY` in `motion.ts` (and `travel` in `Motion.hs`) |
+| Hair over an eye, glasses, or eyes closed as ＞＜ make a poor half | The artist can add a half drawing of their own |
 
 ## Done when
 
-The build, typecheck, tests, wasm build and smoke check pass, both files load and animate in a real CCFOLIA room on the free plan, and W has tried the page with their own portraits.
+The build, typecheck, tests, wasm build and smoke check pass (done), the files load and move in a real CCFOLIA room on the free plan (open), and W has tried the page with their own portraits (open).
