@@ -26,6 +26,24 @@ library
                     Amoeba.Plate.Distance
                     Amoeba.Plate.Grid
                     Amoeba.Plate.Outline
+                    Amoeba.Print.Acsta
+                    Amoeba.Print.Book
+                    Amoeba.Print.Color
+                    Amoeba.Print.Fogra39
+                    Amoeba.Print.Gracol
+                    Amoeba.Print.Image
+                    Amoeba.Print.Kit
+                    Amoeba.Print.Lettering
+                    Amoeba.Print.Path
+                    Amoeba.Print.Pdf
+                    Amoeba.Print.Png
+                    Amoeba.Print.Psd
+                    Amoeba.Print.Raster
+                    Amoeba.Print.Riso
+                    Amoeba.Print.Separation
+                    Amoeba.Print.Session
+                    Amoeba.Print.Sheet
+                    Amoeba.Print.Vector
                     Amoeba.Riso
                     Amoeba.Timeline
                     Amoeba.Timeline.Curve
@@ -48,6 +66,7 @@ test-suite spec
                     HashSpec
                     LinkSpec
                     PlateSpec
+                    PrintSpec
                     RisoSpec
                     TimelineSpec
                     PathSpec
@@ -83,5 +102,17 @@ executable amoeba-export
   if arch(wasm32)
     build-depends:  amoeba, base, bytestring, text, ghc-experimental
     ghc-options:    -no-hs-main -optl-mexec-model=reactor "-optl-Wl,--export=exportAlloc,--export=exportFree,--export=exportBegin,--export=exportSample,--export=exportFrame,--export=exportFinish,--export=exportTake,--export=exportError"
+  else
+    buildable:      False
+
+-- The maker of print kits, loaded only when someone asks for one. Built only for wasm32 by build-wasm.sh, like
+-- amoeba-core.
+executable amoeba-print
+  import:           shared
+  hs-source-dirs:   wasm
+  main-is:          Print.hs
+  if arch(wasm32)
+    build-depends:  amoeba, base, bytestring, text, ghc-experimental
+    ghc-options:    -no-hs-main -optl-mexec-model=reactor "-optl-Wl,--export=printAlloc,--export=printFree,--export=printSides,--export=printPlan,--export=printBegin,--export=printNext,--export=printTake,--export=printError"
   else
     buildable:      False

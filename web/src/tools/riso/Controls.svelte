@@ -63,40 +63,49 @@
   </label>
 {/snippet}
 
+{#snippet inkRow(ink: InkId | null, slot: number, label: string, needed: boolean, onink: (value: string) => void)}
+  <div class="ink">
+    <span class="chip" class:empty={ink === null} style:background={ink ? inkHex(ink) : 'transparent'}></span>
+    <select aria-label={label} value={ink ?? ''} onchange={(e) => onink(e.currentTarget.value)}>
+      {#if !needed}<option value="">{t('riso.inkNone')}</option>{/if}
+      {#each INKS as option (option.id)}
+        <option value={option.id}>{t(`riso.ink.${option.id}`)}</option>
+      {/each}
+    </select>
+    <input
+      type="range"
+      min="0"
+      max="1.3"
+      step="0.01"
+      disabled={ink === null}
+      aria-label={t('riso.density').replace('{ink}', label)}
+      value={project.density[slot]}
+      oninput={(e) => onpreview(density(slot, Number(e.currentTarget.value)))}
+      onchange={(e) => oncommit(density(slot, Number(e.currentTarget.value)))}
+    />
+  </div>
+{/snippet}
+
 <fieldset class="group">
   <legend>{t('riso.inks')}</legend>
   {#each project.inks as ink, slot (slot)}
-    <div class="ink">
-      <span class="chip" class:empty={ink === null} style:background={ink ? inkHex(ink) : 'transparent'}></span>
-      <select aria-label={t('riso.inkSlot').replace('{n}', String(slot + 1))} value={ink ?? ''} onchange={(e) => setInk(slot, e.currentTarget.value)}>
-        {#if slot > 0}<option value="">{t('riso.inkNone')}</option>{/if}
-        {#each INKS as option (option.id)}
-          <option value={option.id}>{t(`riso.ink.${option.id}`)}</option>
+    {@render inkRow(ink, slot, t('riso.inkSlot').replace('{n}', String(slot + 1)), slot === 0, (value) => setInk(slot, value))}
+  {/each}
+  <span class="name">{t('riso.lineInk')}</span>
+  {@render inkRow(project.lineInk, 3, t('riso.lineInk'), false, (value) => set({ lineInk: value === '' ? null : (value as InkId) }))}
+  <p class="note">{t('riso.lineInkNote')}</p>
+  {#if project.lineInk === null}
+    <label>
+      <span class="name">{t('riso.linePlate')}</span>
+      <select value={String(project.linePlate)} onchange={(e) => setLinePlate(e.currentTarget.value)}>
+        <option value="darkest">{t('riso.linePlate.darkest')}</option>
+        <option value="none">{t('riso.linePlate.none')}</option>
+        {#each project.inks as ink, slot (slot)}
+          {#if ink}<option value={String(slot)}>{t(`riso.ink.${ink}`)}</option>{/if}
         {/each}
       </select>
-      <input
-        type="range"
-        min="0"
-        max="1.3"
-        step="0.01"
-        disabled={ink === null}
-        aria-label={t('riso.density').replace('{n}', String(slot + 1))}
-        value={project.density[slot]}
-        oninput={(e) => onpreview(density(slot, Number(e.currentTarget.value)))}
-        onchange={(e) => oncommit(density(slot, Number(e.currentTarget.value)))}
-      />
-    </div>
-  {/each}
-  <label>
-    <span class="name">{t('riso.linePlate')}</span>
-    <select value={String(project.linePlate)} onchange={(e) => setLinePlate(e.currentTarget.value)}>
-      <option value="darkest">{t('riso.linePlate.darkest')}</option>
-      <option value="none">{t('riso.linePlate.none')}</option>
-      {#each project.inks as ink, slot (slot)}
-        {#if ink}<option value={String(slot)}>{t(`riso.ink.${ink}`)}</option>{/if}
-      {/each}
-    </select>
-  </label>
+    </label>
+  {/if}
   {@render slider('lineTexture', t('riso.lineTexture'), 0, 1, 0.01, percent)}
   <p class="note">{t('riso.inksNote')}</p>
 </fieldset>
@@ -125,6 +134,8 @@
   {@render slider('grain', t('riso.grain'), 0, 1, 0.01, percent)}
   {@render slider('uneven', t('riso.uneven'), 0, 1, 0.01, percent)}
   {@render slider('fibre', t('riso.fibre'), 0, 1, 0.01, percent)}
+  {@render slider('machine', t('riso.machine'), 0, 1, 0.01, percent)}
+  <p class="note">{t('riso.machineNote')}</p>
   <button type="button" onclick={onreroll}>{t('riso.printAgain')}</button>
 </fieldset>
 

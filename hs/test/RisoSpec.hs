@@ -16,7 +16,7 @@ genRequest = do
   m <- choose (0, 16)
   folds <- choose (0, 1)
   tears <- choose (0, 1)
-  inks <- chooseInt (1, 3)
+  inks <- chooseInt (1, 4)
   linePlate <- chooseInt (-1, inks - 1)
   pure (RisoRequest seed wearSeed frames m folds tears inks linePlate)
 

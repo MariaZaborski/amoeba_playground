@@ -7,18 +7,25 @@
   import { canvasToPng, estimateZipBytes, exportFrames } from '../../core/export/frames';
   import { encodableCodecs, exportMp4, type ExportResult, type VideoCodecChoice } from '../../core/export/mp4';
   import { createHistory, undoKey } from '../../core/history';
+  import KitDialog from '../../core/print/KitDialog.svelte';
+  import type { KitSource } from '../../core/print/maker';
+  import { loadSettings, nameOf, saveSettings } from '../../core/print/settings';
   import LanguageSwitch from '../../core/i18n/LanguageSwitch.svelte';
   import { t } from '../../core/i18n';
   import { LINK_PREFIX, decodeLink, encodeLink, linkTool } from '../../core/link';
   import { createPlateClient, followPlate, type PlateAnswer } from '../../core/plate';
-  import { acceptStill, decodeStill, fileFromEvent } from '../../core/still';
+  import { acceptStill, decodeStill, fileFromEvent, probeSize } from '../../core/still';
   import { takeSharedFile } from '../../pwa/shared';
-  import { prepareDrawing, type Drawing } from './drawing';
+  import { prepareDrawing, withBack, type Drawing } from './drawing';
   import Controls from './Controls.svelte';
   import { exportFormats, exportTiming } from './export';
+  import { FILES, KIT_CHECKS, PROFILES, acstaJob, defaultKit, profileOf, sourceCrop, type AcstaKit, type ProfileId } from './kit';
+  import KitOptions from './KitOptions.svelte';
   import { RANGES, linkJson, projectFromLink } from './link';
   import { defaultProject, frameSize, plateRequest, stepTo, type AcstaProject } from './project';
   import { createRenderer, nextScale, type AcstaRenderer, type PieceData } from './renderer';
+  import { maskBytes } from './white';
+  import WhiteBrush from './WhiteBrush.svelte';
 
   const reducedMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   const SPIN = 0.6; // radians per second
@@ -38,9 +45,17 @@
 
   let canvas: HTMLCanvasElement;
   let fileInput: HTMLInputElement;
+  let extraInput: HTMLInputElement;
+  let extraFor: 'back' | 'base' = 'back';
   let renderer: AcstaRenderer | null = null;
   let client = $state.raw<PlateClient | null>(null);
-  let drawing = $state.raw<(Drawing & { number: number }) | null>(null);
+  interface Source { file: File; natural: { width: number; height: number } }
+  type OpenDrawing = Drawing & Source & { number: number };
+  let drawing = $state.raw<OpenDrawing | null>(null);
+  let backDrawing = $state.raw<OpenDrawing | null>(null); // the back's own, if it has one
+  let basePicture = $state.raw<(Source & { art: OffscreenCanvas }) | null>(null);
+  let whiteMask = $state.raw<OffscreenCanvas | null>(null);
+  let brushOpen = $state(false);
   let piece = $state.raw<PieceData | null>(null); // the last plate cut, which stays on screen while the next is
   let answered = $state(''); // the request `piece` answers
   let pieceVersion = 0;
@@ -64,6 +79,11 @@
   let progress = $state<{ done: number; total: number } | null>(null);
   let exportAbort: AbortController | null = null;
 
+  const KIT_KEY = 'amoeba-kit-acsta';
+  let kitOpen = $state(false);
+  let kit = $state.raw<AcstaKit>(loadSettings(KIT_KEY, defaultKit(), KIT_CHECKS));
+  let kitName = $state('');
+
   let linkNote = $state('');
   let otherTool = $state<string | null>(null); // where another tool's link opened here belongs
   let linkToCopy = $state<string | null>(null); // shown for copying by hand when the clipboard refused
@@ -76,7 +96,8 @@
   });
   const busy = $derived(progress !== null); // an export is drawing
   // From opening the export dialog to the end of the export, the canvas is the export's and the piece stays as it is.
-  const locked = $derived(exportOpen || busy);
+  // So it does while the print kit or the white brush is open.
+  const locked = $derived(exportOpen || kitOpen || brushOpen || busy);
   const exportSize = $derived(draft ? { width: frame.width / 3, height: frame.height / 3 } : frame);
   const bridges = $derived(piece?.plate.bridges ?? 0);
 
@@ -127,14 +148,20 @@
 
   // ---------- the plate ----------
 
+  // What the plate is cut from. An undone choice of the back's picture may come back after the picture is gone.
+  const back = $derived(project.back === 'own' && !backDrawing ? 'same' : project.back);
+  const ownBack = $derived(back === 'own' ? backDrawing : null);
+  const sides = $derived(drawing && ownBack ? withBack(drawing, ownBack) : null);
+  const shape = $derived(drawing && { number: `${drawing.number}.${ownBack?.number ?? 0}`, art: drawing.art, back: sides?.back ?? null, grid: sides?.grid ?? drawing.grid, quickGrid: sides?.quickGrid ?? drawing.quickGrid });
+
   const ask = $derived(client ? followPlate(client, onPlate) : null);
   // A slider that is still moving asks for a quicker plate; letting go asks for the final one.
-  const sliding = $derived(drawing !== null && JSON.stringify(plateRequest(project, drawing.grid)) !== JSON.stringify(plateRequest(committed, drawing.grid)));
-  const grid = $derived(sliding ? drawing?.quickGrid : drawing?.grid);
-  // The drawing's number and the request: the first tells an answer for this drawing from one for the drawing before.
-  const wanted = $derived(grid ? `${drawing!.number} ${JSON.stringify(plateRequest(project, grid))}` : null);
+  const sliding = $derived(shape !== null && JSON.stringify(plateRequest(project, shape.grid)) !== JSON.stringify(plateRequest(committed, shape.grid)));
+  const grid = $derived(sliding ? shape?.quickGrid : shape?.grid);
+  // The drawings' numbers and the request: the first tells an answer for this drawing from one for the drawing before.
+  const wanted = $derived(grid ? `${shape!.number} ${JSON.stringify(plateRequest(project, grid))}` : null);
   // From choosing a file until its plate is cut, or cannot be.
-  const waiting = $derived(opening || (drawing !== null && !noCore && !cutFailed && !answered.startsWith(`${drawing.number} `)));
+  const waiting = $derived(opening || (shape !== null && !noCore && !cutFailed && !answered.startsWith(`${shape.number} `)));
   const ready = $derived(piece !== null && answered === wanted && !sliding && !opening);
 
   $effect(() => {
@@ -142,10 +169,10 @@
   });
 
   function onPlate(key: string, answer: PlateAnswer | null) {
-    if (!drawing || !key.startsWith(`${drawing.number} `)) return;
+    if (!shape || !key.startsWith(`${shape.number} `)) return;
     cutFailed = !answer?.result.ok;
     if (!answer?.result.ok || !answer.field) return;
-    piece = { art: drawing.art, field: answer.field, plate: answer.result };
+    piece = { art: shape.art, back: shape.back, field: answer.field, plate: answer.result };
     renderer?.setPiece(piece);
     answered = key;
     pieceVersion++;
@@ -276,6 +303,31 @@
     }
   }
 
+  // ---------- print kit ----------
+
+  // The drawing in its own file, at the file's full size.
+  const art = $derived(drawing && sourceCrop(drawing.crop, drawing.natural));
+  const backArt = $derived(ownBack && sourceCrop(ownBack.crop, ownBack.natural));
+  const base = $derived(project.piece === 'standee' ? basePicture : null);
+  const pictures = $derived.by(() => {
+    if (!drawing || !art) return null;
+    const size = ({ width, height }: { width: number; height: number }) => ({ width, height });
+    // Without white, one print shows on both sides.
+    const twice = back === 'same' && project.white > 0;
+    const sources: KitSource[] = [{ file: drawing.file, crop: art }];
+    if (ownBack && backArt) sources.push({ file: ownBack.file, crop: backArt });
+    else if (twice) sources.push({ file: drawing.file, crop: art, mirrored: true });
+    if (base) sources.push({ file: base.file, crop: { x: 0, y: 0, ...base.natural } });
+    if (whiteMask) sources.push({ pixels: maskBytes(whiteMask) });
+    return { sources, sizes: { art: size(art), back: backArt ? size(backArt) : twice ? size(art) : null, baseArt: base && size(base.natural), whiteMask: whiteMask && size(whiteMask) } };
+  });
+  const smalls = $derived(shape ? [shape.grid.alpha] : []);
+
+  function setKit(next: AcstaKit) {
+    kit = next;
+    saveSettings(KIT_KEY, next);
+  }
+
   // ---------- export ----------
 
   /** Draws the project as it was when the export or estimate started, until the signal is aborted. */
@@ -400,26 +452,79 @@
       return;
     }
     if (!renderer) return;
+    await reading(async (number) => {
+      const next = await readDrawing(file, number);
+      if (!next || number !== opened) return;
+      drawing = next;
+      // The back and the painted white belong to the drawing before.
+      backDrawing = null;
+      whiteMask = null;
+      showExtras();
+      if (project.back === 'own') commit({ ...project, back: 'same' });
+      kitName = nameOf(file);
+      if (linkNote === t('acsta.link.waiting')) linkNote = '';
+    });
+  }
+
+  /** Runs `read` as the newest file being opened, and says when that fails. */
+  async function reading(read: (number: number) => Promise<void>) {
     const number = ++opened;
     opening = true;
     message = '';
+    cutFailed = false;
     try {
-      const image = await decodeStill(file);
-      const next = prepareDrawing(image);
-      image.close();
-      if (number !== opened) return;
-      if (!next) {
-        message = t('acsta.empty');
-        return;
-      }
-      drawing = { ...next, number };
-      cutFailed = false;
-      if (linkNote === t('acsta.link.waiting')) linkNote = '';
+      await read(number);
     } catch {
       if (number === opened) message = t('acsta.decodeFailed');
     } finally {
       if (number === opened) opening = false;
     }
+  }
+
+  /** Null, with a message, when nothing in the picture is visible. */
+  async function readDrawing(file: File, number: number): Promise<OpenDrawing | null> {
+    const natural = await probeSize(file);
+    const image = await decodeStill(file, async () => natural);
+    const next = prepareDrawing(image);
+    image.close();
+    if (!next && number === opened) message = t('acsta.empty');
+    return next && { ...next, number, file, natural };
+  }
+
+  function chooseExtra(which: 'back' | 'base') {
+    extraFor = which;
+    extraInput.click();
+  }
+
+  async function openExtra(file: File | null) {
+    if (!file || locked || !drawing) return;
+    if (!acceptStill(file.type)) {
+      message = t('acsta.unsupported');
+      return;
+    }
+    const which = extraFor;
+    await reading(async (number) => {
+      if (which === 'back') {
+        const next = await readDrawing(file, number);
+        if (!next || number !== opened) return;
+        backDrawing = next;
+        commit({ ...project, back: 'own' });
+        return;
+      }
+      const natural = await probeSize(file);
+      const image = await decodeStill(file, async () => natural);
+      const canvas = new OffscreenCanvas(image.width, image.height);
+      canvas.getContext('2d')!.drawImage(image, 0, 0);
+      image.close();
+      if (number !== opened) return;
+      basePicture = { art: canvas, file, natural };
+      showExtras();
+    });
+  }
+
+  function showExtras() {
+    renderer?.setExtras({ mask: whiteMask, baseArt: basePicture?.art ?? null });
+    pieceVersion++;
   }
 
   function onDrop(e: DragEvent) {
@@ -522,6 +627,7 @@
         </p>
         <button type="button" onclick={() => exportAbort?.abort()}>{t('impact.cancel')}</button>
       {:else}
+        <button type="button" disabled={!ready} onclick={() => (kitOpen = true)}>{t('kit.open')}</button>
         <button type="button" class="primary" disabled={!ready} onclick={openExport}>{t('impact.export')}</button>
       {/if}
       <div class="status" role="status">
@@ -535,7 +641,24 @@
   </section>
 
   <aside class="controls">
-    <Controls {project} disabled={busy} onpreview={preview} oncommit={commit} />
+    <Controls
+      {project}
+      {back}
+      stand={piece?.plate.stand ?? null}
+      disabled={busy}
+      hasDrawing={drawing !== null}
+      backFile={backDrawing?.file.name ?? null}
+      baseFile={basePicture?.file.name ?? null}
+      painted={whiteMask !== null}
+      onpreview={preview}
+      oncommit={commit}
+      onpicture={chooseExtra}
+      onbrush={() => (brushOpen = true)}
+      onbareBase={() => {
+        basePicture = null;
+        showExtras();
+      }}
+    />
     <fieldset class="group">
       <legend>{t('acsta.share')}</legend>
       <div class="row"><button type="button" onclick={copyLink}>{t('acsta.link.copy')}</button></div>
@@ -563,6 +686,36 @@
     formats={exportFormats(project)}
   />
 
+  {#if drawing}
+    <WhiteBrush
+      bind:open={brushOpen}
+      art={drawing.art}
+      mask={whiteMask}
+      onchange={(next) => {
+        whiteMask = next;
+        showExtras();
+      }}
+    />
+  {/if}
+
+  {#if shape && pictures}
+    <KitDialog
+      bind:open={kitOpen}
+      bind:name={kitName}
+      profiles={Object.keys(PROFILES)}
+      profile={profileOf(kit)}
+      onprofile={(id) => setKit({ ...kit, ...PROFILES[id as ProfileId] })}
+      fileTypes={FILES}
+      chosen={kit.files}
+      onfiles={(files) => setKit({ ...kit, files: files as AcstaKit['files'] })}
+      job={acstaJob(project, kit, kitName, shape, pictures.sizes)}
+      {smalls}
+      sources={pictures.sources}
+    >
+      {#snippet options()}<KitOptions {kit} standee={project.piece === 'standee'} onchange={setKit} />{/snippet}
+    </KitDialog>
+  {/if}
+
   <input
     bind:this={fileInput}
     type="file"
@@ -571,6 +724,16 @@
     onchange={(e) => {
       openFile(fileFromEvent(e));
       fileInput.value = '';
+    }}
+  />
+  <input
+    bind:this={extraInput}
+    type="file"
+    accept="image/png,image/jpeg,image/webp"
+    hidden
+    onchange={(e) => {
+      openExtra(fileFromEvent(e));
+      extraInput.value = '';
     }}
   />
 </main>
@@ -692,6 +855,9 @@
   :global(.acsta .group) { display: grid; gap: 0.8rem; margin: 0; padding: 0.75rem 0.9rem 0.9rem; border: 3px solid var(--ink); min-width: 0; }
   :global(.acsta legend) { font-weight: 900; padding: 0 0.35rem; }
   :global(.acsta .group label) { display: grid; gap: 0.3rem; min-width: 0; }
+  :global(.acsta .group label.check) { grid-template-columns: auto 1fr; align-items: baseline; gap: 0.5rem; }
+  :global(.acsta input[type='checkbox']) { accent-color: var(--ink); }
+  :global(.acsta select) { font: inherit; width: 100%; padding: 0.3rem; border: 2px solid var(--ink); background: var(--paper); }
   :global(.acsta .group label.color) { grid-template-columns: auto 1fr; align-items: center; gap: 0.6rem; }
   :global(.acsta input[type='color']) { width: 3rem; height: 2.2rem; padding: 0; border: 2px solid var(--ink); background: none; cursor: pointer; }
   :global(.acsta .name) { display: flex; justify-content: space-between; gap: 0.5rem; font-weight: 700; font-size: 0.92rem; }

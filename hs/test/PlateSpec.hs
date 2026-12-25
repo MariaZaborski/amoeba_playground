@@ -1,6 +1,6 @@
 {-# LANGUAGE OverloadedStrings #-}
 
-module PlateSpec (spec) where
+module PlateSpec (spec, Drawing (..), genDrawing) where
 
 import Amoeba.Api (cutPlateJson)
 import Amoeba.Contract (ContractError (..), ErrorCode (..))
@@ -42,7 +42,7 @@ genDrawing = do
   hole <- oneof [pure Nothing, Just <$> (Hole <$> choose (0, 1) <*> choose (2, 6))]
   let inked i j = (i, j) == (x, y) || any (covers i j) blots
       alpha = B.pack [if inked i j then 255 else 0 | j <- [0 .. h - 1], i <- [0 .. w - 1]]
-  pure (Drawing (PlateRequest w h cell margin (maybe Standee Keychain hole)) alpha)
+  pure (Drawing (PlateRequest w h cell margin (maybe Standee Keychain hole) Nothing Nothing) alpha)
   where
     genBlot w h =
       oneof
@@ -117,7 +117,7 @@ genMask = do
 drawn :: PlatePiece -> [String] -> Drawing
 drawn piece rows =
   Drawing
-    (PlateRequest (maximum (map length rows)) (length rows) 0.5 2.8 piece)
+    (PlateRequest (maximum (map length rows)) (length rows) 0.5 2.8 piece Nothing Nothing)
     (B.pack [case c of '#' -> 255; '+' -> 60; _ -> 0 | row <- rows, c <- row])
 
 cut :: Drawing -> Plate
@@ -175,18 +175,18 @@ spec = describe "cutPlate" $ do
     plateFootWidth p `shouldSatisfy` maybe False (>= 25.5)
   it "keeps soft shadows on the plate" $ do
     let p@Plate {plateDrawing = (x0, y0, _, _)} = cut (drawn Standee [replicate 20 '#' ++ replicate 20 '+' | _ <- [1 .. 20 :: Int]])
-    map (\x -> fieldNear (PlateRequest 40 20 0.5 2.8 Standee) p (x0 + x, y0 + 5)) [0.25, 19.75] `shouldSatisfy` all (< 0)
+    map (\x -> fieldNear (PlateRequest 40 20 0.5 2.8 Standee Nothing Nothing) p (x0 + x, y0 + 5)) [0.25, 19.75] `shouldSatisfy` all (< 0)
   it "fills the middle of a ring" $ do
     let away x y = sqrt (sq (fromIntegral x - 29.5) + sq (fromIntegral y - 29.5))
         p = cut (drawn (Keychain (Hole 0 3)) [[if away x y <= 30 && away x y >= 24 then '#' else '.' | x <- [0 .. 59 :: Int]] | y <- [0 .. 59 :: Int]])
-    fieldNear (PlateRequest 60 60 0.5 2.8 Standee) p (0, 0) `shouldSatisfy` (< 0)
+    fieldNear (PlateRequest 60 60 0.5 2.8 Standee Nothing Nothing) p (0, 0) `shouldSatisfy` (< 0)
   it "puts the first hole at the middle of a flat top" $ do
     let p = cut (drawn (Keychain (Hole 0 3)) (replicate 20 (replicate 40 '#')))
     fmap (abs . fst . fst) (plateHole p) `shouldSatisfy` maybe False (< 0.5)
   it "refuses a drawing with nothing visible" $
-    either errCode (const BadJson) (cutPlate (PlateRequest 2 1 0.5 2.8 Standee) (B.pack [0, 25])) `shouldBe` EmptyDrawing
+    either errCode (const BadJson) (cutPlate (PlateRequest 2 1 0.5 2.8 Standee Nothing Nothing) (B.pack [0, 25])) `shouldBe` EmptyDrawing
   it "refuses alpha of the wrong size" $
-    either (\e -> (errCode e, errPath e)) (const (BadJson, "")) (cutPlate (PlateRequest 2 1 0.5 2.8 Standee) (B.pack [255])) `shouldBe` (BadValue, "alpha")
+    either (\e -> (errCode e, errPath e)) (const (BadJson, "")) (cutPlate (PlateRequest 2 1 0.5 2.8 Standee Nothing Nothing) (B.pack [255])) `shouldBe` (BadValue, "alpha")
   it "answers any bytes with JSON" $ property $ \request alpha ->
     let (result, field) = cutPlateJson (BL.pack request) (B.pack alpha)
      in isJust (decode result :: Maybe Value) .&&. B.null field

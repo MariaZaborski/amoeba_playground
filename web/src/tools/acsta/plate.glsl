@@ -9,8 +9,13 @@ precision highp sampler2D;
 uniform sampler2D u_field;  // distance to the piece's cut, negative inside
 uniform vec4 u_box;         // what u_field covers: lower left corner, size
 uniform sampler2D u_art;    // the drawing, premultiplied
+uniform sampler2D u_back;   // the back's drawing in the same place, as it lies when seen from the front
+uniform bool u_ownBack;     // which is another one than the front's
+uniform sampler2D u_mask;   // where white may go, as alpha, in the same place too
+uniform sampler2D u_baseArt; // the drawing on the base, premultiplied, its top at the far side
 uniform vec4 u_artBox;
 uniform float u_artLod;     // the mip level that suits the pass
+uniform float u_baseLod;
 uniform float u_half;       // half the piece's thickness
 uniform float u_lift;       // height of the piece's own zero above the table
 uniform bool u_keychain;    // a ring and no base
@@ -20,6 +25,8 @@ uniform vec2 u_ringSize;    // its radius and its wire's
 uniform vec2 u_base;        // half the base's width and depth
 uniform float u_baseHalf;   // half the base's thickness
 uniform int u_baseShape;    // 0 oval, 1 rectangle, 2 rounded rectangle
+uniform float u_baseCorner; // the radius of a rounded base's corners
+uniform float u_tab;        // half the width of the tab that stands in the base, 0 for none
 uniform float u_turn;       // radians
 uniform float u_white;      // opacity of the white behind the ink
 uniform vec3 u_light;       // towards the lamp
@@ -29,7 +36,7 @@ const float IOR = 1.49;
 const float EDGE = 0.45;    // how far the polish rounds the cut's corners
 const float SCATTER = 0.3;  // how much light a laser-cut edge scatters instead of passing on, by eye
 const float STEP = 0.04;    // how far a ray starts from the surface it just crossed
-const float BASE_CORNER = 8.0;
+const float GAP = 0.08;     // between the tab and the slot, on every side
 
 vec3 toObject(vec3 v) { float c = cos(u_turn), s = sin(u_turn); return vec3(c * v.x - s * v.z, v.y, s * v.x + c * v.z); }
 vec3 toWorld(vec3 v) { float c = cos(u_turn), s = sin(u_turn); return vec3(c * v.x + s * v.z, v.y, -s * v.x + c * v.z); }
@@ -41,19 +48,28 @@ vec3 standUp(int plate, vec3 p) { return plate == 1 ? vec3(p.x, p.z + u_baseHalf
 vec3 standUpDir(int plate, vec3 d) { return plate == 1 ? d.xzy : d; }
 float halfThickness(int plate) { return plate == 0 ? u_half : u_baseHalf; }
 
-// Distance from a point of a plate's plane to its cut, negative inside.
+float toBox(vec2 p, vec2 half_) {
+  vec2 q = abs(p) - half_;
+  return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
+}
+
+// Distance from a point of a plate's plane to its cut, negative inside. The piece has a tab under its foot, as deep
+// as the base is thick, and the base a slot for it.
 float toCut(int plate, vec2 p) {
   if (plate == 0) {
     vec2 q = (p - u_box.xy) / u_box.zw, c = clamp(q, 0.0, 1.0);
-    return textureLod(u_field, c, 0.0).r + length((q - c) * u_box.zw);
+    float piece = textureLod(u_field, c, 0.0).r + length((q - c) * u_box.zw);
+    return u_tab > 0.0 ? min(piece, toBox(p - vec2(0.0, 1.0 - u_baseHalf), vec2(u_tab, 1.0 + u_baseHalf))) : piece;
   }
+  float slot = toBox(p, vec2(u_tab, u_half) + GAP), base;
   if (u_baseShape == 0) {
     float a = length(p / u_base), b = length(p / (u_base * u_base));
-    return b < 1e-5 ? -min(u_base.x, u_base.y) : a * (a - 1.0) / b;
+    base = b < 1e-5 ? -min(u_base.x, u_base.y) : a * (a - 1.0) / b;
+  } else {
+    float r = u_baseShape == 2 ? u_baseCorner : 0.0;
+    base = toBox(p, u_base - r) - r;
   }
-  float r = u_baseShape == 2 ? BASE_CORNER : 0.0;
-  vec2 q = abs(p) - u_base + r;
-  return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+  return max(base, -slot);
 }
 
 vec2 awayFromPlate(int plate, vec2 p) {
@@ -160,12 +176,39 @@ float reflected(float cosine) {
   return 0.0387 + 0.9613 * m2 * m2 * m;
 }
 
-// The ink is printed on the piece's back face, with the white behind it.
-bool isPrinted(int plate, Hit hit) { return plate == 0 && !hit.cut && hit.normal.z < 0.0; }
+// The front's ink is printed on the piece's back face, then the white and then the back's ink. The base is printed
+// underneath, white last.
+bool isPrinted(int plate, Hit hit) { return !hit.cut && hit.normal.z < 0.0; }
 vec3 fromScreen(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); }
-vec4 inkAt(vec2 p, float lod) {
-  vec4 ink = textureLod(u_art, (p - u_artBox.xy) / u_artBox.zw, lod);
-  return ink.a < 0.004 ? vec4(0.0) : vec4(fromScreen(ink.rgb / ink.a), ink.a);
+vec4 straight(vec4 ink) { return ink.a < 0.004 ? vec4(0.0) : vec4(fromScreen(ink.rgb / ink.a), ink.a); }
+
+struct Print {
+  vec4 ink;      // the colour seen from one side, and how much of the acrylic the print covers
+  float white;   // opacity of the white in it
+  float stopped; // the share of light it holds back
+  vec3 pass;     // what is left of light that goes through
+};
+const vec3 WHITE = vec3(0.9);
+
+// The print at a point of a plate, seen from its front (side 1) or its back (-1).
+Print printAt(int plate, vec2 p, float lod, float side) {
+  vec4 front, back = vec4(0.0);
+  float white = u_white;
+  if (plate == 1) {
+    front = straight(textureLod(u_baseArt, vec2(0.5 + 0.5 * p.x / u_base.x, 0.5 - 0.5 * p.y / u_base.y), u_baseLod));
+  } else {
+    vec2 uv = (p - u_artBox.xy) / u_artBox.zw;
+    front = straight(textureLod(u_art, uv, lod));
+    back = straight(textureLod(u_back, uv, lod));
+    white *= textureLod(u_mask, uv, lod).a;
+  }
+  vec4 near = side > 0.0 ? front : back, far = side > 0.0 ? back : front;
+  Print r;
+  float covered = max(front.a, back.a);
+  vec3 under = mix(far.rgb, WHITE, white); // where the nearer ink leaves gaps
+  r.ink = vec4(covered > 0.0 ? mix(under, near.rgb, near.a / covered) : WHITE, covered);
+  r.white = white;
+  r.stopped = covered * mix(0.12, 1.0, white);
+  r.pass = (1.0 - r.stopped) * mix(vec3(1.0), front.rgb, front.a) * (u_ownBack ? mix(vec3(1.0), back.rgb, back.a) : vec3(1.0));
+  return r;
 }
-float stoppedBy(vec4 ink) { return ink.a * mix(0.12, 1.0, u_white); }
-vec3 passInk(vec4 ink) { return (1.0 - stoppedBy(ink)) * mix(vec3(1.0), ink.rgb, ink.a); }

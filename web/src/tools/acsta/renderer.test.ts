@@ -1,12 +1,5 @@
 import { expect, test } from 'vitest';
-import { baseSize, eyeDistance, evenlySpaced, nextScale, ringThrough, sampleOffset } from './renderer';
-
-test('the base is wider than the foot and grows with the drawing', () => {
-  expect(baseSize(25, 40)).toEqual({ width: 45, depth: 30 });
-  expect(baseSize(25, 100)).toEqual({ width: 60, depth: 36 });
-  expect(baseSize(70, 100)).toEqual({ width: 80, depth: 48 });
-  expect(baseSize(130, 150)).toEqual({ width: 140, depth: 60 });
-});
+import { eyeDistance, evenlySpaced, nextScale, ringThrough, sampleOffset } from './renderer';
 
 test('the preview drops resolution when frames are slow and gets it back when they are fast', () => {
   expect(nextScale(1, 40)).toBeCloseTo(0.85);

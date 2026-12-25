@@ -2,7 +2,7 @@
 // draw; plate drift, grain seeds, creases and the torn corner come from risoFrames.
 import type { PlateParams, RisoResult } from '../../core/contract';
 import { inkHex, linearRgb, paperHex } from './inks';
-import { activeInks, linePlateIndex, type RisoProject } from './project';
+import { activeInks, inksInUse, lastInk, linePlateIndex, screenAngles, type RisoProject } from './project';
 import commonSource from './common.glsl?raw';
 import separateSource from './separate.frag?raw';
 import printSource from './print.frag?raw';
@@ -140,15 +140,16 @@ export function createRenderer(canvas: HTMLCanvasElement): RisoRenderer | null {
     gl!.bindTexture(gl!.TEXTURE_2D, g.pictureTex);
     gl!.uniform1i(u('u_picture'), 0);
     gl!.uniform2f(u('u_size'), c.width, c.height);
-    setInks(p, u);
+    setInks({ ...p, lineInk: null }, u); // the line ink has no part in the colours
     gl!.uniform1i(u('u_linePlate'), linePlateIndex(p));
+    gl!.uniform1i(u('u_linesApart'), p.lineInk ? 1 : 0);
     gl!.drawArrays(gl!.TRIANGLES, 0, 3);
     gl!.bindFramebuffer(gl!.FRAMEBUFFER, null);
   }
 
   function setInks(p: RisoProject, u: (name: string) => WebGLUniformLocation | null) {
     const inks = activeInks(p);
-    const colours = new Float32Array(9);
+    const colours = new Float32Array(12);
     inks.forEach((id, i) => colours.set(linearRgb(inkHex(id)), i * 3));
     gl!.uniform3fv(u('u_ink'), colours);
     gl!.uniform1i(u('u_inks'), inks.length);
@@ -195,8 +196,8 @@ export function createRenderer(canvas: HTMLCanvasElement): RisoRenderer | null {
       gl.uniform1f(u('u_scale'), gl.drawingBufferWidth / out.width);
       gl.uniform1i(u('u_view'), view === 'original' ? 1 : 0);
       setInks(p, u);
-      const slots = p.inks.map((id, slot) => ({ id, slot })).filter((x) => x.id !== null);
-      gl.uniform1fv(u('u_density'), [0, 1, 2].map((i) => (slots[i] ? p.density[slots[i].slot] : 0)));
+      const slots = inksInUse(p);
+      gl.uniform1fv(u('u_density'), [0, 1, 2, 3].map((i) => (slots[i] ? p.density[slots[i].slot] : 0)));
       gl.uniform1i(u('u_linePlate'), linePlateIndex(p));
       gl.uniform3fv(u('u_paper'), linearRgb(paperHex(p.paper)));
       const bg = BACKGROUNDS[p.background];
@@ -206,8 +207,8 @@ export function createRenderer(canvas: HTMLCanvasElement): RisoRenderer | null {
       // Plates: reference pixels, y-down, into canvas pixels, y-up.
       const plates = frames.frames[frame % frames.frames.length]?.plates ?? [];
       const plate = (i: number) => plates[i] ?? { offset: [0, 0], rotation: 0, stretch: 1, grainSeed: 0 };
-      gl.uniformMatrix3x2fv(u('u_plate'), false, [0, 1, 2].flatMap((i) => plateSampling(plate(i), scale, page)));
-      gl.uniform1uiv(u('u_grainSeed'), [0, 1, 2].map((i) => plate(i).grainSeed));
+      gl.uniformMatrix3x2fv(u('u_plate'), false, [0, 1, 2, 3].flatMap((i) => plateSampling(plate(i), scale, page)));
+      gl.uniform1uiv(u('u_grainSeed'), [0, 1, 2, 3].map((i) => plate(i).grainSeed));
 
       // Creases and the torn corner: page fractions, y-down, into page pixels, y-up.
       const creases = frames.creases.slice(0, 4);
@@ -228,12 +229,15 @@ export function createRenderer(canvas: HTMLCanvasElement): RisoRenderer | null {
       gl.uniform1f(u('u_cornerSize'), tear.size);
 
       gl.uniform1i(u('u_screen'), p.screen === 'dots' ? 1 : 0);
+      gl.uniform1fv(u('u_screenAngle'), screenAngles(p).map((degrees) => (degrees * Math.PI) / 180));
       gl.uniform1f(u('u_cell'), p.screenSize * scale);
       gl.uniform1f(u('u_coverageScale'), p.coverage);
       gl.uniform1f(u('u_lineTexture'), p.lineTexture);
       gl.uniform1f(u('u_grain'), p.grain);
       gl.uniform1f(u('u_uneven'), p.uneven);
       gl.uniform1f(u('u_fibre'), p.fibre);
+      gl.uniform1f(u('u_machine'), p.machine);
+      gl.uniform1i(u('u_lastInk'), lastInk(p));
       gl.uniform1f(u('u_warp'), p.warp);
       gl.uniform1f(u('u_wrinkles'), p.wrinkles);
       gl.uniform1f(u('u_yellowing'), p.yellowing);

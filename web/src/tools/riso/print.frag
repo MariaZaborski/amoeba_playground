@@ -7,15 +7,15 @@ uniform float u_pad;          // margin around the page
 uniform float u_scale;        // drawing-buffer pixels per canvas pixel
 uniform int u_view;           // 0 print, 1 the original over paper
 uniform int u_inks;
-uniform vec3 u_ink[3];        // linear RGB
-uniform float u_density[3];   // per plate
+uniform vec3 u_ink[4];        // linear RGB
+uniform float u_density[4];   // per plate
 uniform int u_linePlate;      // -1 for none
 uniform vec3 u_paper;
 uniform vec4 u_background;    // linear RGB and alpha; alpha 0 leaves it transparent
 uniform int u_binding;        // 0 none, 1 left, 2 right
 
-uniform mat3x2 u_plate[3];    // page point to the plate point drawn there, canvas pixels, y-up (renderer.ts plateSampling)
-uniform uint u_grainSeed[3];
+uniform mat3x2 u_plate[4];    // page point to the plate point drawn there, canvas pixels, y-up (renderer.ts plateSampling)
+uniform uint u_grainSeed[4];
 
 uniform int u_creases;
 uniform vec2 u_creasePoint[4];
@@ -25,12 +25,15 @@ uniform vec2 u_cornerPoint;
 uniform float u_cornerSize;   // canvas pixels; negative when no corner is torn
 
 uniform int u_screen;         // 0 grain, 1 dots
+uniform float u_screenAngle[4];
 uniform float u_cell;         // grain or dot size, canvas pixels
 uniform float u_coverageScale;
 uniform float u_lineTexture;
 uniform float u_grain;
 uniform float u_uneven;
 uniform float u_fibre;
+uniform float u_machine;      // how much the machine marks the print
+uniform int u_lastInk;        // printed last, so nothing rolls over it
 uniform float u_warp;
 uniform float u_wrinkles;
 uniform float u_yellowing;
@@ -38,8 +41,6 @@ uniform float u_tears;
 uniform float u_fade;
 uniform uint u_seed;
 uniform uint u_wearSeed;
-
-const float SCREEN_ANGLE[3] = float[3](PI / 12.0, 5.0 * PI / 12.0, PI / 4.0);
 
 float shortSide() { return min(u_page.x, u_page.y); }
 
@@ -120,6 +121,35 @@ float binding(vec2 q) {
   return 1.0 - 0.62 * exp(-x / (0.09 * u_page.x)) + 0.06 * exp(-abs(x - 0.2 * u_page.x) / (0.06 * u_page.x));
 }
 
+// A page point as the machine feeds it, in millimetres of a print 297 mm long: across from the middle, and along.
+vec2 fed(vec2 q) {
+  vec2 p = u_page.y >= u_page.x ? vec2(q.x - 0.5 * u_page.x, q.y) : vec2(q.y - 0.5 * u_page.y, q.x);
+  return p * 297.0 / max(u_page.x, u_page.y);
+}
+
+// What the machine makes of a tone: pale ones are lost, and solids are a little darker in front of the three nozzles.
+float machineTone(float cov, vec2 q) {
+  float across = fed(q).x * max(u_page.x, u_page.y) / (297.0 * shortSide());
+  float between = 0.5 - 0.5 * cos(6.0 * PI * across);
+  return cov * mix(1.0, smoothstep(0.01, 0.06, cov), u_machine) * (1.0 - 0.14 * u_machine * between * smoothstep(0.5, 0.85, cov));
+}
+
+// What is left of plate i's ink: pinholes and tide marks in solids, and the tread of the roller, 25 mm wide, that
+// runs over the wet ink when the next one prints.
+float machineLeaves(int i, float cov, vec2 q, uint plateSeed) {
+  vec2 mm = fed(q);
+  float solid = smoothstep(0.7, 0.9, cov) * u_machine;
+  float left = 1.0 - step(1.0 - 0.012 * solid, cellNoise(mm / 0.3, plateSeed + 31u));
+  float tide = abs(fract(3.0 * fbm(mm * 0.03, plateSeed + 33u)) - 0.5);
+  left *= 1.0 - 0.22 * solid * (1.0 - smoothstep(0.0, 0.035, tide)) * smoothstep(0.4, 0.7, valueNoise(mm * 0.05, plateSeed + 35u));
+  if (i != u_lastInk) {
+    float strip = 1.0 - smoothstep(11.5, 12.8, abs(mm.x));
+    float tread = smoothstep(0.35, 0.65, 0.5 + 0.5 * sin(mm.y * 2.6 + abs(mm.x) * 1.5)) * smoothstep(0.25, 0.7, valueNoise(vec2(mm.x * 0.5, mm.y * 0.06), plateSeed + 37u));
+    left *= 1.0 - 0.4 * u_machine * strip * tread * smoothstep(0.35, 0.8, cov);
+  }
+  return left;
+}
+
 // How much ink plate i lays at q, 0..1: coverage, uneven inking, the screen, flaws and solid line art.
 float plateInk(int i, vec2 q) {
   uint plateSeed = u_seed * 31u + uint(i) * 977u;  // the same in every frame
@@ -131,11 +161,12 @@ float plateInk(int i, vec2 q) {
   float cov = texture(u_coverage, uv)[i] * u_coverageScale * u_density[i];
   cov *= clamp(mix(1.0, 0.35 + 1.25 * fbm(r * 0.0035, plateSeed + 3u), u_uneven), 0.0, 1.25);
   cov = clamp(cov, 0.0, 1.0);
+  if (u_machine > 0.0) cov = machineTone(cov, q);
 
   float ink;
   float grainValue = 0.0;
   if (u_screen == 1) {
-    vec2 cell = rotation(SCREEN_ANGLE[i]) * r / u_cell;
+    vec2 cell = rotation(u_screenAngle[i]) * r / u_cell;
     float d = length(fract(cell) - 0.5) * 1.41421;
     d += (valueNoise(r * 0.7, frameSeed + 1u) - 0.5) * 0.35 * u_grain;
     float radius = sqrt(cov);
@@ -151,6 +182,7 @@ float plateInk(int i, vec2 q) {
              * (1.0 - step(1.0 - u_grain * 0.07, cellNoise(r * 0.8, frameSeed + 11u)))
              * mix(1.0, 0.82 + 0.36 * fbm(r * 0.05, plateSeed + 21u), u_grain);
   ink *= flaw;
+  if (u_machine > 0.0) ink *= machineLeaves(i, cov, q, plateSeed);
 
   if (i == u_linePlate) {
     float line = lineMask(onWhite(texture(u_picture, uv)));
@@ -193,7 +225,7 @@ void main() {
   vec3 col = u_paper * (1.0 - u_fibre * 0.14 * fibre);
   float edgeRub = 1.0 - smoothstep(0.0, 0.08 * shortSide(), e.distance);
   float fade = 1.0 - u_fade * (0.35 + 0.35 * fbm(g.q * 0.003, u_wearSeed + 120u) + 0.3 * edgeRub);
-  for (int i = 0; i < 3; i++) {
+  for (int i = 0; i < 4; i++) {
     if (i >= u_inks) break;
     float ink = plateInk(i, g.q) * (1.0 - g.crack) * (1.0 - e.rim);
     col *= 1.0 - ink * (1.0 - u_ink[i]) * 0.93 * fade;

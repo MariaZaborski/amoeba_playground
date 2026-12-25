@@ -20,7 +20,8 @@ const unit = between(0, 1);
 /** The rule for every field, with the slider ranges of Controls.svelte. */
 const FIELDS: { [K in keyof RisoProject]: Check } = {
   inks: (v) => Array.isArray(v) && v.length === 3 && isInk(v[0]) && isInkOrNone(v[1]) && isInkOrNone(v[2]),
-  density: (v) => Array.isArray(v) && v.length === 3 && v.every(between(0, 1.3)),
+  lineInk: isInkOrNone,
+  density: (v) => Array.isArray(v) && v.length === 4 && v.every(between(0, 1.3)),
   linePlate: oneOf(['darkest', 'none', 0, 1, 2]),
   lineTexture: unit,
   screen: oneOf(['grain', 'dots']),
@@ -30,6 +31,7 @@ const FIELDS: { [K in keyof RisoProject]: Check } = {
   grain: unit,
   uneven: unit,
   fibre: unit,
+  machine: unit,
   paper: oneOf(PAPER_IDS),
   warp: unit,
   folds: unit,
@@ -66,11 +68,15 @@ export function projectFromLink(json: string, base: RisoProject, opts: { reduced
   const o = v as Record<string, unknown>;
   if (o.version !== 1 || o.tool !== 'riso') return null;
 
+  // Links from before there was a line ink have three densities and no line ink.
+  if (!('lineInk' in o)) o.lineInk = null;
+  if (Array.isArray(o.density) && o.density.length === 3) o.density.push(1);
   const p: Record<string, unknown> = { ...base };
   for (const [key, check] of Object.entries(FIELDS)) {
     if (key in o && check(o[key])) p[key] = structuredClone(o[key]);
   }
   const project = p as unknown as RisoProject;
+  if (!('machine' in o)) project.machine = 0; // a link from before there were machine marks
   // A line plate on an empty slot (the inks may have come from the link, the slot from base) is the darkest ink.
   if (typeof project.linePlate === 'number' && project.inks[project.linePlate] === null) project.linePlate = 'darkest';
   // For a person who prefers reduced motion, only they turn the boil on.

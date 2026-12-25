@@ -226,7 +226,7 @@ Validation, checked in this order; the first failure is reported. As in `evaluat
 | `frames` | integer, 1 to 8: the frames of the boil loop, 1 when it is off | `badValue` |
 | `misregistration` | number, 0 to 16, in reference pixels | `badValue` |
 | `folds`, `tears` | number, 0 to 1 | `badValue` |
-| `inks` | integer, 1 to 3 | `badValue` |
+| `inks` | integer, 1 to 4 | `badValue` |
 | `linePlate` | integer, -1 to `inks - 1`: the ink that carries line art, -1 for none | `badValue` |
 
 **Reference pixels** are pixels of a picture whose long side is 1200 px; the page scales them by `longSide / 1200`. Offsets are y-down, like the picture. Crease points are fractions of the page, y-down.
@@ -297,6 +297,8 @@ Validation, checked in this order; the first failure is reported. As in `evaluat
 | `hole` | an object for a keychain, `null` for a standee | `badValue` |
 | `hole.at` | number, 0 to 1: where along the outline | `badValue` |
 | `hole.diameter` | number, 2 to 6 | `badValue` |
+| `tab` (optional) | number, 5 to 40: how wide the tab under a standee's foot is | `badValue` |
+| `base` (optional) | `{ "width", "depth" }`, numbers from 20 to 200: the size of the standee's base | `badValue` |
 | the alpha bytes | exactly `width × height` of them | `badValue` at `alpha` |
 | the alpha bytes | at least one is 26 or more | `emptyDrawing` at `alpha` |
 
@@ -309,7 +311,7 @@ With `close = 4.5`. "Grow by d" keeps the cells within `d` of the set, "shrink b
             nearest cells; each joint adds every cell within 2.5 of the segment between those two cells.
             bridges = number of joints. If there are any: plate = grow(plate, close), then shrink(close)
 4. standee:  the lower edge of the drawing's lowest inked row lies margin + 1 above y = 0. Over the ink in the lowest 8% of the
-             inked rows (at least one), span = [leftmost, rightmost cell edge]. footWidth = max(25, span length); x = 0 is
+             inked rows (at least one), span = [leftmost, rightmost cell edge]. footWidth = max(25, span length, tab + 6); x = 0 is
              the span's middle. Add the rectangle footWidth wide from y = 0 to margin + 5
    keychain: x = 0, y = 0 is the middle of the alpha grid. Walk the plate's outline (made as in 6 and 7) clockwise from its highest
              point (the leftmost on a tie; then on to the middle of the points that follow it at the same height,
@@ -326,8 +328,11 @@ With `close = 4.5`. "Grow by d" keeps the cells within `d` of the set, "shrink b
 ```
 { "ok": true, "version": 1, "grid": [w, h], "box": [x, y, width, height], "drawing": [x, y, width, height],
   "outline": [[x, y], ...], "bridges": n, "footWidth": mm or null,
-  "hole": { "center": [x, y], "diameter": mm } or null }
+  "hole": { "center": [x, y], "diameter": mm } or null,
+  "stand": { "tab": mm, "base": { "width": mm, "depth": mm, "corner": 8 } } or null }
 ```
+
+`stand` belongs to a standee. Without a `tab` in the request, it is 10 for a drawing at most 70 on its longer side, 18 up to 100 and 25 above, but at most footWidth - 6 (the pairs that shops publish for 3 mm sheets). Without a `base`, its size follows the piece. `corner` is the radius of a rounded base's corners.
 
 `field` is `w × h` little-endian 32-bit floats, **bottom row first**, one per cell, covering `box`. `drawing` is where the alpha grid lies. Boxes give their lower left corner. Errors have the same shape as in `evaluate`, with an empty field.
 
@@ -335,7 +340,7 @@ In the wasm module, the page writes the alpha into memory from `coreAlloc(n)`, c
 
 ## Golden files
 
-`contract/examples/NAME.request.json` is written by hand. `contract/examples/NAME.result.json` is written by the Haskell `golden` command and never by hand. Both test suites load every pair. Integers and strings must match exactly; other numbers within `1e-9`. `contract/links/NAME.input.json` (`{timing, link}`) and `NAME.result.json` work the same way for `readLink`. `contract/riso/NAME.request.json` and `NAME.result.json` work the same way for `risoFrames`. `contract/plate/NAME.input.json` (`{request, alpha}`, where `alpha` is rows of `#` for 255, `+` for 60 and `.` for 0) and `NAME.result.json` work the same way for `cutPlate`; their result also has `fieldCrc`, the CRC-32 of the field's bytes, 0 on an error.
+`contract/examples/NAME.request.json` is written by hand. `contract/examples/NAME.result.json` is written by the Haskell `golden` command and never by hand. Both test suites load every pair. Integers and strings must match exactly; other numbers within `1e-9`. `contract/links/NAME.input.json` (`{timing, link}`) and `NAME.result.json` work the same way for `readLink`. `contract/riso/NAME.request.json` and `NAME.result.json` work the same way for `risoFrames`. `contract/plate/NAME.input.json` (`{request, alpha}`, where `alpha` is rows of `#` for 255, `+` for 60 and `.` for 0) and `NAME.result.json` work the same way for `cutPlate`; their result also has `fieldCrc`, the CRC-32 of the field's bytes, 0 on an error. `contract/print/NAME.input.json` (`{job, colors, rows}`, a picture as rows of letters with an RGBA color for each; `more` holds the rows of the job's other pictures, `mask` the white mask as rows of `#` for 255 and `.` for 0) and `NAME.result.json` work the same way for print kits, with that picture also as the small copy; their result also has `crcs`, the CRC-32 of every file.
 
 ## GIF and APNG export
 
@@ -367,3 +372,76 @@ What the module does with them:
 - APNG: frames after the first carry only the changed rectangle, drawn over the frame before (dispose none, blend source). Delays are in 1/10000 s, carried over the same way. Lossless rows take the filter with the smallest sum of absolute values; palette rows are not filtered.
 - A frame identical to the one before is written as one unchanged pixel, so held frames stay small.
 - Same options and pixels, same bytes.
+
+## Print kits
+
+A third module, `amoeba-print` (`hs/wasm/Print.hs`), makes the files a print shop needs. The page loads it, in a worker, only when someone opens the print kit. One kit at a time:
+
+```
+printSides(bookJson) -> { "ok": true, "sides": [[page or null, ...], ...] } or an error as in evaluate
+printPlan(jobJson, pointer, n) -> { "ok": true, "version": 1, "files": [names], "checks": [{ "code", "value", "ink" }] } or an error as in evaluate
+printBegin(pointer, n) -> ok      -- the pictures' own pixels, one after the other, for the last plan
+printNext() -> length             -- the next piece of the current file; -1 at the end of each file, -2 on a failure
+printTake(pointer)                -- copies that piece out
+printError() -> reason
+```
+
+Bytes go through `printAlloc(n)` and `printFree(pointer)`. The plan needs only a small copy of the picture: for Acsta the plate's alpha grid, for riso RGBA. `printBegin` takes straight RGBA of the sizes the job names, in the order the job lists them; a white mask has one byte per pixel. The same job and pixels give the same bytes, natively and in wasm.
+
+A job has `version` 1, `tool`, `name` (the start of every file's name, cut to 20 plain letters, digits and dashes) and `options`. Lengths are millimetres. Every field is required. `options.files` lists the wanted files; codes it does not know are ignored. `language` is `"en"`, `"ja"` or `"pt"`: the info sheet's words and the layers' names. Nobody has checked a Japanese sheet, so `"ja"` gives Japanese layer names and an English sheet.
+
+### `tool: "acsta"`
+
+`plate` is a plate request, whose alpha the plan gets. `thickness` (1 to 15), `white` (0 to 1), `base` (`"oval"`, `"rectangle"`, `"rounded"`). `art` is the drawing's size in pixels, each side 1 to 30000. `back`, `baseArt` and `whiteMask` are the sizes of three more pictures, or null:
+
+- `back` is the back's drawing as someone behind the piece sees it. It is turned over and fitted in the middle of the front's place, as large as it goes. The plate's alpha must cover both. White lies under what either side covers.
+- `baseArt` covers the base, seen from above with the front of the piece at the bottom, and leaves 1 mm clear along the edge and around the slot. It has white of its own.
+- `whiteMask` lies over the front's place: white stays where a byte is 128 or more.
+
+| Option | Values | Meaning |
+|---|---|---|
+| `inks` | `"cmyk"`, `"rgb"` | What the PSD and the layered PDF are in. At most 300% ink. `pages` is always CMYK |
+| `press` | `"fogra39"`, `"gracol"` | The coated paper CMYK is computed for: FOGRA39, or GRACoL 2006 (CGATS TR 006) |
+| `blackOnly` | bool | Greys and black print with black ink alone |
+| `dpi` | int, 150 to 1200 | |
+| `whiteShades` | bool | The white follows the drawing's alpha. Otherwise it is solid wherever alpha is 77 or more |
+| `whiteShrink` | 0 to 1 | How far the white stays inside the drawing's edge |
+| `spots` | bool | Spot inks named `CutContour` and `White` in the PDFs |
+| `redCut` | bool | The cut line is red instead of magenta |
+| `cutWidth` | 0.01 to 2 | The cut line's width |
+| `joined` | bool | The tab and the hole are part of the cut line. Otherwise they are layers of their own |
+| `mirrored` | bool | Everything but the preview is mirrored |
+| `baseApart` | bool | The base in files of its own |
+| `play` | 0 to 1 | How much larger than the tab the slot is: `tab + play` by `thickness + play` |
+| `notes` | bool | A layer with the sizes |
+| `inches` | bool | Sizes in inches, with millimetres beside them on the info sheet |
+
+Files: `art` (`_artwork.png`, and `_artwork-back.png` and `_artwork-base.png` if the job has those drawings), `white` (`_white.png`, `_white-base.png`), `cutline` (`_cutline.png`, always a 0.35 mm red line), `svg` and `dxf` (`_cut`), `psd` and `pdf` (`_layers`), `pages` (`_pages.pdf`, one page each for the drawing, the white and the cut, by the rules of PDF/X-1a:2001), `preview` (`_preview.png`, `_preview-back.png`), `info` (`_info.txt`). The tab goes as deep below y = 0 as the sheet is thick. The cut line is the plate's outline as Bézier curves, without the tremble the grid leaves in it and within 0.15 mm of it.
+
+Checks: `twoSides` (there is a drawing on the back), `lowResolution` (dpi, under 250), `margin` (under 2), `bridges` (count), `narrow` (a part under about 4 mm wide), `small` (shorter side, under 30), `hole` (outside 2.5 to 4), `leaning` (how far the weight is from the base's middle), `seeThrough` (percent of the drawing), `noWhite`, `partWhite` (percent).
+
+### `tool: "riso"`
+
+`pages` has the picture of the side the job is about, or two side by side for a folded sheet: each `{ "width", "height", "small": { "width", "height" } }` (sides 1 to 30000, the small copy's 1 to 1024) or null for a blank page. `inks` has 1 to 4 of `{ "file", "name", "rgb": [r, g, b], "density" }`, `linePlate` is the index of the ink that prints line art or -1, `paper` is the proof's paper in RGB. With `linesOnly` the last of several inks is `linePlate`, prints line art alone and takes no part in the colour separation; a fourth ink must be one.
+
+`book` is null for a single picture, else `{ "kind", "pages", "rightToLeft", "side" }`: `"sides"` puts one page on each side of a sheet, `"booklet"` two, in the order that folding the sheets into each other needs; 2 to 64 pages, `side` from 0. `printSides` takes a book and answers with every side that has something on it, its page indices from left to right and null for blanks; the page then plans and makes one job per side. In a booklet `trim` is the size of one page, and there is no bleed at the fold. Files of a book carry the side in their names, such as `_1front`; those for the whole book (`steps`, `info`) come with the first side.
+
+| Option | Values | Meaning |
+|---|---|---|
+| `sheet`, `printable` | `{ "width", "height" }`, 50 to 500 | Turned on their side for a print that is wider than high |
+| `trim` | the same, 20 to 500 | The finished size, in the middle of the page |
+| `fill` | bool | The picture covers the finished size and its bleed, and what is over is cut off. Otherwise all of it fits inside, without bleed |
+| `bleed` | 0 to 10 | |
+| `page` | `"sheet"`, `"printable"`, `"bleed"` | What a page of the files is: the sheet, its printable area, or the finished size with its bleed (which leaves no room for marks) |
+| `marks` | `"none"`, `"crop"`, `"registration"` | Registration includes crop marks |
+| `dpi` | int, 150 to 600 | |
+| `solidLimit` | 0.5 to 1 | The darkest tone of a large solid, one that a 10 mm disc fits in. Lines and small shapes stay at 1 |
+| `dots` | bool | Round dots of pure black and white, at `lpi` (20 to 200) lines per inch, the darkest ink at 45°, then 75° and 15°; an ink for lines only takes 0° |
+| `gain` | 0 to 0.25 | How much darker a 50% tone prints. The files are lightened so that tones print as meant; lines and solids stay |
+| `listed` | bool | Print in the listed order. Otherwise the lightest ink first and the line art last |
+
+Files: per ink, in printing order `n`: `pdf`, `psd`, `png` (`_n_<file>`), grey pages of one size where black is ink; `together` (`_all-inks.pdf`, a page per ink); `proof` (`_proof.png`, the inks multiplied on the paper at 150 dpi, without the machine's flaws); `steps` (`_steps.pdf`, tone steps from 0 to 100% for a test print); `info`.
+
+The separation is the preview's (`web/src/tools/riso/separate.frag`), from a table with 33 steps a side, with the project's densities and without its flaws or its solid coverage: the machine adds those. Line art is solid where its mask is over one half. Tones under 1.5% are left out.
+
+Checks: `lowResolution` (dpi, under 240), `outside` (mm past the printable area), `marksOutside`, `noBleed` (under 3 mm), and for each ink `empty`, `dense` (percent covered, over 60), `faint` (percent of the print with tones under 10%, over 10), `centre` (percent covered in the middle 30 mm of the sheet, over 50, for all but the last ink), `lead` (the same in the 50 mm at both short ends).

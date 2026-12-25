@@ -10,7 +10,6 @@ uniform float u_aspect;
 uniform float u_pixel;     // height of a pixel at distance 1
 uniform vec2 u_resolution;
 uniform vec2 u_offset;     // within the pixel
-uniform float u_foot;      // half the width of the foot in the base
 uniform int u_background;  // 0 cutting mat, 1 one flat colour, 2 transparent
 uniform vec3 u_color;      // the flat colour, as on the screen
 
@@ -64,11 +63,12 @@ vec3 surroundings(vec3 p, vec3 d, float lamps) {
 
 // The ink as seen from one side: 1 the front, through the acrylic, -1 the back. Lit by the room and by the lamp,
 // which also shines through where there is little white.
-vec3 inkSeen(vec4 ink, float side) {
-  float lamp = toObject(u_light).z * side;
-  vec3 lit = ink.rgb * (1.03 + u_power * (max(lamp, 0.0) * 0.55 + max(-lamp, 0.0) * mix(1.7, 0.08, u_white)));
-  vec3 stainedGlass = ink.rgb * ink.a * (1.0 - u_white) * u_power * max(-lamp, 0.0) * 0.9;
-  return stoppedBy(ink) * lit + stainedGlass;
+vec3 inkSeen(int plate, Print print, float side) {
+  vec4 ink = print.ink;
+  float lamp = (plate == 1 ? toObject(u_light).y : toObject(u_light).z) * side;
+  vec3 lit = ink.rgb * (1.03 + u_power * (max(lamp, 0.0) * 0.55 + max(-lamp, 0.0) * mix(1.7, 0.08, print.white)));
+  vec3 stainedGlass = ink.rgb * ink.a * (1.0 - print.white) * u_power * max(-lamp, 0.0) * 0.9;
+  return print.stopped * lit + stainedGlass;
 }
 
 // The light a plate gathers and gives back at its cut: strongest away from the lamp, tinted by the ink nearby.
@@ -76,7 +76,7 @@ vec3 edgeGlow(int plate, vec3 q, vec3 normal) {
   float towards = dot(normal.xy, normalize(layFlatDir(plate, toObject(u_light)).xy + 1e-5));
   vec3 color = vec3(1.0, 0.97, 0.9);
   if (plate == 0) {
-    vec4 ink = inkAt(q.xy - normal.xy * 4.2, 5.0);
+    vec4 ink = printAt(plate, q.xy - normal.xy * 4.2, 5.0, 1.0).ink;
     color = mix(color, ink.rgb * 1.6, 0.4 * ink.a);
   }
   float uneven = 0.75 + 0.25 * sin(q.x * 0.31 + q.y * 0.23 + u_turn * 4.0);
@@ -125,9 +125,9 @@ vec4 follow(vec3 o, vec3 d) {
       left *= 1.0 - SCATTER;
     }
     if (isPrinted(k, hit)) {
-      vec4 ink = inkAt(q.xy, u_artLod);
-      color += left * inkSeen(ink, inside < 0 ? -1.0 : 1.0);
-      left *= passInk(ink);
+      Print print = printAt(k, q.xy, u_artLod, inside < 0 ? -1.0 : 1.0);
+      color += left * inkSeen(k, print, inside < 0 ? -1.0 : 1.0);
+      left *= print.pass;
     }
 
     if (inside < 0) {
@@ -135,10 +135,6 @@ vec4 follow(vec3 o, vec3 d) {
       d = standUpDir(k, refract(e, hit.normal, 1.0 / IOR));
       inside = k;
     } else {
-      if (k == 1 && !hit.cut && hit.normal.z > 0.0) { // the slot the foot stands in
-        vec2 s = abs(q.xy) - vec2(u_foot, u_half);
-        left *= mix(0.45, 1.0, smoothstep(0.0, 0.5, abs(max(s.x, s.y))));
-      }
       vec3 out_ = refract(e, -hit.normal, IOR);
       if (dot(out_, out_) < 0.5) {
         o = standUp(k, q - hit.normal * STEP);

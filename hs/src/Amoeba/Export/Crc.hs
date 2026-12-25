@@ -5,6 +5,7 @@ module Amoeba.Export.Crc
   ( crc32
   , crc32Update
   , adler32
+  , adler32Update
   ) where
 
 import Data.Bits (complement, shiftR, xor, (.&.), (.|.), shiftL)
@@ -43,7 +44,11 @@ crcTable = unsafePerformIO $ do
 
 -- | Adler-32 of the bytes, as zlib puts at the end of a stream.
 adler32 :: B.ByteString -> Word32
-adler32 bytes = unsafeDupablePerformIO $ BU.unsafeUseAsCStringLen bytes $ \(p, n) ->
+adler32 = adler32Update 1
+
+-- | Continues an Adler-32: @adler32Update (adler32 a) b == adler32 (a <> b)@.
+adler32Update :: Word32 -> B.ByteString -> Word32
+adler32Update sums bytes = unsafeDupablePerformIO $ BU.unsafeUseAsCStringLen bytes $ \(p, n) ->
   let -- Sums stay below 2^32 for 5552 bytes between reductions (the zlib bound).
       go !i !a !b
         | i >= n = pure ((b `shiftL` 16) .|. a)
@@ -57,4 +62,4 @@ adler32 bytes = unsafeDupablePerformIO $ BU.unsafeUseAsCStringLen bytes $ \(p, n
             x <- peekByteOff p i :: IO Word8
             let a' = a + fromIntegral x
             run (i + 1) end a' (b + a')
-   in go 0 1 0
+   in go 0 (sums .&. 0xffff) (sums `shiftR` 16)

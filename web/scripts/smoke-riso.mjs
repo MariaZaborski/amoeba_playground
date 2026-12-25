@@ -6,8 +6,9 @@
 // picture whose left half is transparent prints bare paper there; Light and New are the defaults; the boil changes
 // the print between frames; the controls and Undo are locked while an export draws; the GIF and the frames ZIP
 // come out as those formats; a copied link, opened again on the same picture, prints the same pixels; each tool
-// points the other tool's link there; nothing is sent over the network once the page has loaded (fetching
-// the site's own scripts and wasm modules is the one allowed exception); no CSP errors.
+// points the other tool's link there; the print kit saves a file per ink, also for a folded sheet of four pages with an
+// ink for lines only; nothing is sent over the network once the page has loaded (fetching the site's own scripts and
+// wasm modules is the one allowed exception); no CSP errors.
 //
 // Needs Chromium for Playwright (`pnpm -C web exec playwright install chromium`). Exit code 0 when every check
 // passes, 1 when one fails, 2 when Playwright cannot be loaded.
@@ -111,6 +112,17 @@ const darkOnRing = (on, cx, cy, r) =>
     { cx, cy, r, paper: PAPER_WHITE },
   );
 
+/** The names in a ZIP, from its central directory. */
+function zipNames(b) {
+  const names = [];
+  for (let at = b.readUInt32LE(b.length - 6); b.readUInt32LE(at) === 0x02014b50; ) {
+    const length = b.readUInt16LE(at + 28);
+    names.push(b.toString('utf8', at + 46, at + 46 + length));
+    at += 46 + length + b.readUInt16LE(at + 30) + b.readUInt16LE(at + 32);
+  }
+  return names;
+}
+
 /** Mean colour of a square of the print, in canvas pixels, read from the preview canvas. */
 const meanColour = (on, x, y, size = 15) =>
   on.evaluate(
@@ -139,7 +151,7 @@ const canvasDigest = (on) =>
   });
 
 const open = async (on, name, bytes) => {
-  await on.setInputFiles('input[type=file]', { name, mimeType: 'image/png', buffer: Buffer.from(bytes) });
+  await on.setInputFiles('input[type=file]:not([multiple])', { name, mimeType: 'image/png', buffer: Buffer.from(bytes) });
   await on.waitForSelector('canvas:not([hidden])', { timeout: 30000 });
   await on.waitForTimeout(800);
 };
@@ -235,6 +247,33 @@ try {
   const after = await canvasDigest(tab);
   check('a copied link prints the same pixels on the same picture', before === after, `link of ${link.length} characters`);
   await tab.close();
+
+  const shop = await context.newPage();
+  shop.on('pageerror', (e) => consoleErrors.push(String(e)));
+  await shop.goto(url, { waitUntil: 'networkidle' });
+  await open(shop, 'half.png', half);
+  await shop.getByRole('button', { name: 'Print kit' }).click();
+  await shop.getByText('Studio in Brazil').click();
+  const save = shop.getByRole('button', { name: 'Save ZIP (4 files)' });
+  await save.waitFor({ timeout: 60000 });
+  const [kit] = await Promise.all([shop.waitForEvent('download', { timeout: 180000 }), save.click()]);
+  const made = zipNames(readFileSync(await kit.path())).join(' ');
+  check('the print kit has a file per ink, the proof and the sheet', made === 'half_1_fluorescent-pink.pdf half_2_blue.pdf half_proof.png half_info.txt', made);
+
+  await shop.getByRole('button', { name: 'Close' }).click();
+  await shop.locator('select').and(shop.getByLabel('Ink for lines only')).selectOption('black');
+  await shop.getByRole('button', { name: 'Print kit' }).click();
+  const [chooser] = await Promise.all([shop.waitForEvent('filechooser'), shop.getByRole('button', { name: 'Add pages…' }).click()]);
+  await chooser.setFiles(['b', 'c', 'd'].map((n) => ({ name: `${n}.png`, mimeType: 'image/png', buffer: Buffer.from(half) })));
+  await shop.getByLabel(/^Finished size/).and(shop.locator('select')).selectOption('a6');
+  await shop.getByLabel('Color proof').uncheck();
+  const zine = shop.getByRole('button', { name: 'Save ZIP (7 files)' });
+  await zine.waitFor({ timeout: 60000 });
+  const [booklet] = await Promise.all([shop.waitForEvent('download', { timeout: 180000 }), zine.click()]);
+  const pages = zipNames(readFileSync(await booklet.path())).sort().join(' ');
+  const inks = ['1_fluorescent-pink.pdf', '2_blue.pdf', '3_black.pdf'];
+  check('four pages make both sides of one folded sheet', pages === [...inks.map((i) => `half_1back_${i}`), ...inks.map((i) => `half_1front_${i}`), 'half_info.txt'].join(' '), pages);
+  await shop.close();
 
   // Each tool sends the other tool's link there instead of calling it broken.
   const inImpact = await context.newPage();

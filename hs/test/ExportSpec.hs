@@ -2,7 +2,7 @@
 
 -- | The GIF and APNG writers, checked by decoding what they write with small decoders kept here: inflate
 -- (RFC 1951), GIF's LZW, and a reader for the chunks and frames of both formats.
-module ExportSpec (spec) where
+module ExportSpec (spec, inflate) where
 
 import Amoeba.Export.Crc (adler32, crc32, crc32Update)
 import Amoeba.Export.Deflate (canonicalCodes, deflateRaw, huffmanLengths, zlibCompress)

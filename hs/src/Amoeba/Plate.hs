@@ -8,11 +8,13 @@ module Amoeba.Plate
   ( PlateRequest (..)
   , PlatePiece (..)
   , Hole (..)
+  , Stand (..)
   , Plate (..)
   , Box
   , parsePlateRequest
   , cutPlate
   , plateField
+  , baseCorner
   ) where
 
 import Amoeba.Contract (ContractError (..), ErrorCode (..))
@@ -22,7 +24,7 @@ import Amoeba.Plate.Grid
 import Amoeba.Plate.Outline (Point, along, outline)
 import Control.Monad (unless, when)
 import Data.Aeson (ToJSON (..), Value (Null), object, withObject, (.:), (.=))
-import Data.Aeson.Types (explicitParseField, parseField)
+import Data.Aeson.Types (explicitParseField, explicitParseFieldMaybe, parseField)
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Lazy as BL
 import qualified Data.IntMap.Strict as IM
@@ -46,6 +48,8 @@ data PlateRequest = PlateRequest
   , reqMmPerCell :: Double
   , reqMargin :: Double
   , reqPiece :: PlatePiece
+  , reqTab :: Maybe Double -- ^ how wide a standee's tab is, when the shop says so
+  , reqBase :: Maybe (Double, Double) -- ^ its base's width and depth, likewise
   }
   deriving (Eq, Show)
 
@@ -58,9 +62,26 @@ data Plate = Plate
   , plateOutline :: [Point] -- ^ counterclockwise, without the hole
   , plateBridges :: Int
   , plateFootWidth :: Maybe Double
+  , plateStand :: Maybe Stand
   , plateHole :: Maybe (Point, Double) -- ^ centre and diameter
   , plateDistance :: Field -- ^ to the nearest cut, negative inside
   }
+
+-- | How a standee stands: the tab under the middle of its foot is as deep as the base is thick, and goes through a
+-- slot in the middle of the base.
+data Stand = Stand
+  { standTab :: Double -- ^ its width
+  , standBase :: (Double, Double) -- ^ width and depth
+  }
+  deriving (Eq, Show)
+
+-- | How far the foot reaches past its tab on both sides together, so that the piece rests on the base.
+shoulders :: Double
+shoulders = 6
+
+-- | The corners of a rounded base.
+baseCorner :: Double
+baseCorner = 8
 
 -- | The radius notches are filled to: a cutter cannot follow narrower ones, and they snap.
 close :: Double
@@ -77,7 +98,7 @@ maxSide = 440
 -- | Reads a request, checking the validation table in its order.
 parsePlateRequest :: BL.ByteString -> Either ContractError PlateRequest
 parsePlateRequest bytes = do
-  (version, piece, width, height, cell, margin, hole) <- decodeWith requestParser bytes
+  ((version, piece, width, height, cell, margin, hole), (tab, base)) <- decodeWith requestParser bytes
   when (version /= 1) $ Left (ContractError BadVersion "version" "expected version 1")
   unless (piece `elem` ["standee", "keychain" :: Text]) $ badValue "piece" "piece must be \"standee\" or \"keychain\""
   let side n = n >= 1 && n <= fromIntegral maxSide
@@ -85,23 +106,30 @@ parsePlateRequest bytes = do
   unless (side height) $ badValue "height" "height must be from 1 to 440"
   unless (cell >= 0.05 && cell <= 0.5) $ badValue "mmPerCell" "mmPerCell must be from 0.05 to 0.5"
   unless (margin >= 1 && margin <= 6) $ badValue "margin" "margin must be from 1 to 6"
-  PlateRequest (fromIntegral width) (fromIntegral height) cell margin <$> case (piece == "keychain", hole) of
+  kind <- case (piece == "keychain", hole) of
     (False, Nothing) -> pure Standee
     (True, Just (at, diameter)) -> do
       unless (inUnit at) $ badValue "hole.at" "at must be from 0 to 1"
       unless (diameter >= 2 && diameter <= 6) $ badValue "hole.diameter" "diameter must be from 2 to 6"
       pure (Keychain (Hole at diameter))
     _ -> badValue "hole" "a keychain has a hole and a standee has none"
+  unless (all (\t -> t >= 5 && t <= 40) tab) $ badValue "tab" "tab must be from 5 to 40"
+  unless (all (\(w, d) -> all (\v -> v >= 20 && v <= 200) [w, d]) base) $ badValue "base" "base must be from 20 to 200 wide and deep"
+  pure (PlateRequest (fromIntegral width) (fromIntegral height) cell margin kind tab base)
   where
     requestParser = withObject "PlateRequest" $ \o ->
-      (,,,,,,)
-        <$> explicitParseField safeInt o "version"
-        <*> o .: "piece"
-        <*> explicitParseField safeInt o "width"
-        <*> explicitParseField safeInt o "height"
-        <*> explicitParseField finiteNumber o "mmPerCell"
-        <*> explicitParseField finiteNumber o "margin"
-        <*> (parseField o "hole" >>= holeParser)
+      (,)
+        <$> ( (,,,,,,)
+                <$> explicitParseField safeInt o "version"
+                <*> o .: "piece"
+                <*> explicitParseField safeInt o "width"
+                <*> explicitParseField safeInt o "height"
+                <*> explicitParseField finiteNumber o "mmPerCell"
+                <*> explicitParseField finiteNumber o "margin"
+                <*> (parseField o "hole" >>= holeParser)
+            )
+        <*> ((,) <$> optional finiteNumber o "tab" <*> optional (withObject "Base" (\b -> (,) <$> explicitParseField finiteNumber b "width" <*> explicitParseField finiteNumber b "depth")) o "base")
+    optional = explicitParseFieldMaybe
     holeParser Null = pure Nothing
     holeParser v = Just <$> withObject "Hole" (\o -> (,) <$> explicitParseField finiteNumber o "at" <*> explicitParseField finiteNumber o "diameter") v
 
@@ -134,16 +162,24 @@ cutPlate r alpha
 
     shape lowest = case reqPiece r of
       Standee ->
-        let foot = max 25 (cell * fromIntegral (right - left))
+        let foot = maximum [25, maybe 0 (+ shoulders) (reqTab r), cell * fromIntegral (right - left)]
             place = Place cell (cell * fromIntegral (left + right) / (-2)) (reqMargin r + 1 - cell * fromIntegral lowest)
             inFoot (x, y) = abs x <= foot / 2 && y >= 0 && y <= reqMargin r + 5
-         in plate place (paintNear place (0, reqMargin r / 2) (foot + 12) inFoot body) (Just foot) Nothing
+         in plate place (paintNear place (0, reqMargin r / 2) (foot + 12) inFoot body) (Just (foot, standFor foot)) Nothing
       Keychain hole ->
         let place = Place cell (cell * fromIntegral width / (-2)) (cell * fromIntegral height / (-2))
             centre = holeCentre place hole (softened (fillGaps body))
             tab = holeDiameter hole / 2 + rim
          in plate place (paintNear place centre tab (\p -> squared p centre <= tab * tab) body) Nothing (Just (centre, holeDiameter hole))
       where
+        standFor foot = Stand (maybe (min (foot - shoulders) usual) id (reqTab r)) (maybe (usualBase foot) id (reqBase r))
+        -- The pairs of tab and size that one large shop sells (docs/research/2026-12-24-acrylic-print-shops.md).
+        usual
+          | longer <= 70 = 10
+          | longer <= 100 = 18
+          | otherwise = 25
+        longer = cell * fromIntegral (max (reqWidth r) (reqHeight r))
+        usualBase foot = let across = maximum [foot + 10, 0.6 * cell * fromIntegral (reqWidth r), 45] in (across, min 60 (max 30 (0.6 * across)))
         feet = map snd (take (max 1 (length inkedRows * 8 `div` 100)) inkedRows)
         left = pad + minimum (map (B.length . B.takeWhile (== 0)) feet)
         right = pad + maximum (map (B.length . B.dropWhileEnd (== 0)) feet)
@@ -155,7 +191,8 @@ cutPlate r alpha
         , plateDrawing = boxOf place pad pad (reqWidth r) (reqHeight r)
         , plateOutline = map (tenThousandth . toMm place) (outline field)
         , plateBridges = bridges
-        , plateFootWidth = foot
+        , plateFootWidth = fst <$> foot
+        , plateStand = snd <$> foot
         , plateHole = hole
         , plateDistance = maybe id (drill place) hole (mapField (\_ _ d -> d * cell) field)
         }
@@ -282,5 +319,6 @@ instance ToJSON Plate where
       , "outline" .= plateOutline p
       , "bridges" .= plateBridges p
       , "footWidth" .= plateFootWidth p
+      , "stand" .= fmap (\(Stand tab (across, deep)) -> object ["tab" .= tab, "base" .= object ["width" .= across, "depth" .= deep, "corner" .= baseCorner]]) (plateStand p)
       , "hole" .= fmap (\(centre, diameter) -> object ["center" .= centre, "diameter" .= diameter]) (plateHole p)
       ]
