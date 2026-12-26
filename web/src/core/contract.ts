@@ -209,3 +209,15 @@ export interface TachieClient {
   /** One byte per pixel: what is painted (128 and more) and the drawing's alpha in, how freely each pixel sways out. */
   swayWeights(size: PortraitSize, painted: Uint8Array, alpha: Uint8Array): Promise<Uint8Array>;
 }
+
+/** A request for Anime Cel's loop: see "Cel" in contract/README.md. `weave` and `shift` are reference pixels (long side 1440); the last three are 0..1. */
+export interface CelRequest { version: 1; seed: number; drawings: number; hold: number; length: number; weave: number; shift: number; celDust: number; backgroundDust: number; filmDirt: number }
+/** Dirt: `at` in fractions of the picture, y-down; `size` in reference pixels, a speck's width or the length of the others; `angle` in radians, clockwise. */
+export interface CelMark { kind: 'speck' | 'hair' | 'scratch'; at: [number, number]; size: number; angle: number; bend: number; light: boolean; strength: number; seed: number }
+/** A line down the whole film. */
+export interface FilmScratch { x: number; light: boolean; strength: number }
+export interface CelFrame { timeUs: number; drawing: number; weave: [number, number]; grainSeed: number; marks: CelMark[]; scratches: FilmScratch[] }
+export type CelResult =
+  | { ok: true; version: 1; duration: number; background: CelMark[]; cels: { offset: [number, number]; rotation: number; marks: CelMark[] }[]; frames: CelFrame[] }
+  | { ok: false; error: { code: ErrorCode; path: string; message: string } };
+export interface CelClient { celFrames(request: CelRequest): Promise<CelResult> }

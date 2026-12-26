@@ -1,5 +1,5 @@
 // The Haskell timeline core, compiled to WebAssembly by hs/build-wasm.sh. Loading follows docs/setup-wasm.md.
-import type { DiffResult, LinkResult, PlateClient, PlateResult, PortraitSize, Preset, RisoClient, RisoResult, TachieClient, TachieResult, TimelineClient, TimelineResult } from '../contract';
+import type { CelClient, CelResult, DiffResult, LinkResult, PlateClient, PlateResult, PortraitSize, Preset, RisoClient, RisoResult, TachieClient, TachieResult, TimelineClient, TimelineResult } from '../contract';
 import { instantiateGhcWasm, type BuildOutput } from '../ghcWasm';
 
 /** The `evaluate` export of amoeba-core.wasm: presets JSON and request JSON in, result JSON out. */
@@ -23,7 +23,9 @@ export interface TachieExports extends PixelExports {
   diffMask(sizeJson: string, pictures: number, bytes: number): string;
   swayWeights(sizeJson: string, pictures: number, bytes: number): string;
 }
-export interface CoreExports { evaluate: EvaluateExport; readLink: ReadLinkExport; risoFrames?: RisoFramesExport; plate?: PlateExports; tachie?: TachieExports }
+/** The `celFrames` export: cel request JSON in, result JSON out. Builds before Anime Cel lack it. */
+export type CelFramesExport = (requestJson: string) => string;
+export interface CoreExports { evaluate: EvaluateExport; readLink: ReadLinkExport; risoFrames?: RisoFramesExport; celFrames?: CelFramesExport; plate?: PlateExports; tachie?: TachieExports }
 
 export type { BuildOutput };
 
@@ -49,6 +51,12 @@ export async function loadWasmRiso(output: BuildOutput = built): Promise<RisoCli
 
 export function risoClientFor(risoFrames: RisoFramesExport): RisoClient {
   return { risoFrames: async (request) => JSON.parse(risoFrames(JSON.stringify(request))) as RisoResult };
+}
+
+/** The wasm client for Anime Cel, or null when the build output is absent, fails to load or predates it. It has no stand-in. */
+export async function loadWasmCel(output: BuildOutput = built): Promise<CelClient | null> {
+  const celFrames = (await load(output))?.celFrames;
+  return celFrames ? { celFrames: async (request) => JSON.parse(celFrames(JSON.stringify(request))) as CelResult } : null;
 }
 
 /** The wasm plate client, or null when the build output is absent, fails to load or predates `cutPlate`. It has no stand-in. */
@@ -141,12 +149,13 @@ async function instantiate(output: BuildOutput): Promise<CoreExports | null> {
   if (!output.wasmUrl || !output.jsffi) return null;
   try {
     const exports = await instantiateGhcWasm(output);
-    const { evaluate, readLink, risoFrames, cutPlate, swayWeights } = exports;
+    const { evaluate, readLink, risoFrames, celFrames, cutPlate, swayWeights } = exports;
     if (typeof evaluate !== 'function' || typeof readLink !== 'function') throw new Error('amoeba-core.wasm lacks evaluate or readLink; rebuild it');
     return {
       evaluate: evaluate as EvaluateExport,
       readLink: readLink as ReadLinkExport,
       ...(typeof risoFrames === 'function' ? { risoFrames: risoFrames as RisoFramesExport } : {}),
+      ...(typeof celFrames === 'function' ? { celFrames: celFrames as CelFramesExport } : {}),
       ...(typeof cutPlate === 'function' ? { plate: exports as unknown as PlateExports } : {}),
       ...(typeof swayWeights === 'function' ? { tachie: exports as unknown as TachieExports } : {}),
     };
