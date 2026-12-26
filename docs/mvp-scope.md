@@ -240,8 +240,8 @@ The MVP simulates the acetate and film of hand-made animation, without VHS. For 
 
 ### Inputs
 
-- Character as a transparent PNG (the cel).
-- A separate background, uploaded by the artist or generated (solid color or gradient).
+- Character as a transparent PNG (the cel). **(updated)** Or up to 24 drawings from one canvas, which play in the order of their names.
+- A separate background, uploaded by the artist or generated: **(updated)** a painted sky with brush strokes, or one color.
 
 ### Effects
 
@@ -262,12 +262,12 @@ The MVP simulates the acetate and film of hand-made animation, without VHS. For 
 
 ### Out of scope
 
-VHS and analog TV (ntsc-rs), PSD import, and animation of multiple cels.
+VHS and analog TV (ntsc-rs), PSD import, and animation of multiple cels. **(updated)** Several drawings of one cel are in; several cel layers over each other are not. Transmitted light on a chosen part comes next.
 
 ### Risks
 
 - **(updated)** **Grain and file size:** in our test, grain made a GIF about 90 times larger. MP4 comes first.
-- **Generated background:** a flat background weakens the effect; it is worth having a few ready-made period-style backgrounds, made or licensed for the tool.
+- **Generated background:** a flat background weakens the effect; it is worth having a few ready-made period-style backgrounds, made or licensed for the tool. **(updated)** The first release generates its skies; whether they look painted is for an artist to judge.
 
 ## 6. Lineart-bounded watercolor
 
