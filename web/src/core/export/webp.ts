@@ -6,6 +6,8 @@ import { frameDurationsUs, type ExportOptions, type ExportResult } from './mp4';
 export interface WebpOptions extends Pick<ExportOptions, 'canvas' | 'frameCount' | 'frameTimes' | 'durationUs' | 'draw' | 'onProgress' | 'signal'> {
   /** 0 to 1. */
   quality: number;
+  /** Output size as a share of the canvas; the whole canvas when left out. */
+  scale?: number;
 }
 
 export interface WebpFrame { x: number; y: number; width: number; height: number; durationMs: number; still: Uint8Array }
@@ -85,10 +87,10 @@ export function changed(a: Uint8ClampedArray, b: Uint8ClampedArray, width: numbe
 }
 
 export async function exportWebp(options: WebpOptions): Promise<ExportResult> {
-  const { canvas, frameCount, frameTimes, durationUs, draw, quality, onProgress, signal } = options;
+  const { canvas, frameCount, frameTimes, durationUs, draw, quality, scale = 1, onProgress, signal } = options;
   if (!(await encodesWebp())) return { ok: false, reason: 'unsupported' };
   try {
-    const { size, read } = pixelReader(canvas, 1);
+    const { size, read } = pixelReader(canvas, scale);
     const ends = frameDurationsUs(frameTimes, durationUs).reduce<number[]>((sums, d) => [...sums, (sums.at(-1) ?? 0) + d], []);
     const frames: WebpFrame[] = [];
     let before: Uint8ClampedArray | null = null;

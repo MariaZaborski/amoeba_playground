@@ -2,12 +2,13 @@ import { expect, test } from 'vitest';
 import { animatedBytes, defaultSettings, formatBytes, mp4Bytes } from './estimate';
 import { videoBitrate } from './mp4';
 
-test('defaults keep today\'s MP4 and halve GIF and APNG past 720p', () => {
+test('defaults keep today\'s MP4 and halve GIF, APNG and WebP past 720p', () => {
   const small = defaultSettings(1280, 720);
   expect(small.format).toBe('mp4');
   expect(small.mp4).toEqual({ sound: true, codec: 'avc', quality: 'high' });
   expect(small.gif.scale).toBe(1);
   expect(defaultSettings(1920, 1080).apng.scale).toBe(0.5);
+  expect(defaultSettings(1920, 1080).webp).toEqual({ quality: 0.8, scale: 0.5 });
 });
 
 test('the video bitrate follows size, codec and quality', () => {

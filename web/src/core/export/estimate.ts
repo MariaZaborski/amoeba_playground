@@ -2,7 +2,7 @@
 import { videoBitrate, type Mp4Quality, type SourceVideo, type VideoCodecChoice } from './mp4';
 
 /** frame and lines are single PNGs of the frame on screen: as shown, or only its lines on a transparent background. */
-export type ExportFormat = 'mp4' | 'mov' | 'gif' | 'apng' | 'zip' | 'frame' | 'lines';
+export type ExportFormat = 'mp4' | 'mov' | 'gif' | 'apng' | 'webp' | 'zip' | 'frame' | 'lines';
 
 export interface ExportSettings {
   format: ExportFormat;
@@ -10,11 +10,13 @@ export interface ExportSettings {
   mov: { sound: boolean };
   gif: { colors: number; dither: boolean; scale: number };
   apng: { lossless: boolean; colors: number; dither: boolean; scale: number };
+  /** Quality from 0 to 1. */
+  webp: { quality: number; scale: number };
 }
 
 export const SCALES = [1, 0.5, 0.25];
 
-/** A clip's MP4 starts out about as big as the clip was; anything else starts at High. GIF and APNG start at half size past 720p, since both grow fast. */
+/** A clip's MP4 starts out about as big as the clip was; anything else starts at High. GIF, APNG and WebP start at half size past 720p, since they grow fast. */
 export function defaultSettings(width: number, height: number, source?: SourceVideo | null): ExportSettings {
   const scale = Math.min(width, height) > 720 ? 0.5 : 1;
   return {
@@ -23,6 +25,7 @@ export function defaultSettings(width: number, height: number, source?: SourceVi
     mov: { sound: true },
     gif: { colors: 256, dither: true, scale },
     apng: { lossless: true, colors: 256, dither: true, scale },
+    webp: { quality: 0.8, scale },
   };
 }
 
