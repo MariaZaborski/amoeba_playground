@@ -1,6 +1,7 @@
 module Main (main) where
 
 import qualified ApiSpec
+import qualified CelSpec
 import qualified ContractSpec
 import qualified CurveSpec
 import qualified EvalSpec
@@ -33,3 +34,4 @@ main = hspec $ do
   PlateSpec.spec
   PrintSpec.spec
   TachieSpec.spec
+  CelSpec.spec

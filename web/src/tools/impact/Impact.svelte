@@ -848,7 +848,7 @@
         return estimateZipBytes(bytes / at.length, count) + (settings.format === 'mov' && settings.mov.sound && soundBytes ? soundBytes : 0);
       }
       const o = settings.format === 'gif' ? { ...settings.gif, colors: settings.gif.colors } : { ...settings.apng, colors: settings.apng.lossless ? 0 : settings.apng.colors };
-      const samples = await measureAnimated({ canvas: s.surface, frameCount: count, drawAny: s.drawAny, format: settings.format, ...o });
+      const samples = await measureAnimated({ canvas: s.surface, frameCount: count, drawAny: s.drawAny, format: settings.format === 'gif' ? 'gif' : 'apng', ...o });
       return samples ? animatedBytes(samples, count) + 1000 : null;
     } finally {
       s.close();
@@ -919,7 +919,7 @@
     } else if (settings.format === 'zip') {
       runExport((s, signal) => exportFrames({ canvas: s.surface, frameCount, draw: s.draw, onProgress, signal }), framesZipName(isClip ? undefined : LOOP_FPS));
     } else {
-      const format = settings.format;
+      const format = settings.format === 'gif' ? 'gif' : 'apng';
       const o = format === 'gif' ? settings.gif : { ...settings.apng, colors: settings.apng.lossless ? 0 : settings.apng.colors };
       runExport(
         (s, signal) => exportAnimated({ canvas: s.surface, frameCount, frameTimes, durationUs, draw: s.draw, drawAny: s.drawAny, format, ...o, onProgress, signal }),

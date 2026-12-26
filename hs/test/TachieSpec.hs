@@ -82,6 +82,10 @@ spec = describe "Living Tachie" $ do
       let fs = tachieFrames r {reqBreath = 0, reqLean = 0, reqWave = 0, reqBlinks = False, reqTalks = True}
           open = [l | (f, l) <- zip fs (lengths r fs), frMouth f /= Rest]
        in counterexample (show (map frMouth fs)) (all (<= 240000) open && any (\(f, l) -> frMouth f == Rest && l >= 300000) (zip fs (lengths r fs)))
+    it "pauses for 300 ms also after a phrase whose last shape ran over" $ do
+      let r = TachieRequest 4231769 19 0 3560724969 0 0 0 False True
+          fs = tachieFrames r
+      maximum [l | (f, l) <- zip fs (lengths r fs), frMouth f == Rest] `shouldSatisfy` (>= 300000)
     it "breathes in faster than it breathes out" $ do
       breathCurve 0.38 `shouldBe` 1
       breathCurve 0.9 `shouldBe` 0

@@ -20,6 +20,7 @@
     likeOriginal = false,
     mp4Size,
     formats = ['mp4', 'mov', 'gif', 'apng', 'zip', 'frame', 'lines'],
+    notes = {},
   }: {
     open: boolean;
     settings: ExportSettings;
@@ -39,6 +40,8 @@
     mp4Size?: (quality: Mp4Quality) => number;
     /** The formats this tool offers, in the order shown. */
     formats?: ExportFormat[];
+    /** What this tool does differently in a format, shown while it is chosen. */
+    notes?: Partial<Record<ExportFormat, string>>;
   } = $props();
 
   let dialog: HTMLDialogElement;
@@ -91,6 +94,7 @@
         {t(settings.format === 'mp4' ? 'impact.estimateUpTo' : 'impact.estimate').replace('{size}', formatBytes(estimate.bytes))}{#if estimate.busy}<span class="muted"> {t('impact.estimateUpdating')}</span>{/if}
       {/if}
     </p>
+    {#if notes[settings.format]}<p class="muted">{notes[settings.format]}</p>{/if}
     {#if noLines}
       <p class="warning" aria-live="polite">{t('impact.exportNoLines').replace('{n}', String(frameNumber))}</p>
     {/if}
@@ -154,6 +158,17 @@
           {#if settings.apng.lossless && settings.apng.scale < 1}
             <p class="muted">{t('impact.exportApngScaled')}</p>
           {/if}
+        {:else if settings.format === 'webp'}
+          <label>
+            <span>{t('impact.exportQuality')} <span class="value">{Math.round(settings.webp.quality * 100)}%</span></span>
+            <input type="range" min="0.3" max="1" step="0.05" bind:value={settings.webp.quality} />
+          </label>
+          <label>
+            <span>{t('impact.exportSize')}</span>
+            <select bind:value={settings.webp.scale}>
+              {#each SCALES as sc (sc)}<option value={sc}>{sizeLabel(sc)}</option>{/each}
+            </select>
+          </label>
         {:else if settings.format === 'frame'}
           <p class="muted">{frameNumber === null ? t('impact.exportStillNote') : t('impact.exportFrameNote').replace('{n}', String(frameNumber))}</p>
         {:else if settings.format === 'lines'}

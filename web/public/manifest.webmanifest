@@ -2,7 +2,7 @@
   "id": "/",
   "name": "Amoeba Playground",
   "short_name": "Amoeba",
-  "description": "Small tools for artists, in the browser: Impact Frames, Manga / Riso, Acsta studio and Living Tachie. Your files stay on your device.",
+  "description": "Small tools for artists, in the browser: Impact Frames, Manga / Riso, Acsta studio, Living Tachie and Anime Cel. Your files stay on your device.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

@@ -12,6 +12,7 @@ library
   import:           shared
   hs-source-dirs:   src
   exposed-modules:  Amoeba.Api
+                    Amoeba.Cel
                     Amoeba.Contract
                     Amoeba.Contract.Validate
                     Amoeba.Export.Crc
@@ -60,6 +61,7 @@ test-suite spec
   hs-source-dirs:   test
   main-is:          Spec.hs
   other-modules:    ApiSpec
+                    CelSpec
                     ContractSpec
                     CurveSpec
                     EvalSpec
@@ -93,7 +95,7 @@ executable amoeba-core
   main-is:          Core.hs
   if arch(wasm32)
     build-depends:  amoeba, base, bytestring, text, ghc-experimental
-    ghc-options:    -no-hs-main -optl-mexec-model=reactor "-optl-Wl,--export=evaluate" "-optl-Wl,--export=readLink" "-optl-Wl,--export=risoFrames" "-optl-Wl,--export=coreAlloc,--export=coreFree,--export=cutPlate,--export=diffMask,--export=swayWeights,--export=tachieMotion,--export=coreTake"
+    ghc-options:    -no-hs-main -optl-mexec-model=reactor "-optl-Wl,--export=evaluate" "-optl-Wl,--export=readLink" "-optl-Wl,--export=risoFrames" "-optl-Wl,--export=coreAlloc,--export=coreFree,--export=cutPlate,--export=diffMask,--export=swayWeights,--export=tachieMotion,--export=celFrames,--export=coreTake"
   else
     buildable:      False
 

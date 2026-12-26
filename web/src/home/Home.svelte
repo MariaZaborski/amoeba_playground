@@ -46,6 +46,7 @@
             <a class="button" href="/riso/?shared">{t('home.risoLink')}</a>
             <a class="button" href="/acsta/?shared">{t('home.acstaLink')}</a>
             <a class="button" href="/tachie/?shared">{t('home.tachieLink')}</a>
+            <a class="button" href="/cel/?shared">{t('home.celLink')}</a>
           {/if}
         </div>
         {#if !still}<p class="note">{t('home.shared.clipNote')}</p>{/if}
@@ -71,6 +72,10 @@
     <li>
       <a href="/tachie/">{t('home.tachieLink')}</a>
       <p>{t('home.tachieAbout')}</p>
+    </li>
+    <li>
+      <a href="/cel/">{t('home.celLink')}</a>
+      <p>{t('home.celAbout')}</p>
     </li>
   </ul>
   <LanguageSwitch />

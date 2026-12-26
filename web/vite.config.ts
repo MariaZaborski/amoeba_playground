@@ -44,6 +44,7 @@ export default defineConfig({
         riso: resolve(import.meta.dirname, 'riso/index.html'),
         acsta: resolve(import.meta.dirname, 'acsta/index.html'),
         tachie: resolve(import.meta.dirname, 'tachie/index.html'),
+        cel: resolve(import.meta.dirname, 'cel/index.html'),
       },
     },
   },
