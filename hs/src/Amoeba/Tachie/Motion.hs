@@ -220,8 +220,11 @@ speech r = (0, Rest) : phrases (0 :: Int) 100000
       | otherwise =
           let wanted = 1300000 + round (h 30 k * 1200000)
               end = min (len - 250000) (t + wanted)
-              pause = 300000 + round (h 31 k * 350000)
-           in shapes k (0 :: Int) t end Rest ++ phrases (k + 1) (end + pause)
+              pause = shortest + round (h 31 k * 350000)
+              said = shapes k (0 :: Int) t end Rest
+              closed = fst (last said) -- the last shape may run a little past the phrase's end
+           in said ++ phrases (k + 1) (max (end + pause) (closed + shortest))
+    shortest = 300000
     shapes k i !t end before
       | end - t < 90000 = [(t, Rest) | before /= Rest]
       | otherwise =
