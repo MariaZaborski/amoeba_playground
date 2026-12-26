@@ -3,10 +3,11 @@
 -- link to get the link fitted to that timing, and `risoFrames` with a riso request. `cutPlate` also takes pixels:
 -- the page writes them into a buffer from `coreAlloc`, and copies the plate's distance field out with `coreTake`.
 -- `tachieMotion` is to `risoFrames` as `diffMask` and `swayWeights` are to `cutPlate`, for Living Tachie.
+-- `celFrames` is to Anime Cel what `risoFrames` is to the riso tool.
 -- Nothing else lives here (docs/setup-wasm.md).
 module Main (main) where
 
-import Amoeba.Api (cutPlateJson, diffMaskJson, evaluateJson, readLinkJson, risoFramesJson, swayWeightsJson, tachieMotionJson)
+import Amoeba.Api (celFramesJson, cutPlateJson, diffMaskJson, evaluateJson, readLinkJson, risoFramesJson, swayWeightsJson, tachieMotionJson)
 import Control.Exception (SomeException, evaluate, try)
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Lazy as BL
@@ -53,6 +54,13 @@ foreign export javascript "tachieMotion sync"
 
 tachieMotionJs :: JSString -> IO JSString
 tachieMotionJs request = pure (toText (tachieMotionJson (fromText request)))
+
+-- Synchronous and total too.
+foreign export javascript "celFrames sync"
+  celFramesJs :: JSString -> IO JSString
+
+celFramesJs :: JSString -> IO JSString
+celFramesJs request = pure (toText (celFramesJson (fromText request)))
 
 foreign export javascript "coreAlloc sync" coreAlloc :: Int -> IO (Ptr Word8)
 foreign export javascript "coreFree sync" coreFree :: Ptr Word8 -> IO ()

@@ -11,8 +11,10 @@ module Amoeba.Api
   , tachieMotionJson
   , diffMaskJson
   , swayWeightsJson
+  , celFramesJson
   ) where
 
+import Amoeba.Cel (celFrames, parseCelRequest)
 import Amoeba.Contract (Result (..))
 import Amoeba.Contract.Validate (parseLink, parsePresets, parseRequest, parseTiming)
 import Amoeba.Link (fitLink)
@@ -61,6 +63,10 @@ cutPlateJson requestText alpha = either (\e -> (encode (ResultError e), B.empty)
 -- | Tachie request text gives the loop's frames, or an error in the same shape as 'evaluateJson' gives.
 tachieMotionJson :: BL.ByteString -> BL.ByteString
 tachieMotionJson requestText = either (encode . ResultError) (encode . tachieMotion) (parseTachieRequest requestText)
+
+-- | Cel request text gives the loop's frames and marks, or an error in the same shape as 'evaluateJson' gives.
+celFramesJson :: BL.ByteString -> BL.ByteString
+celFramesJson requestText = either (encode . ResultError) (encode . celFrames) (parseCelRequest requestText)
 
 -- | Diff request text and the pixels of the base followed by the variant's give the parts that differ and the
 -- mask, or an error in the same shape as 'evaluateJson' gives and no mask.

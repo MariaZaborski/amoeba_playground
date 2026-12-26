@@ -5,6 +5,7 @@
 -- > golden write DIR   -- DIR/examples/NAME.result.json for every NAME.request.json,
 -- >                    -- DIR/links/NAME.result.json for every NAME.input.json,
 -- >                    -- DIR/riso/NAME.result.json for every NAME.request.json,
+-- >                    -- DIR/cel/NAME.result.json for every NAME.request.json,
 -- >                    -- DIR/plate/NAME.result.json for every NAME.input.json,
 -- >                    -- DIR/print/NAME.result.json for every NAME.input.json,
 -- >                    -- DIR/tachie/NAME.result.json for every NAME.request.json and NAME.input.json
@@ -20,7 +21,7 @@
 -- also has @maskCrc@. One with @painted@ and @drawing@, rows of @#@ and @.@, has @weightsCrc@.
 module Main (main) where
 
-import Amoeba.Api (cutPlateJson, diffMaskJson, evaluateJson, readLinkJson, risoFramesJson, swayWeightsJson, tachieMotionJson)
+import Amoeba.Api (celFramesJson, cutPlateJson, diffMaskJson, evaluateJson, readLinkJson, risoFramesJson, swayWeightsJson, tachieMotionJson)
 import Amoeba.Export.Crc (crc32)
 import Amoeba.Print.Session (planAnswer, planError, planFiles, planJob)
 import Control.Monad (filterM, forM, unless)
@@ -55,6 +56,7 @@ kinds =
   [ Kind "examples" ".request.json" evaluateJson
   , Kind "links" ".input.json" readLink
   , Kind "riso" ".request.json" (\_ input -> risoFramesJson input)
+  , Kind "cel" ".request.json" (const celFramesJson)
   , Kind "plate" ".input.json" (const cutPlateInput)
   , Kind "print" ".input.json" (const printInput)
   , Kind "tachie" ".request.json" (const tachieMotionJson)

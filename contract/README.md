@@ -399,9 +399,53 @@ The same `request`. `painted` (128 and more is painted) and the drawing's `alpha
 
 In the wasm module, `diffMask` and `swayWeights` work as `cutPlate` does: the page writes the two pictures one after the other into memory from `coreAlloc`, and takes the mask or the weights with `coreTake`, `w · h` bytes.
 
+## Cel
+
+```
+celFrames(request) -> result
+```
+
+Anime Cel draws a cel on a painted background, filmed. This call says what happens in every frame at 24 frames a second: which drawing is under the camera, how the film weaves, and where every speck, hair and scratch is. A mark belongs to what it sits on, so it stays as long as that does: the background's for the whole loop, a cel's while its drawing is held and again when it comes back, the film's for one frame. No presets are involved.
+
+```json
+{ "version": 1, "seed": 7, "drawings": 8, "hold": 3, "length": 72, "weave": 0.6, "shift": 0.5, "celDust": 0.3, "backgroundDust": 0.3, "filmDirt": 0.4 }
+```
+
+Validation, checked in this order; the first failure is reported. As in `evaluate`, text that does not parse as a JSON object with these fields and types is `badJson` at `""`. Unknown extra fields are ignored.
+
+| Field | Rule | Error code |
+|---|---|---|
+| `version` | equals 1 | `badVersion` |
+| `seed` | integer, 0 to 4294967295 | `badValue` |
+| `drawings` | integer, 1 to 24 | `badValue` |
+| `hold` | integer, 1 to 4: frames each drawing is held | `badValue` |
+| `length` | integer, 24 to 288: the least number of frames in the loop | `badValue` |
+| `weave` | number, 0 to 8: root mean square of the weave, across and down each | `badValue` |
+| `shift` | number, 0 to 8: the most a cel lands off its place | `badValue` |
+| `celDust`, `backgroundDust`, `filmDirt` | number, 0 to 1 | `badValue` |
+
+**Reference pixels** here are pixels of a picture whose long side is 1440 px. `weave`, `shift` and every size are in them. Positions `at` are fractions of the picture; y points down, and a positive angle turns clockwise as seen.
+
+```
+{ "ok": true, "version": 1, "duration": us,
+  "background": [mark, ...],
+  "cels": [{ "offset": [x, y], "rotation": r, "marks": [mark, ...] }, ...],
+  "frames": [{ "timeUs", "drawing", "weave": [x, y], "grainSeed": n, "marks": [mark, ...], "scratches": [{ "x", "light", "strength" }, ...] }, ...] }
+
+mark = { "kind": "speck" | "hair" | "scratch", "at": [x, y], "size": px, "angle": r, "bend": -1 to 1, "light": bool, "strength": 0 to 1, "seed": n }
+```
+
+- The loop is one drawing alone for `length` frames, or as many whole rounds of `drawings × hold` frames as reach `length`. Frame `i` starts at `round(i · 1000000 / 24)`.
+- `cels` has one entry per drawing. A cel's rotation is about the picture's center and moves its edge by at most half of `shift`. A single drawing is never swapped, so it has no offset and no rotation.
+- `weave` moves everything under the camera, and not the film's own marks. It is a sum of whole cycles of the loop: 80% of its power is below 2 Hz and the rest from there to 6 Hz. Each axis has a mean of 0 and the asked root mean square.
+- A mark on a cel or on the background appears once the amount passes a value of its own, so raising an amount adds marks and never moves or drops one. Of the film's frames, a share of `1 - filmDirt` has none; most others have 1 to 3 marks, and about one in sixteen a burst of 8 to 21.
+- `size` is the length of a hair or a scratch, and the width of a speck. `angle` is the direction of its length. Scratches on a cel are mostly upright: the lamps stand left and right and hardly show the others.
+- A frame's `scratches` are lines down the whole film at `x`, which stay for many frames.
+- Offsets, sizes and angles are rounded to six decimals.
+
 ## Golden files
 
-`contract/examples/NAME.request.json` is written by hand. `contract/examples/NAME.result.json` is written by the Haskell `golden` command and never by hand. Both test suites load every pair. Integers and strings must match exactly; other numbers within `1e-9`. `contract/links/NAME.input.json` (`{timing, link}`) and `NAME.result.json` work the same way for `readLink`. `contract/riso/NAME.request.json` and `NAME.result.json` work the same way for `risoFrames`. `contract/plate/NAME.input.json` (`{request, alpha}`, where `alpha` is rows of `#` for 255, `+` for 60 and `.` for 0) and `NAME.result.json` work the same way for `cutPlate`; their result also has `fieldCrc`, the CRC-32 of the field's bytes, 0 on an error. `contract/print/NAME.input.json` (`{job, colors, rows}`, a picture as rows of letters with an RGBA color for each; `more` holds the rows of the job's other pictures, `mask` the white mask as rows of `#` for 255 and `.` for 0) and `NAME.result.json` work the same way for print kits, with that picture also as the small copy; their result also has `crcs`, the CRC-32 of every file. `contract/tachie/NAME.request.json` and `NAME.result.json` work the same way for `tachieMotion`; `NAME.input.json` holds `{request, colors, base, variant}` for `diffMask`, pictures as rows of letters again, or `{request, painted, drawing}` for `swayWeights`, rows of `#` and `.`; their results also have `maskCrc` or `weightsCrc`, the CRC-32 of the bytes.
+`contract/examples/NAME.request.json` is written by hand. `contract/examples/NAME.result.json` is written by the Haskell `golden` command and never by hand. Both test suites load every pair. Integers and strings must match exactly; other numbers within `1e-9`. `contract/links/NAME.input.json` (`{timing, link}`) and `NAME.result.json` work the same way for `readLink`. `contract/riso/NAME.request.json` and `NAME.result.json` work the same way for `risoFrames`. `contract/plate/NAME.input.json` (`{request, alpha}`, where `alpha` is rows of `#` for 255, `+` for 60 and `.` for 0) and `NAME.result.json` work the same way for `cutPlate`; their result also has `fieldCrc`, the CRC-32 of the field's bytes, 0 on an error. `contract/print/NAME.input.json` (`{job, colors, rows}`, a picture as rows of letters with an RGBA color for each; `more` holds the rows of the job's other pictures, `mask` the white mask as rows of `#` for 255 and `.` for 0) and `NAME.result.json` work the same way for print kits, with that picture also as the small copy; their result also has `crcs`, the CRC-32 of every file. `contract/cel/NAME.request.json` and `NAME.result.json` work the same way for `celFrames`. `contract/tachie/NAME.request.json` and `NAME.result.json` work the same way for `tachieMotion`; `NAME.input.json` holds `{request, colors, base, variant}` for `diffMask`, pictures as rows of letters again, or `{request, painted, drawing}` for `swayWeights`, rows of `#` and `.`; their results also have `maskCrc` or `weightsCrc`, the CRC-32 of the bytes.
 
 ## GIF and APNG export
 
