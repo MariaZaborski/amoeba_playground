@@ -250,6 +250,7 @@ The MVP simulates the acetate and film of hand-made animation, without VHS. For 
 - **Film grain and gate weave:** **(updated)** soft 16/35mm grain, and the slow, slight weave of camera, printer and telecine, about half a pixel at 1440 px wide.
 - **Telecine color:** **(updated)** the lifted, reddish blacks and faded colors of old transfers to video. This is one look among several: 35mm films and remasters are not faded.
 - **Animation on 2s/3s:** **(updated)** each drawing is held for 2 or 3 frames, and swapping the cel shifts it very slightly. A held cel does not drift by itself.
+- **Transmitted light (透過光):** **(added)** one part of the drawing shines, as in a second exposure lit from below. It is chosen by its color or painted by hand, and stays off when it would flash more than 3 times a second.
 
 ### Outputs
 
@@ -262,7 +263,7 @@ The MVP simulates the acetate and film of hand-made animation, without VHS. For 
 
 ### Out of scope
 
-VHS and analog TV (ntsc-rs), PSD import, and animation of multiple cels. **(updated)** Several drawings of one cel are in; several cel layers over each other are not. Transmitted light on a chosen part comes next.
+VHS and analog TV (ntsc-rs), PSD import, and animation of multiple cels. **(updated)** Several drawings of one cel are in; several cel layers over each other are not.
 
 ### Risks
 
