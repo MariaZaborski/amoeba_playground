@@ -423,6 +423,7 @@ Validation, checked in this order; the first failure is reported. As in `evaluat
 | `weave` | number, 0 to 8: root mean square of the weave, across and down each | `badValue` |
 | `shift` | number, 0 to 8: the most a cel lands off its place | `badValue` |
 | `celDust`, `backgroundDust`, `filmDirt` | number, 0 to 1 | `badValue` |
+| `lit` | optional; empty, or a number from 0 to 1 for each drawing: the share of the picture its transmitted light covers | `badValue` |
 
 **Reference pixels** here are pixels of a picture whose long side is 1440 px. `weave`, `shift` and every size are in them. Positions `at` are fractions of the picture; y points down, and a positive angle turns clockwise as seen.
 
@@ -430,7 +431,8 @@ Validation, checked in this order; the first failure is reported. As in `evaluat
 { "ok": true, "version": 1, "duration": us,
   "background": [mark, ...],
   "cels": [{ "offset": [x, y], "rotation": r, "marks": [mark, ...] }, ...],
-  "frames": [{ "timeUs", "drawing", "weave": [x, y], "grainSeed": n, "marks": [mark, ...], "scratches": [{ "x", "light", "strength" }, ...] }, ...] }
+  "frames": [{ "timeUs", "drawing", "weave": [x, y], "grainSeed": n, "marks": [mark, ...], "scratches": [{ "x", "light", "strength" }, ...] }, ...],
+  "light": { "flashes": n, "allowed": bool } }
 
 mark = { "kind": "speck" | "hair" | "scratch", "at": [x, y], "size": px, "angle": r, "bend": -1 to 1, "light": bool, "strength": 0 to 1, "seed": n }
 ```
@@ -441,6 +443,7 @@ mark = { "kind": "speck" | "hair" | "scratch", "at": [x, y], "size": px, "angle"
 - A mark on a cel or on the background appears once the amount passes a value of its own, so raising an amount adds marks and never moves or drops one. Of the film's frames, a share of `1 - filmDirt` has none; most others have 1 to 3 marks, and about one in sixteen a burst of 8 to 21.
 - `size` is the length of a hair or a scratch, and the width of a speck. `angle` is the direction of its length. Scratches on a cel are mostly upright: the lamps stand left and right and hardly show the others.
 - A frame's `scratches` are lines down the whole film at `x`, which stay for many frames.
+- `light.flashes` is the most flashes of the transmitted light in any second of the repeating loop. A flash is the lit share growing and shrinking again, or the other way around; changes under 0.01 are too small to count. `allowed` is false above 3 (WCAG 2.3.1), and the page then keeps the light off.
 - Offsets, sizes and angles are rounded to six decimals.
 
 ## Golden files

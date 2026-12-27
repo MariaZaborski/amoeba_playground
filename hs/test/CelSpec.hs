@@ -10,10 +10,11 @@ import Test.QuickCheck
 
 -- Valid requests, as the validation table of contract/README.md allows them.
 genRequest :: Gen CelRequest
-genRequest =
+genRequest = do
+  drawings <- chooseInt (1, 24)
   CelRequest
     <$> arbitraryBoundedIntegral
-    <*> chooseInt (1, 24)
+    <*> pure drawings
     <*> chooseInt (1, 4)
     <*> chooseInt (24, 288)
     <*> choose (0, 8)
@@ -21,6 +22,7 @@ genRequest =
     <*> choose (0, 1)
     <*> choose (0, 1)
     <*> choose (0, 1)
+    <*> oneof [pure [], vectorOf drawings (choose (0, 1))]
 
 forRequests :: Testable p => (CelRequest -> p) -> Property
 forRequests = forAll genRequest
@@ -74,6 +76,29 @@ spec = describe "celFrames" $ do
       let slow = r {reqWeave = max 0.1 (reqWeave r)}
        in conjoin [counterexample (show (rms (steps w) / rms w)) (rms (steps w) < 0.85 * rms w) | w <- weaves slow]
 
+  describe "light" $ do
+    let light n hold lit = resLight (celFrames (CelRequest 1 n hold 72 0 0 0 0 0 lit))
+    it "never flashes without a light, or while the same part stays lit" $ forRequests $ \r ->
+      forAll (choose (0, 1)) $ \x ->
+        [resLight (celFrames r {reqLit = l}) | l <- [[], replicate (reqDrawings r) x]] === [Light 0 True, Light 0 True]
+    it "counts a light that is on in every other drawing" $ do
+      light 2 1 [0.2, 0] `shouldBe` Light 12 False
+      light 2 3 [0.2, 0] `shouldBe` Light 4 False
+      light 2 4 [0.2, 0] `shouldBe` Light 3 True
+    it "counts one flash a second for a light that is on once in a loop of a second" $
+      light 8 3 [0.2, 0.2, 0, 0, 0, 0, 0, 0] `shouldBe` Light 1 True
+    it "takes a slow growth as one, and a glint as none" $ do
+      light 8 3 [0, 0.006, 0.012, 0.018, 0.024, 0.018, 0.012, 0.006] `shouldBe` Light 1 True
+      light 2 1 [0.005, 0] `shouldBe` Light 0 True
+    it "allows the light exactly up to three flashes in any second" $ forRequests $ \r ->
+      let res = celFrames r
+          lit = [if null (reqLit r) then 0 else reqLit r !! cfDrawing f | f <- resFrames res]
+          -- Each flash takes two changes of the light, so there are at most half as many as the busiest second has.
+          changes = [a /= b | (a, b) <- zip lit (drop 1 lit ++ take 1 lit)]
+          bound = maximum [length (filter id (take 24 (drop k (cycle changes)))) | k <- [0 .. length lit - 1]] `div` 2
+          Light n ok = resLight res
+       in ok === (n <= maxFlashes) .&&. counterexample (show (n, bound)) (n <= bound)
+
   describe "marks" $ do
     it "never takes a mark away or moves it as dust grows" $
       forAll genRequest $ \r -> forAll (choose (0, 1)) $ \a -> forAll (choose (0, 1)) $ \b ->
@@ -85,7 +110,7 @@ spec = describe "celFrames" $ do
       let clean = celFrames r {reqCelDust = 0, reqBackgroundDust = 0, reqFilmDirt = 0}
        in (concatMap celMarks (resCels clean), resBackground clean, concatMap cfMarks (resFrames clean), concatMap cfScratches (resFrames clean)) === ([], [], [], [])
     it "leaves about half of the frames clean at half dirt" $
-      let clean seed = [null (cfMarks f) | f <- frames (CelRequest seed 1 1 288 0 0 0 0 0.5)]
+      let clean seed = [null (cfMarks f) | f <- frames (CelRequest seed 1 1 288 0 0 0 0 0.5 [])]
           all' = concatMap clean [1 .. 20]
           share = fromIntegral (length (filter id all')) / fromIntegral (length all') :: Double
        in share `shouldSatisfy` (\s -> s > 0.45 && s < 0.55)
@@ -110,7 +135,13 @@ spec = describe "celFrames" $ do
       errorOf (parseCelRequest (request "1" "2" "0")) `shouldBe` Just (BadValue, "hold")
     it "reports a fractional hold as badJson" $
       errorOf (parseCelRequest (request "1" "2" "1.5")) `shouldBe` Just (BadJson, "")
+    it "takes one lit share for each drawing, or none" $ do
+      errorOf (parseCelRequest (withLit "[]")) `shouldBe` Nothing
+      errorOf (parseCelRequest (withLit "[0,1]")) `shouldBe` Nothing
+      errorOf (parseCelRequest (withLit "[0.5]")) `shouldBe` Just (BadValue, "lit")
+      errorOf (parseCelRequest (withLit "[0,1.5]")) `shouldBe` Just (BadValue, "lit")
   where
+    withLit shares = "{\"version\":1,\"seed\":1,\"drawings\":2,\"hold\":1,\"length\":24,\"weave\":0,\"shift\":0,\"celDust\":0,\"backgroundDust\":0,\"filmDirt\":0,\"lit\":" <> shares <> "}"
     errorOf = either (\e -> Just (errCode e, errPath e)) (const Nothing)
     request version drawings hold =
       "{\"version\":" <> version <> ",\"seed\":1,\"drawings\":" <> drawings <> ",\"hold\":" <> hold
