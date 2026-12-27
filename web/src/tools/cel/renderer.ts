@@ -7,6 +7,8 @@ import commonSource from './common.glsl?raw';
 import backdropSource from './backdrop.frag?raw';
 import blurSource from './blur.frag?raw';
 import filmSource from './film.frag?raw';
+import { lightMask } from './light';
+import lightSource from './light.frag?raw';
 import marksFragment from './marks.frag?raw';
 import marksVertex from './marks.vert?raw';
 import standSource from './stand.frag?raw';
@@ -19,8 +21,8 @@ export type View = 'film' | 'cel';
 
 export interface CelRenderer {
   readonly canvas: HTMLCanvasElement;
-  /** The drawings, all of one size, in the order they play. */
-  setDrawings(drawings: ImageBitmap[]): void;
+  /** The drawings, all of one size, in the order they play, and where light was painted on each. */
+  setDrawings(drawings: ImageBitmap[], painted?: (OffscreenCanvas | null)[]): void;
   setBackground(image: ImageBitmap | null): void;
   draw(p: CelProject, loop: CelLoop, frame: number, options?: { view?: View; grain?: boolean }): void;
   onLost(cb: () => void): void;
@@ -30,6 +32,10 @@ export interface CelRenderer {
 /** The glow is wide and soft, so a quarter of the size is enough for it. */
 const GLOW_SHRINK = 4;
 const GLOW_SIGMA = 12; // reference pixels
+/** The transmitted light's glow, and a wider one on a smaller target still. */
+const LIGHT_SIGMA = 16;
+const WIDE_SHRINK = 16;
+const WIDE_SIGMA = 70;
 
 const FULL_SCREEN = `void main() {
   vec2 p = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0); // one full-screen triangle
@@ -68,8 +74,8 @@ export function inverse([a, b, c, d, x, y]: number[]): number[] {
   return [ia, ib, ic, id, -(ia * x + ic * y), -(ib * x + id * y)];
 }
 
-const PROGRAMS = ['backdrop', 'stand', 'blur', 'film', 'marks'] as const;
-const TARGETS = ['backdrop', 'stand', 'between', 'photo', 'glowBetween', 'glow'] as const;
+const PROGRAMS = ['backdrop', 'stand', 'light', 'blur', 'film', 'marks'] as const;
+const TARGETS = ['backdrop', 'stand', 'between', 'photo', 'glowBetween', 'glow', 'hole', 'lit', 'litGlow', 'wideBetween', 'litWide'] as const;
 type ProgramName = (typeof PROGRAMS)[number];
 type TargetName = (typeof TARGETS)[number];
 interface Program { program: WebGLProgram; at: (name: string) => WebGLUniformLocation | null }
@@ -78,6 +84,7 @@ interface Gpu {
   programs: Record<ProgramName, Program>;
   targets: Record<TargetName, Target>;
   cel: WebGLTexture;
+  mask: WebGLTexture;
   marks: { array: WebGLVertexArrayObject; buffer: WebGLBuffer };
   empty: WebGLVertexArrayObject;
 }
@@ -91,10 +98,12 @@ export function createRenderer(canvas: HTMLCanvasElement): CelRenderer | null {
   const lostCallbacks: (() => void)[] = [];
   const restoredCallbacks: (() => void)[] = [];
   let drawings: ImageBitmap[] = [];
+  let painted: (OffscreenCanvas | null)[] = [];
   let background: ImageBitmap | null = null;
   let version = 0; // of the drawings and the background
-  let made: Record<'backdrop' | 'sheet' | 'stand' | 'photo', string> = { backdrop: '', sheet: '', stand: '', photo: '' };
-  const forget = () => (made = { backdrop: '', sheet: '', stand: '', photo: '' });
+  const nothing = () => ({ backdrop: '', sheet: '', stand: '', photo: '', mask: '', light: '' });
+  let made = nothing();
+  const forget = () => (made = nothing());
 
   canvas.addEventListener('webglcontextlost', (e) => {
     e.preventDefault(); // allows the restore
@@ -169,8 +178,9 @@ export function createRenderer(canvas: HTMLCanvasElement): CelRenderer | null {
 
   return {
     canvas,
-    setDrawings(next) {
+    setDrawings(next, paint = []) {
       drawings = next;
+      painted = paint;
       version++;
     },
     setBackground(image) {
@@ -187,6 +197,20 @@ export function createRenderer(canvas: HTMLCanvasElement): CelRenderer | null {
       const frame = loop.frames[index % loop.frames.length];
       const on = view === 'film';
       const { targets } = g;
+      /** Blurs both ways into a target `shrink` times smaller than the picture. Sigma is in the picture's pixels. */
+      const blur = (from: Target, between: Target, to: Target, shrink: number, sigma: number, bright = false) => {
+        const [w, h] = [Math.ceil(out.width / shrink), Math.ceil(out.height / shrink)];
+        resize(between, w, h);
+        resize(to, w, h);
+        const pass = (source: Target, target: Target, step: [number, number], only: boolean) =>
+          run(g, 'blur', target, out, [['u_source', source.texture]], (at) => {
+            gl.uniform2f(at('u_step'), ...step);
+            gl.uniform1f(at('u_sigma'), Math.min(9, sigma / shrink));
+            gl.uniform1i(at('u_bright'), only ? 1 : 0);
+          });
+        pass(from, between, [1 / w, 0], bright);
+        pass(between, to, [0, 1 / h], false);
+      };
 
       // The backdrop, for the whole cut.
       const kind = p.backdrop === 'image' && !background ? 'painted' : p.backdrop;
@@ -222,9 +246,9 @@ export function createRenderer(canvas: HTMLCanvasElement): CelRenderer | null {
       }
       const cel = on ? loop.cels[drawing] : { offset: [0, 0] as [number, number], rotation: 0, marks: [] };
       const [shadow, trace] = on ? [p.shadow, p.trace] : [0, 0];
+      const place = celPlace(cel, out, scale);
       const standKey = JSON.stringify([backdropKey, sheetKey, cel.offset, cel.rotation, cel.marks.length, shadow, p.shadowDepth, p.lamps, trace]);
       if (standKey !== made.stand) {
-        const place = celPlace(cel, out, scale);
         resize(targets.stand, out.width, out.height);
         run(g, 'stand', targets.stand, out, [['u_backdrop', targets.backdrop.texture], ['u_cel', g.cel]], (at) => {
           gl.uniform1f(at('u_scale'), scale);
@@ -243,31 +267,39 @@ export function createRenderer(canvas: HTMLCanvasElement): CelRenderer | null {
       const [softness, halation] = on ? [p.softness, p.halation] : [0, 0];
       const photoKey = JSON.stringify([standKey, softness, halation > 0]);
       if (photoKey !== made.photo) {
-        const blur = (from: Target, to: Target, step: [number, number], sigma: number, bright: boolean) =>
-          run(g, 'blur', to, out, [['u_source', from.texture]], (at) => {
-            gl.uniform2f(at('u_step'), ...step);
-            gl.uniform1f(at('u_sigma'), sigma);
-            gl.uniform1i(at('u_bright'), bright ? 1 : 0);
-          });
-        if (softness > 0) {
-          resize(targets.between, out.width, out.height);
-          resize(targets.photo, out.width, out.height);
-          blur(targets.stand, targets.between, [1 / out.width, 0], softness * scale, false);
-          blur(targets.between, targets.photo, [0, 1 / out.height], softness * scale, false);
-        }
-        if (halation > 0) {
-          const [w, h] = [Math.ceil(out.width / GLOW_SHRINK), Math.ceil(out.height / GLOW_SHRINK)];
-          resize(targets.glowBetween, w, h);
-          resize(targets.glow, w, h);
-          const sigma = Math.min(9, (GLOW_SIGMA * scale) / GLOW_SHRINK);
-          blur(targets.stand, targets.glowBetween, [1 / w, 0], sigma, true);
-          blur(targets.glowBetween, targets.glow, [0, 1 / h], sigma, false);
-        }
+        if (softness > 0) blur(targets.stand, targets.between, targets.photo, 1, softness * scale);
+        if (halation > 0) blur(targets.stand, targets.glowBetween, targets.glow, GLOW_SHRINK, GLOW_SIGMA * scale, true);
         made.photo = photoKey;
       }
 
+      // The second exposure: light through a part of the drawing, everything else masked in black.
+      const light = on && p.light && loop.light.allowed;
+      if (light) {
+        const maskKey = JSON.stringify([sheetKey, p.lightKey, p.lightRange]);
+        if (maskKey !== made.mask) {
+          const r = placement(p, drawings[drawing], out);
+          const mask = lightMask(drawings[drawing], p, painted[drawing] ?? null);
+          upload(g.mask, out, (c) => c.drawImage(mask, r.x, r.y, r.width, r.height));
+          made.mask = maskKey;
+        }
+        const lightKey = JSON.stringify([maskKey, cel.offset, cel.rotation, softness]);
+        if (lightKey !== made.light) {
+          resize(targets.hole, out.width, out.height);
+          run(g, 'light', targets.hole, out, [['u_mask', g.mask]], (at) => gl.uniformMatrix3x2fv(at('u_place'), false, inverse(place)));
+          // The diffuser under the hole softens its edge a little, whatever the lens does.
+          blur(targets.hole, targets.between, targets.lit, 1, Math.max(1, softness) * scale);
+          blur(targets.lit, targets.glowBetween, targets.litGlow, GLOW_SHRINK, LIGHT_SIGMA * scale);
+          blur(targets.litGlow, targets.wideBetween, targets.litWide, WIDE_SHRINK, WIDE_SIGMA * scale);
+          made.light = lightKey;
+        }
+      }
+
       // The film, for one frame.
-      run(g, 'film', null, out, [['u_photo', (softness > 0 ? targets.photo : targets.stand).texture], ['u_glow', targets.glow.texture]], (at) => {
+      run(g, 'film', null, out, [['u_photo', (softness > 0 ? targets.photo : targets.stand).texture], ['u_glow', targets.glow.texture], ['u_lit', targets.lit.texture], ['u_litGlow', targets.litGlow.texture], ['u_litWide', targets.litWide.texture]], (at) => {
+        gl.uniform1i(at('u_light'), light ? 1 : 0);
+        gl.uniform3fv(at('u_gel'), rgb(p.lightColor));
+        gl.uniform1f(at('u_lightStrength'), p.lightStrength);
+        gl.uniform1f(at('u_lightGlow'), p.lightGlow);
         gl.uniform2f(at('u_weave'), on ? frame.weave[0] * scale : 0, on ? -frame.weave[1] * scale : 0);
         gl.uniform1f(at('u_margin'), on ? 3 * p.weave * scale : 0);
         gl.uniform1f(at('u_halation'), halation);
@@ -340,6 +372,7 @@ function build(gl: WebGL2RenderingContext): Gpu {
   const sources: Record<ProgramName, [string, string]> = {
     backdrop: [FULL_SCREEN, backdropSource],
     stand: [FULL_SCREEN, standSource],
+    light: [FULL_SCREEN, lightSource],
     blur: [FULL_SCREEN, blurSource],
     film: [FULL_SCREEN, filmSource],
     marks: [marksVertex, marksFragment],
@@ -348,6 +381,7 @@ function build(gl: WebGL2RenderingContext): Gpu {
     programs: Object.fromEntries(PROGRAMS.map((name) => [name, program(...sources[name])])) as Gpu['programs'],
     targets: Object.fromEntries(TARGETS.map((name) => [name, target()])) as Gpu['targets'],
     cel: texture(),
+    mask: texture(),
     marks: { array, buffer },
     empty: gl.createVertexArray()!,
   };

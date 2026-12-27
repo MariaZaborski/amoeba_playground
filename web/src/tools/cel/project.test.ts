@@ -37,7 +37,7 @@ describe('picture', () => {
 
 describe('links', () => {
   test('carry every setting', () => {
-    const p: CelProject = { ...base, ...MEDIUMS.exaggerated, ...SKIES.night, frame: '4:3', size: 1.4, x: -0.2, y: 0.1, backdrop: 'color', color: '#aabbcc', hold: 2, seconds: 6, seed: 4294967295 };
+    const p: CelProject = { ...base, ...MEDIUMS.exaggerated, ...SKIES.night, frame: '4:3', size: 1.4, x: -0.2, y: 0.1, backdrop: 'color', color: '#aabbcc', hold: 2, seconds: 6, light: true, lightKey: '#fff050', lightRange: 0.3, lightColor: '#5cb4ff', lightStrength: 1, lightGlow: 0, seed: 4294967295 };
     expect(projectFromLink(linkJson(p), base)).toEqual(p);
     expect(linkTool(linkJson(p))).toBe('cel');
   });

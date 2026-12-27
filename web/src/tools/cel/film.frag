@@ -1,6 +1,13 @@
 // What the film and the transfer do to the photographed picture, new in every frame.
 uniform sampler2D u_photo;
 uniform sampler2D u_glow;
+uniform sampler2D u_lit; // transmitted light: the part itself, its glow, and a wider one
+uniform sampler2D u_litGlow;
+uniform sampler2D u_litWide;
+uniform bool u_light;
+uniform vec3 u_gel;
+uniform float u_lightStrength;
+uniform float u_lightGlow;
 uniform vec2 u_size;
 uniform vec2 u_weave; // pixels, y-up
 uniform float u_margin; // pixels the frame is cropped by, so the weave never shows an edge
@@ -30,6 +37,20 @@ void main() {
     vec3 own = max(toLight(photo) - 0.45, 0.0) / 0.55;
     vec3 spill = max(toLight(texture(u_glow, at).rgb) - own, 0.0);
     photo = fromLight(toLight(photo) + u_halation * luma(spill) * vec3(0.9, 0.34, 0.2));
+  }
+
+  if (u_light) {
+    // A second exposure on the same film. It adds up as light, and each layer of the film takes less the more it has,
+    // so the middle goes pale while the glow keeps the gel's color. In the first exposure the part was black.
+    vec3 gel = toLight(u_gel);
+    float part = toLight(texture(u_lit, at).rgb).r;
+    float glow = toLight(texture(u_litGlow, at).rgb).r;
+    float wide = toLight(texture(u_litWide, at).rgb).r;
+    float power = 6.0 * u_lightStrength;
+    vec3 first = toLight(photo) * (1.0 - part * min(1.0, 4.0 * u_lightStrength));
+    vec3 exposure = power * (part * mix(gel, vec3(1.0), 0.12) + u_lightGlow * (0.45 * glow + 0.9 * wide) * gel);
+    exposure += power * u_halation * 0.25 * max(glow - part, 0.0) * vec3(0.9, 0.34, 0.2);
+    photo = fromLight(1.0 - (1.0 - first) * exp(-exposure));
   }
 
   // A soft shoulder and toe: neither pure white nor pure black, whites a little warm.

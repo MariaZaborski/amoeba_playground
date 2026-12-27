@@ -1,13 +1,23 @@
 <script lang="ts">
   import { t } from '../../core/i18n';
   import { RANGES } from './link';
-  import { MEDIUMS, SKIES, mediumOf, skyOf, type BackdropKind, type CelProject, type MediumId, type SkyId } from './project';
+  import { GELS, MEDIUMS, SKIES, defaultProject, mediumOf, skyOf, type BackdropKind, type CelProject, type GelId, type MediumId, type SkyId } from './project';
 
   interface Props {
     project: CelProject;
     /** Whether there is more than one drawing to hold. */
     several: boolean;
     hasImage: boolean;
+    /** The next press on the picture chooses the light's color. */
+    picking: boolean;
+    /** Whether the drawing on screen has its light painted by hand. */
+    painted: boolean;
+    /** The light's flashes a second, when they are too many and it stays off; otherwise 0. */
+    flashes: number;
+    /** Starts and stops choosing the color; null without a drawing. */
+    onpick: (() => void) | null;
+    onpaint: () => void;
+    onunpaint: () => void;
     /** A change to show now; a slider drag sends many of these. */
     onpreview: (p: CelProject) => void;
     /** A finished change, one undo step. */
@@ -15,11 +25,11 @@
     onpickimage: () => void;
     onreroll: () => void;
   }
-  let { project, several, hasImage, onpreview, oncommit, onpickimage, onreroll }: Props = $props();
+  let { project, several, hasImage, picking, painted, flashes, onpick, onpaint, onunpaint, onpreview, oncommit, onpickimage, onreroll }: Props = $props();
 
   type KeysOf<T> = { [K in keyof CelProject]: CelProject[K] extends T ? K : never }[keyof CelProject];
   type NumberKey = Exclude<KeysOf<number>, 'hold' | 'seed'>;
-  type ColorKey = 'color' | 'skyTop' | 'skyLow';
+  type ColorKey = 'color' | 'skyTop' | 'skyLow' | 'lightKey' | 'lightColor';
 
   const percent = (v: number) => `${Math.round(v * 100)}%`;
   const pixels = (v: number) => `${v} px`;
@@ -29,6 +39,14 @@
   const set = (patch: Partial<CelProject>) => oncommit({ ...project, ...patch });
   const medium = $derived(mediumOf(project));
   const sky = $derived(skyOf(project));
+
+  const unpicked = defaultProject().lightKey;
+
+  /** Until a color has been chosen, turning the light on asks for one. */
+  function setLight(light: boolean) {
+    set({ light });
+    if (light ? !picking && !painted && project.lightKey === unpicked : picking) onpick?.();
+  }
 
   function setBackdrop(backdrop: BackdropKind) {
     set({ backdrop });
@@ -146,6 +164,37 @@
 </fieldset>
 
 <fieldset class="group">
+  <legend>{t('cel.light')}</legend>
+  <div class="row" role="group" aria-label={t('cel.light')}>
+    {@render choice(!project.light, t('cel.light.off'), () => setLight(false))}
+    {@render choice(project.light, t('cel.light.on'), () => setLight(true))}
+  </div>
+  <p class="note">{t('cel.light.note')}</p>
+  {#if project.light}
+    {#if flashes}<p class="note strong" role="status">{t('cel.light.flashing').replace('{n}', String(flashes))}</p>{/if}
+    <div class="row">
+      {@render color('lightKey')}
+      <button type="button" aria-pressed={picking} class:selected={picking} disabled={!onpick} onclick={onpick}>{t('cel.light.pick')}</button>
+    </div>
+    {@render slider('lightRange', 0.01, percent)}
+    <div class="row">
+      <button type="button" disabled={!onpick} onclick={onpaint}>{t('cel.light.paint')}</button>
+      {#if painted}<button type="button" onclick={onunpaint}>{t('cel.light.unpaint')}</button>{/if}
+    </div>
+    <p class="note">{t(painted ? 'cel.light.paintedNote' : 'cel.light.keyNote')}</p>
+    <span class="name">{t('cel.light.gel')}</span>
+    <div class="row" role="group" aria-label={t('cel.light.gel')}>
+      {#each Object.entries(GELS) as [id, lightColor] (id)}
+        {@render choice(project.lightColor === lightColor, t(`cel.gel.${id as GelId}`), () => set({ lightColor }))}
+      {/each}
+    </div>
+    <div class="row">{@render color('lightColor')}</div>
+    {@render slider('lightStrength', 0.01, percent)}
+    {@render slider('lightGlow', 0.01, percent)}
+  {/if}
+</fieldset>
+
+<fieldset class="group">
   <legend>{t('cel.filmGroup')}</legend>
   {@render slider('softness', 0.1, pixels)}
   {@render slider('halation', 0.01, percent)}
@@ -167,5 +216,6 @@
 <p class="note">{t('cel.tape')}</p>
 
 <style>
+  .strong { color: var(--ink) !important; font-weight: 700; }
   .color { display: inline-flex !important; align-items: center; gap: 0.45rem !important; font-size: 0.92rem; }
 </style>

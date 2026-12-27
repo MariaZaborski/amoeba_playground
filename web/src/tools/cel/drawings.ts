@@ -2,7 +2,9 @@
 import { acceptStill, decodeStill, probeSize } from '../../core/still';
 import { MAX_DRAWINGS, type Size } from './project';
 
-export interface Drawing { id: number; name: string; natural: Size; image: ImageBitmap; clear: boolean }
+export interface Drawing { id: number; name: string; natural: Size; image: ImageBitmap; clear: boolean;
+  /** Where light was painted on it, as alpha at any size; missing where the key color says it. */
+  light?: OffscreenCanvas }
 
 /** Why a file was left out; `found` and `wanted` for one from another canvas. */
 export interface LeftOut { name: string; reason: 'type' | 'unreadable' | 'size' | 'many'; found?: Size; wanted?: Size }
