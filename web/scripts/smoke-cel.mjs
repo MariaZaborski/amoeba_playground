@@ -5,7 +5,8 @@
 // Checks: the page opens empty; drawings open together in the order of their names, and one from another canvas is
 // refused with both sizes; they play; with the film's own traces off, a drawing that comes back brings the very same
 // picture, dust included; held, the button shows the drawing with nothing done to it; an own background goes behind
-// the cel; the cel can be dragged, and Undo puts it back; the controls are locked while an export draws; MP4, GIF,
+// the cel; the cel can be dragged, and Undo puts it back; a color picked from the drawing shines, paint on a drawing
+// takes its place there, and a light that would flash too often stays off; the controls are locked while an export draws; MP4, GIF,
 // WebP and the frames ZIP come out as those formats, with their frames; a copied link brings its settings, and another
 // tool's link is pointed there; nothing is sent over the network once the page has loaded (the site's own code is the
 // exception); no CSP errors.
@@ -166,6 +167,35 @@ try {
   await button('Undo').click();
   check('Undo puts it back', (await slider('Left and right').inputValue()) === '0');
   await button('1:1').click();
+
+  // Transmitted light: picked from the drawing, painted by hand, and never flashing more than 3 times a second.
+  const light = page.getByRole('group', { name: 'Transmitted light', exact: true }).locator('button');
+  const middle = [0.6, 0.5]; // on the square in every drawing
+  const dark = await picture(middle);
+  await light.filter({ hasText: 'On' }).click();
+  await page.waitForSelector('text=Press on the part that should shine');
+  const frameBox = await page.locator('.view canvas').boundingBox();
+  const press = (x, y) => page.mouse.click(frameBox.x + x * frameBox.width, frameBox.y + y * frameBox.height);
+  await press(0.05, 0.5);
+  check('a see-through place gives no color', /see-through/.test(await page.locator('.bar').innerText()));
+  await press(...middle);
+  const key = await page.locator('label.color', { hasText: 'Color that shines' }).locator('input').inputValue();
+  check('the color is picked from the drawing', key === '#c8372d', key);
+  const shining = await picture(middle);
+  const sum = (c) => c.reduce((a, b) => a + b);
+  check('the part in that color shines', sum(shining.color) > sum(dark.color) + 200, `${dark.color} to ${shining.color}`);
+  await button('Paint what shines').click();
+  await page.locator('dialog.paint').getByRole('button', { name: 'Clear', exact: true }).click();
+  await page.locator('dialog.paint').getByRole('button', { name: 'Done', exact: true }).click();
+  const erased = await picture(middle);
+  check('a drawing whose light was erased does not shine', erased.print === dark.print, String(erased.color));
+  await button('1 (on ones)').click();
+  await next(1);
+  const warned = await page.waitForSelector('text=The light stays off', { timeout: 5000 }).then((e) => e.innerText(), () => '');
+  const off = await picture(middle);
+  check('a light that would flash more than 3 times a second stays off', /flash 8 times/.test(warned) && sum(off.color) < sum(dark.color) + 60, `${off.color}: ${warned}`);
+  await button('3 (on threes)').click();
+  check('and comes back when each drawing is held longer', (await page.getByText('The light stays off').count()) === 0);
 
   // Files. One second, to keep them short.
   await button('TV, 16 mm').click();

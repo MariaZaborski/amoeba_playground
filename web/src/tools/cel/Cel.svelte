@@ -20,8 +20,10 @@
   import { openDrawings, type Drawing, type LeftOut } from './drawings';
   import Drawings from './Drawings.svelte';
   import { FORMATS, framesFor, hasGrain } from './export';
+  import PaintDialog from '../tachie/PaintDialog.svelte';
+  import { colorAt, lightMask, litShare } from './light';
   import { linkJson, projectFromLink } from './link';
-  import { FPS, MAX_DRAWINGS, celRequest, defaultProject, outputSize, type CelProject } from './project';
+  import { FPS, MAX_DRAWINGS, celRequest, defaultProject, outputSize, placement, type CelProject } from './project';
   import { createRenderer, type CelLoop, type CelRenderer } from './renderer';
 
   const reducedMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -52,6 +54,9 @@
   let zoom = $state(0);
   let dragging = $state(0);
   let grab: { x: number; y: number; from: CelProject } | null = null; // the cel being moved
+  let picking = $state(false); // the next press on the picture chooses the light's color
+  let paintOpen = $state(false);
+  let paintJob = $state.raw<{ drawing: Drawing; paint: OffscreenCanvas } | null>(null); // the light being painted
   let message = $state('');
   let noWebgl = $state(false);
   let gpuLost = $state(false);
@@ -72,14 +77,16 @@
   let estimating: Promise<unknown> | null = null; // an estimate drawing on the canvas, which an export waits for
 
   const ready = $derived(drawings.length > 0);
-  const requestKey = $derived(ready ? JSON.stringify(celRequest(project, drawings.length)) : '');
+  const output = $derived(ready ? outputSize(project.frame, drawings[0].image) : null);
+  const lit = $derived(project.light && output ? drawings.map((d) => litShare(project, d.image, d.light ?? null, output)) : []);
+  const requestKey = $derived(ready ? JSON.stringify(celRequest(project, drawings.length, lit)) : '');
   const loop = $derived(held?.key === requestKey ? held.loop : null); // null while there is no answer for this project
   const failed = $derived(ready && held?.key === requestKey && !held.loop);
   const busy = $derived(progress !== null); // an export is drawing; the project stays as it was when it started
-  const output = $derived(ready ? outputSize(project.frame, drawings[0].image) : null);
   const zoomLabel = $derived(t('riso.zoom').replace('{level}', zoom ? `${ZOOMS[zoom] * 100}%` : t('riso.zoomFit')));
   const movable = $derived(project.frame !== 'drawing' || project.size !== 1 || project.x !== 0 || project.y !== 0);
   const shown = $derived(loop ? frame % loop.frames.length : 0);
+  const current = $derived(drawings[loop?.frames[shown].drawing ?? 0] as Drawing | undefined); // the drawing on screen
   const count = $derived(
     loop
       ? t('cel.count').replace('{n}', String(shown + 1)).replace('{total}', String(loop.frames.length)).replace('{seconds}', (loop.frames.length / FPS).toFixed(1))
@@ -180,7 +187,7 @@
   });
 
   $effect(() => {
-    const [p, l, i, view] = [project, loop, shown, plain ? 'cel' : 'film'] as const;
+    const [p, l, i, view] = [project, loop, shown, plain || picking ? 'cel' : 'film'] as const;
     void pictureVersion;
     void redraw;
     if (!renderer || !l || gpuLost || progress) return;
@@ -210,6 +217,40 @@
     if (!done) return preview(next);
     grab = null;
     commit(next);
+  }
+
+  // ---------- transmitted light ----------
+
+  function startPicking() {
+    picking = !picking;
+    if (picking) playing = false; // the drawing has to hold still
+  }
+
+  function pickColor(e: PointerEvent) {
+    if (!output || !current || busy || e.button !== 0) return;
+    const box = canvas.getBoundingClientRect();
+    const { image } = current;
+    const r = placement(project, image, output);
+    const x = ((((e.clientX - box.left) / box.width) * output.width - r.x) / r.width) * image.width;
+    const y = ((((e.clientY - box.top) / box.height) * output.height - r.y) / r.height) * image.height;
+    const lightKey = x >= 0 && y >= 0 && x < image.width && y < image.height ? colorAt(image, x, y) : null;
+    message = lightKey ? '' : t('cel.light.clearSpot');
+    if (!lightKey) return;
+    picking = false;
+    commit({ ...project, light: true, lightKey });
+  }
+
+  /** Opens the brush on what lets light through now. */
+  function paintLight() {
+    if (!current) return;
+    playing = false;
+    picking = false;
+    paintJob = { drawing: current, paint: lightMask(current.image, project, current.light ?? null) };
+    paintOpen = true;
+  }
+
+  function setLight(drawing: Drawing | undefined, light: OffscreenCanvas | undefined) {
+    setDrawings(drawings.map((d) => (d === drawing ? { ...d, light } : d)));
   }
 
   // ---------- export ----------
@@ -355,7 +396,7 @@
 
   function setDrawings(next: Drawing[]) {
     drawings = next;
-    renderer?.setDrawings(next.map((d) => d.image));
+    renderer?.setDrawings(next.map((d) => d.image), next.map((d) => d.light ?? null));
     pictureVersion++;
   }
 
@@ -408,6 +449,7 @@
   }
 
   function onKey(e: KeyboardEvent) {
+    if (e.key === 'Escape') picking = false;
     const action = undoKey(e);
     if (!action) return;
     e.preventDefault();
@@ -491,12 +533,13 @@
       {/if}
       <canvas
         bind:this={canvas}
-        class:movable
+        class:movable={movable && !picking}
+        class:picking
         hidden={!ready || noWebgl || gpuLost || noCore}
         aria-label={t('cel.preview')}
         style:width={zoom && output ? `${output.width * ZOOMS[zoom]}px` : null}
         style:height={zoom && output ? `${output.height * ZOOMS[zoom]}px` : null}
-        onpointerdown={grabCel}
+        onpointerdown={(e) => (picking ? pickColor(e) : grabCel(e))}
         onpointermove={(e) => dragCel(e)}
         onpointerup={(e) => dragCel(e, true)}
         onpointercancel={(e) => dragCel(e, true)}
@@ -538,6 +581,7 @@
           onstop={() => exportAbort?.abort()}
         />
       {/if}
+      {#if picking}<p class="status" role="status">{t('cel.light.picking')}</p>{/if}
       {#if message}<p class="status" role="status">{message}</p>{/if}
       {#if failed}<p class="status" role="status">{t('cel.failed')}</p>{/if}
     </div>
@@ -553,6 +597,12 @@
         {project}
         several={drawings.length > 1}
         hasImage={background !== null}
+        {picking}
+        painted={current?.light !== undefined}
+        flashes={loop && !loop.light.allowed ? loop.light.flashes : 0}
+        onpick={ready ? startPicking : null}
+        onpaint={paintLight}
+        onunpaint={() => setLight(current, undefined)}
         onpreview={preview}
         oncommit={commit}
         onpickimage={() => imageInput.click()}
@@ -571,6 +621,19 @@
     {#if otherTool}<a href={otherTool}>{t('link.openTool')}</a>{/if}
     <p class="privacy">{t('riso.privacy')}</p>
   </aside>
+
+  {#if paintJob}
+    {@const { drawing, paint } = paintJob}
+    <PaintDialog
+      bind:open={paintOpen}
+      art={drawing.image}
+      {paint}
+      box={{ x: 0, y: 0, width: drawing.image.width, height: drawing.image.height }}
+      title={t('cel.light.paint')}
+      intro={t('cel.light.intro')}
+      onchange={(light) => setLight(drawing, light ?? new OffscreenCanvas(1, 1))}
+    />
+  {/if}
 
   {#if output}
     <ExportDialog
@@ -673,6 +736,7 @@
   canvas { display: block; max-width: 100%; max-height: 100%; width: auto; height: auto; }
   canvas[hidden] { display: none; }
   canvas.movable { cursor: grab; touch-action: none; }
+  canvas.picking { cursor: crosshair; touch-action: none; }
   canvas.movable:active { cursor: grabbing; }
   .view.zoomed canvas { max-width: none; max-height: none; image-rendering: pixelated; }
 

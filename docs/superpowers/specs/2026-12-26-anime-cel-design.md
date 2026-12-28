@@ -21,7 +21,7 @@ Artists like the look of anime made on cels, and filters for it get the time wro
 ## Non-goals (this release)
 
 - VHS and analog TV: color fringes, scan lines, tape smear. The page points to ntsc-rs.
-- Transmitted light (透過光) on a chosen part. It needs a mask and a color for each light; it is the first thing to add next.
+- Transmitted light (透過光) on a chosen part. Added on 2026-12-27; see the end.
 - Several cel layers, clips, PSD.
 - Snapping colors to the Taiyo paints, and shadow steps by the paint table. They change the artist's colors, and the table needs a credit (R 9.5).
 - Brightness flicker (セルパカ). Leaving it out keeps the tool clear of the flash limit.
@@ -82,3 +82,14 @@ Drawings and an own background stay on the page. Links hold settings only, with 
 ## Done when
 
 The build, typecheck, tests, wasm build and smoke test pass, and W has judged the look with their own drawings (open).
+
+## Added 2026-12-27: transmitted light
+
+A part of the drawing shines, as it did when crews masked everything in black, lit a hole from below and exposed the same film again (R 4.5). Every choice here is again a call by Claude.
+
+- **Which part.** A color, picked with a press on the drawing. It counts in all the drawings, so a movement needs one press. Where the same color must also stay dark, the artist paints that drawing by hand, starting from what the color gave. The other way considered, a second set of files as masks, asks for work outside the page. Per-drawing painting alone would mean painting up to 24 times.
+- **The light.** The part is black in the first exposure, and the light is added to the film as light, with a response that levels off. So the middle goes pale without turning flat white, and keeps its grain; the glow keeps the gel's color. It has a narrow and a wide glow, both under the film's curve and grain. One light, one gel color.
+- **Flashes.** A light that comes and goes with the drawings can flash. The page gives `celFrames` the lit share of the picture in each drawing, and it counts the flashes in the busiest second. Above 3 (WCAG 2.3.1) the light stays off, in the preview and in every file, and the page says how to fix it. There is no way around it. A change under 1% of the picture is a glint and does not count; WCAG's own area is about 2.8% of a screen, and the glow reaches past the part.
+- **Not in it:** several lights, light that travels along a path, flares, light from outside the picture (入射光).
+
+Paint, like the drawings, is never in a link and is not part of undo. The amounts are by eye, for someone who paints to judge.

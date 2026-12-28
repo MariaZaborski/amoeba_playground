@@ -11,6 +11,8 @@ module Amoeba.Cel
   , Mark (..)
   , MarkKind (..)
   , FilmScratch (..)
+  , Light (..)
+  , maxFlashes
   , parseCelRequest
   , celFrames
   ) where
@@ -19,10 +21,11 @@ import Amoeba.Contract (ContractError (..), ErrorCode (..))
 import Amoeba.Contract.Validate (badValue, decodeWith, finiteNumber, inUnit, maxSeed, safeInt)
 import Amoeba.Hash (hash32, signed, unit)
 import Control.Monad (forM_, unless, when)
-import Data.Aeson (ToJSON (..), Value (..), object, withObject, (.=))
+import Data.Aeson (ToJSON (..), Value (..), object, withObject, (.!=), (.:?), (.=))
 import Data.Aeson.Types (explicitParseField)
 import qualified Data.ByteString.Lazy as BL
 import Data.Int (Int64)
+import Data.List (tails)
 import Data.Text (Text)
 import Data.Word (Word32)
 
@@ -36,6 +39,7 @@ data CelRequest = CelRequest
   , reqCelDust :: Double
   , reqBackgroundDust :: Double
   , reqFilmDirt :: Double
+  , reqLit :: [Double] -- ^ the share of the picture that transmitted light covers in each drawing; empty is no light
   }
   deriving (Eq, Show)
 
@@ -79,11 +83,19 @@ data CelFrame = CelFrame
   }
   deriving (Eq, Show)
 
+-- | What the transmitted light does over the loop.
+data Light = Light
+  { lightFlashes :: Int -- ^ the most in any second
+  , lightAllowed :: Bool -- ^ whether it may be shown
+  }
+  deriving (Eq, Show)
+
 data CelResult = CelResult
   { resDuration :: Int64
   , resBackground :: [Mark]
   , resCels :: [Cel]
   , resFrames :: [CelFrame]
+  , resLight :: Light
   }
   deriving (Eq, Show)
 
@@ -94,7 +106,7 @@ fps = 24
 -- | Reads a request, checking the validation table in its order.
 parseCelRequest :: BL.ByteString -> Either ContractError CelRequest
 parseCelRequest bytes = do
-  ((version, seed, drawings, hold, len), (weave, shift), amounts@(celDust, backgroundDust, filmDirt)) <- decodeWith parser bytes
+  ((version, seed, drawings, hold, len), (weave, shift), amounts@(celDust, backgroundDust, filmDirt), lit) <- decodeWith parser bytes
   when (version /= 1) $ Left (ContractError BadVersion "version" "expected version 1")
   unless (seed >= 0 && seed <= maxSeed) $ badValue "seed" "seed must be an integer from 0 to 4294967295"
   unless (drawings >= 1 && drawings <= 24) $ badValue "drawings" "drawings must be from 1 to 24"
@@ -104,10 +116,12 @@ parseCelRequest bytes = do
   unless (shift >= 0 && shift <= 8) $ badValue "shift" "shift must be from 0 to 8"
   let named (a, b, c) = [("celDust", a), ("backgroundDust", b), ("filmDirt", c)]
   forM_ (named amounts) $ \(name, amount) -> unless (inUnit amount) $ badValue name (name <> " must be from 0 to 1")
-  pure (CelRequest (fromIntegral seed) (fromIntegral drawings) (fromIntegral hold) (fromIntegral len) weave shift celDust backgroundDust filmDirt)
+  unless (null lit || length lit == fromIntegral drawings) $ badValue "lit" "lit must be empty or have one number for each drawing"
+  unless (all inUnit lit) $ badValue "lit" "lit must be numbers from 0 to 1"
+  pure (CelRequest (fromIntegral seed) (fromIntegral drawings) (fromIntegral hold) (fromIntegral len) weave shift celDust backgroundDust filmDirt lit)
   where
     parser = withObject "CelRequest" $ \o ->
-      (,,)
+      (,,,)
         <$> ( (,,,,)
                 <$> explicitParseField safeInt o "version"
                 <*> explicitParseField safeInt o "seed"
@@ -121,6 +135,7 @@ parseCelRequest bytes = do
                 <*> explicitParseField finiteNumber o "backgroundDust"
                 <*> explicitParseField finiteNumber o "filmDirt"
             )
+        <*> o .:? "lit" .!= []
 
 celFrames :: CelRequest -> CelResult
 celFrames r =
@@ -129,17 +144,20 @@ celFrames r =
     , resBackground = [mark background (h 70) 0 k | k <- upTo 24 (reqBackgroundDust r) (h 70 0)]
     , resCels = map cel [0 .. reqDrawings r - 1]
     , resFrames = zipWith3 frame [0 ..] (weaveAxis r 0 count) (weaveAxis r 1 count)
+    , resLight = Light flashes (flashes <= maxFlashes)
     }
   where
     h a b c = hash32 (reqSeed r) a (fromIntegral (b :: Int)) (fromIntegral (c :: Int))
     timeOf i = round (fromIntegral i * 1000000 / fromIntegral fps :: Double)
+    drawingAt i = (i `div` reqHold r) `mod` reqDrawings r
+    flashes = if null (reqLit r) then 0 else mostFlashes [reqLit r !! drawingAt i | i <- [0 .. count - 1]]
     oneRound = if reqDrawings r == 1 then 1 else reqDrawings r * reqHold r
     count = oneRound * ((reqLength r + oneRound - 1) `div` oneRound)
 
     frame i x y =
       CelFrame
         { cfTime = timeOf i
-        , cfDrawing = (i `div` reqHold r) `mod` reqDrawings r
+        , cfDrawing = drawingAt i
         , cfWeave = (x, y)
         , cfGrainSeed = h 8 i 0
         , cfMarks = [mark film (h 90) i k | k <- [0 .. dirtIn i - 1]]
@@ -173,6 +191,33 @@ celFrames r =
       | k <- [0 .. 2]
       , unit (h 60 k 0) < reqFilmDirt r / 2
       ]
+
+-- Light --------------------------------------------------------------------
+
+-- | WCAG 2.3.1: no more than three flashes in any one second.
+maxFlashes :: Int
+maxFlashes = 3
+
+-- | A light that grows or shrinks by less than this share of the picture is a glint, too small to count. WCAG's own
+-- limit is about 2.8% of a screen; the glow reaches past the lit part, so ours is lower.
+glint :: Double
+glint = 0.01
+
+-- | The most flashes in any second of a loop, given how much is lit in each frame. A flash is the light growing and
+-- shrinking again, or the other way around.
+mostFlashes :: [Double] -> Int
+mostFlashes lit = maximum (0 : [length (takeWhile (< from + fromIntegral fps) later) `div` 2 | later@(from : _) <- tails turns])
+  where
+    -- The frames in which the light starts to go the other way. Twice around, so that the loop's end counts.
+    turns = case lit of
+      [] -> []
+      first : rest -> go (1 :: Int) (0 :: Int) first (rest ++ lit)
+    go _ _ _ [] = []
+    go i way peak (x : xs)
+      | way /= 0 && signum' (x - peak) == way = go (i + 1) way x xs
+      | abs (x - peak) >= glint = i : go (i + 1) (signum' (x - peak)) x xs
+      | otherwise = go (i + 1) way peak xs
+    signum' d = if d > 0 then 1 else if d < 0 then -1 else 0
 
 -- | Half of the reference width.
 halfWidth :: Double
@@ -278,6 +323,7 @@ instance ToJSON CelResult where
                  ]
              | f <- resFrames res
              ]
+      , "light" .= object ["flashes" .= lightFlashes (resLight res), "allowed" .= lightAllowed (resLight res)]
       ]
 
 pair :: (Double, Double) -> [Value]

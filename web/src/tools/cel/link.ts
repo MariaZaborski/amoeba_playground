@@ -1,6 +1,6 @@
 // Anime Cel's preset links: the whole project as JSON, tagged with the tool, packed by core/link.ts. A link is read
 // field by field: a field that is missing, of the wrong type or out of range keeps the value already in use.
-// Drawings and an own background are never in a link.
+// Drawings, an own background and paint are never in a link.
 import type { CelProject } from './project';
 
 type Check = (v: unknown) => boolean;
@@ -47,6 +47,12 @@ const FIELDS: { [K in keyof CelProject]: Check } = {
   shift: ranged('shift'),
   celDust: unit,
   backgroundDust: unit,
+  light: (v) => typeof v === 'boolean',
+  lightKey: color,
+  lightRange: unit,
+  lightColor: color,
+  lightStrength: unit,
+  lightGlow: unit,
   weave: ranged('weave'),
   grain: ranged('grain'),
   grainSize: ranged('grainSize'),

@@ -11,6 +11,7 @@ export const MAX_DRAWINGS = 24;
 export type MediumId = 'tv16' | 'film35' | 'broadcast' | 'remaster' | 'exaggerated';
 export type SkyId = 'noon' | 'morning' | 'sunset' | 'night' | 'pastel';
 export type FrameShape = 'drawing' | '4:3' | '16:9' | '1:1';
+export type GelId = 'white' | 'gold' | 'red' | 'green' | 'blue' | 'violet';
 export type BackdropKind = 'painted' | 'color' | 'image';
 
 export interface CelProject {
@@ -41,6 +42,16 @@ export interface CelProject {
   shift: number;
   celDust: number;
   backgroundDust: number;
+
+  /** Light from below through a part of the drawing, exposed on its own: the part in the color `lightKey`. */
+  light: boolean;
+  lightKey: string;
+  /** How far a color may be from the key and still let light through. */
+  lightRange: number;
+  /** The gel's color. */
+  lightColor: string;
+  lightStrength: number;
+  lightGlow: number;
 
   weave: number;
   /** Standard deviation of the grain in levels of 255, and the size of a grain. */
@@ -83,6 +94,9 @@ export const SKIES: Record<SkyId, SkyValues> = {
   pastel: { skyTop: '#d9b8cf', skyLow: '#f4e6d4', clouds: 0.45 },
 };
 
+/** Gels for the light. By eye. */
+export const GELS: Record<GelId, string> = { white: '#fff6e6', gold: '#ffc659', red: '#ff4a35', green: '#58ff9a', blue: '#5cb4ff', violet: '#c67bff' };
+
 export function defaultProject(): CelProject {
   return {
     frame: 'drawing',
@@ -96,14 +110,20 @@ export function defaultProject(): CelProject {
     hold: 3,
     seconds: 3,
     ...MEDIUMS.tv16,
+    light: false,
+    lightKey: '#ffffff',
+    lightRange: 0.1,
+    lightColor: GELS.gold,
+    lightStrength: 0.6,
+    lightGlow: 0.5,
     seed: 1,
   };
 }
 
-/** What the page asks Haskell for. */
-export function celRequest(p: CelProject, drawings: number): CelRequest {
+/** What the page asks Haskell for. `lit` is the share of the picture that the light covers in each drawing. */
+export function celRequest(p: CelProject, drawings: number, lit: number[] = []): CelRequest {
   const { seed, hold, weave, shift, celDust, backgroundDust, filmDirt } = p;
-  return { version: 1, seed, drawings, hold, length: p.seconds * FPS, weave, shift, celDust, backgroundDust, filmDirt };
+  return { version: 1, seed, drawings, hold, length: p.seconds * FPS, weave, shift, celDust, backgroundDust, filmDirt, lit };
 }
 
 const same = <T extends object>(p: CelProject, values: T) =>
