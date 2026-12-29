@@ -53,6 +53,7 @@ library
                     Amoeba.Timeline.Curve
                     Amoeba.Timeline.Eval
                     Amoeba.Timeline.Flash
+                    Amoeba.Watercolor.Barrier
   build-depends:    base, aeson, bytestring, text, containers
 
 test-suite spec
@@ -61,6 +62,7 @@ test-suite spec
   hs-source-dirs:   test
   main-is:          Spec.hs
   other-modules:    ApiSpec
+                    BarrierSpec
                     CelSpec
                     ContractSpec
                     CurveSpec

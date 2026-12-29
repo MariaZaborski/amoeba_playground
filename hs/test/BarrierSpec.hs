@@ -1,0 +1,109 @@
+module BarrierSpec (spec) where
+
+import Amoeba.Contract (ContractError (..), ErrorCode (..))
+import Amoeba.Watercolor.Barrier
+import qualified Data.ByteString as B
+import Data.Word (Word8)
+import Test.Hspec
+import Test.QuickCheck
+
+-- | Black lineart on a transparent background; the test gives each pixel's alpha.
+inAlpha :: Int -> Int -> (Int -> Int -> Word8) -> B.ByteString
+inAlpha w h f = B.pack (concat [[0, 0, 0, f x y] | y <- [0 .. h - 1], x <- [0 .. w - 1]])
+
+-- | Opaque lineart; the test gives each pixel's grey.
+inGrey :: Int -> Int -> (Int -> Int -> Word8) -> B.ByteString
+inGrey w h f = B.pack (concat [let g = f x y in [g, g, g, 255] | y <- [0 .. h - 1], x <- [0 .. w - 1]])
+
+barrier :: BarrierRequest -> B.ByteString -> Barrier
+barrier r bytes = either (error . show) id (waterBarrier r bytes)
+
+wallAt :: BarrierRequest -> Barrier -> Int -> Int -> Word8
+wallAt r b cx cy = B.index (barrierBytes b) (cy * brCellsX r + cx)
+
+failsAt :: BarrierRequest -> B.ByteString -> (ErrorCode, String)
+failsAt r bytes = case waterBarrier r bytes of
+  Left e -> (errCode e, show (errPath e))
+  Right _ -> error "expected an error"
+
+-- | A 40 × 40 square outline, one pixel thick, with a gap of @gap@ pixels in its top side.
+square :: Int -> B.ByteString
+square gap = inAlpha 40 40 $ \x y ->
+  let onSide = (x == 5 || x == 34) && y >= 5 && y <= 34 || (y == 5 || y == 34) && x >= 5 && x <= 34
+      inGap = y == 5 && x >= 19 && x < 19 + gap
+   in if onSide && not inGap then 255 else 0
+
+-- | Small random requests and lineart, mostly empty so that lines and gaps both happen.
+genCase :: Gen (BarrierRequest, B.ByteString)
+genCase = do
+  w <- chooseInt (1, 24)
+  h <- chooseInt (1, 24)
+  cw <- chooseInt (1, 24)
+  ch <- chooseInt (1, 24)
+  leak <- oneof [pure 0, pure 1, choose (0, 1)]
+  reading <- elements [ByAlpha, ByLuminance]
+  bytes <- vectorOf (4 * w * h) (frequency [(3, pure 0), (1, arbitrary)])
+  pure (BarrierRequest w h cw ch leak reading, B.pack bytes)
+
+spec :: Spec
+spec = describe "Watercolor.Barrier" $ do
+  it "has no walls for a transparent picture" $ do
+    let r = BarrierRequest 40 40 20 20 0 ByAlpha
+        b = barrier r (inAlpha 40 40 (\_ _ -> 0))
+    barrierWalls b `shouldBe` 0
+    B.all (== 0) (barrierBytes b) `shouldBe` True
+
+  it "keeps a 1 px line as a wall on a grid four times smaller" $ do
+    let r = BarrierRequest 64 64 16 16 0 ByAlpha
+        b = barrier r (inAlpha 64 64 (\x _ -> if x == 33 then 255 else 0))
+    [wallAt r b 8 cy | cy <- [0 .. 15]] `shouldBe` replicate 16 255
+    [wallAt r b 0 cy | cy <- [0 .. 15]] `shouldBe` replicate 16 0
+
+  it "reads a light grey line on white by darkness, and ignores near-white" $ do
+    let r = BarrierRequest 20 20 20 20 0 ByLuminance
+        grey = barrier r (inGrey 20 20 (\x _ -> if x == 10 then 128 else 255))
+        faint = barrier r (inGrey 20 20 (\x _ -> if x == 10 then 230 else 255))
+    wallAt r grey 10 3 `shouldBe` 255
+    barrierWalls faint `shouldBe` 0
+
+  it "closes a 2 px gap at full barrier and opens it when realistic" $ do
+    let full = BarrierRequest 40 40 40 40 0 ByAlpha
+        real = full {brLeak = 1}
+    [wallAt full (barrier full (square 2)) x 5 | x <- [19, 20]] `shouldBe` [255, 255]
+    [wallAt real (barrier real (square 2)) x 5 | x <- [19, 20]] `shouldBe` [0, 0]
+
+  it "leaves a 4 px gap open" $ do
+    let r = BarrierRequest 40 40 40 40 0 ByAlpha
+    [wallAt r (barrier r (square 4)) x 5 | x <- [20, 21]] `shouldBe` [0, 0]
+
+  it "refuses requests that do not match their picture" $ do
+    let r = BarrierRequest 4 4 2 2 0 ByAlpha
+        picture = inAlpha 4 4 (\_ _ -> 0)
+    failsAt r (B.drop 1 picture) `shouldBe` (BadValue, show "lineart")
+    failsAt r {brLeak = 1.5} picture `shouldBe` (BadValue, show "leak")
+    failsAt r {brLeak = 0 / 0} picture `shouldBe` (BadValue, show "leak")
+    failsAt r {brWidth = 0} picture `shouldBe` (BadValue, show "width")
+    failsAt r {brCellsX = 0} picture `shouldBe` (BadValue, show "cells")
+
+  it "gives one byte per cell" $
+    forAll genCase $ \(r, bytes) ->
+      B.length (barrierBytes (barrier r bytes)) === brCellsX r * brCellsY r
+
+  it "makes every line pixel's cell a full wall at full barrier" $
+    forAll genCase $ \(r0, bytes) ->
+      let r = r0 {brLeak = 0}
+          b = barrier r bytes
+          w = brWidth r
+          linePixels = [(x, y) | y <- [0 .. brHeight r - 1], x <- [0 .. w - 1], lineStrength (brReading r) bytes (y * w + x) >= lineThreshold]
+       in conjoin
+            [ counterexample (show (x, y)) (wallAt r b (cellOf w (brCellsX r) x) (cellOf (brHeight r) (brCellsY r) y) === 255)
+            | (x, y) <- linePixels
+            ]
+
+  it "never adds a wall when the leak grows" $
+    forAll genCase $ \(r, bytes) ->
+      forAll (choose (0, 1)) $ \a ->
+        forAll (choose (0, 1)) $ \c ->
+          let lower = barrier r {brLeak = min a c} bytes
+              higher = barrier r {brLeak = max a c} bytes
+           in and (B.zipWith (>=) (barrierBytes lower) (barrierBytes higher))
