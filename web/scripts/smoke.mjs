@@ -238,6 +238,8 @@ try {
   await page.waitForSelector('legend:text-is("Background")', { timeout: 30000 });
   await page.getByLabel('Color', { exact: true }).check();
   await page.getByRole('button', { name: 'Pause' }).click();
+  // The loop pauses wherever it happens to be, and a flash frame hides the background: look at one far from the flashes.
+  await page.getByLabel('Frame', { exact: true }).fill('24');
   await page.waitForTimeout(500);
   // Share of pixels within reach of the default colour #f2e6c9 (lines and the bar cover the rest).
   const filled = await page.evaluate(() => {
