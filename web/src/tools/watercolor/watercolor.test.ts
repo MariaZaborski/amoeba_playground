@@ -122,12 +122,13 @@ function pretend() {
   } as unknown as Simulation;
   return { sim, state, live };
 }
+const blob = (size: number) => ({ size }) as Blob;
 const drop = (x: number, slot = 0) => ({ kind: 'drop' as const, at: [x, 5] as [number, number], radius: 3, slot, amount: 1 });
 const grid = { cells: [40, 30] as [number, number], scale: 1 };
 
 test('a painting records its dabs, and undo takes them out again', () => {
   const { sim, state, live } = pretend();
-  const p = createPainting(sim, grid, defaultProject(), 1e9);
+  const p = createPainting(sim, grid, defaultProject(), 1e9, createTimelapse(10, 1e9));
   p.begin();
   p.dab([drop(1)]);
   p.advance(30);
@@ -146,7 +147,7 @@ test('a painting records its dabs, and undo takes them out again', () => {
 
 test('a stroke that was called off leaves nothing to undo or redo', () => {
   const { sim, state, live } = pretend();
-  const p = createPainting(sim, grid, defaultProject(), 1e9);
+  const p = createPainting(sim, grid, defaultProject(), 1e9, createTimelapse(10, 1e9));
   p.begin();
   p.dab([drop(1)]);
   p.cancel();
@@ -155,7 +156,7 @@ test('a stroke that was called off leaves nothing to undo or redo', () => {
 
 test('the clock stops when the paper is dry, and starts with the next dab', () => {
   const { sim, state } = pretend();
-  const p = createPainting(sim, grid, defaultProject(), 1e9);
+  const p = createPainting(sim, grid, defaultProject(), 1e9, createTimelapse(10, 1e9));
   expect(p.advance(16)).toBe(false);
   p.begin();
   p.dab([drop(1)]);
@@ -172,7 +173,7 @@ test('the clock stops when the paper is dry, and starts with the next dab', () =
 test('settings and a washed sheet can be undone', () => {
   const { sim, state } = pretend();
   const first = defaultProject();
-  const p = createPainting(sim, grid, first, 1e9);
+  const p = createPainting(sim, grid, first, 1e9, createTimelapse(10, 1e9));
   p.begin();
   p.dab([drop(1)]);
   const rough = { ...first, paper: 'rough' as const };
@@ -188,7 +189,7 @@ test('settings and a washed sheet can be undone', () => {
 
 test('a painting the graphics card lost is painted again from its strokes', async () => {
   const { sim, state } = pretend();
-  const p = createPainting(sim, grid, defaultProject(), 1e9);
+  const p = createPainting(sim, grid, defaultProject(), 1e9, createTimelapse(10, 1e9));
   for (let i = 0; i < 40; i++) {
     p.begin();
     p.dab([drop(i)]);
@@ -202,9 +203,32 @@ test('a painting the graphics card lost is painted again from its strokes', asyn
   expect(seen.at(-1)).toBe(steps);
 });
 
-// ---------- timelapse ----------
+test('undo and redo bring the timelapse along, over a cleared paper too', () => {
+  const { sim } = pretend();
+  const lapse = createTimelapse(1, 1e9);
+  const p = createPainting(sim, grid, defaultProject(), 1e9, lapse);
+  const paint = (x: number) => {
+    p.begin();
+    p.dab([drop(x)]);
+    for (let i = 0; i < 5; i++) if (p.advance(17) && lapse.due(p.step)) lapse.add(p.step, blob(1));
+  };
+  const steps = () => lapse.frames.map((f) => f.step);
+  paint(1);
+  const one = steps();
+  paint(2);
+  const two = steps();
+  expect(two.length).toBeGreaterThan(one.length);
+  p.undo();
+  expect(steps()).toEqual(one);
+  p.redo();
+  expect(steps()).toEqual(two);
+  p.wash();
+  expect(steps()).toEqual([]);
+  p.undo();
+  expect(steps()).toEqual(two);
+});
 
-const blob = (size: number) => ({ size }) as Blob;
+// ---------- timelapse ----------
 
 test('the timelapse takes a picture every few steps, and thins out when its budget is full', () => {
   const lapse = createTimelapse(10, 1000);
@@ -218,11 +242,11 @@ test('the timelapse takes a picture every few steps, and thins out when its budg
   expect(lapse.frames.at(-1)!.step).toBeGreaterThan(300);
 });
 
-test('undo takes the pictures of a stroke with it, also one still on its way', () => {
+test('a timelapse goes back to earlier pictures, also with one still on its way', () => {
   const lapse = createTimelapse(10, 1e9);
   for (const step of [0, 10, 20]) { lapse.due(step); lapse.add(step, blob(1)); }
   lapse.due(30);
-  lapse.backTo(12);
+  lapse.show(lapse.frames.slice(0, 2));
   lapse.add(30, blob(1));
   expect(lapse.frames.map((f) => f.step)).toEqual([0, 10]);
   expect(lapse.due(20)).toBe(true);

@@ -1,7 +1,8 @@
-// A painting in progress: the simulation's clock, the recording of every dab, and undo.
+// A painting in progress: the simulation's clock, the recording of every dab, and undo, which takes the timelapse along.
 import type { StrokeEvent, StrokeRecording, WatercolorProject } from '../../core/contract';
 import { PARAMETERS, scaled } from './sim/parameters';
 import { snapshotBytes, type Simulation, type Snapshot } from './sim/simulation';
+import type { Frame, Timelapse } from './timelapse';
 import { createUndo, strokesWithin } from './undo';
 
 /** The contract's limits on a recording. Past them the painting goes on, but its strokes are no longer kept. */
@@ -12,7 +13,7 @@ const LOOK_EVERY = 45;
 /** The most time one frame makes up for, in ms, so that a slow phone paints slower instead of freezing. */
 const MOST_CATCH_UP = 34;
 
-interface Kept { snapshot: Snapshot; step: number; events: StrokeEvent[]; wet: boolean }
+interface Kept { snapshot: Snapshot; step: number; events: StrokeEvent[]; wet: boolean; frames: Frame[] }
 type Dab = StrokeEvent extends infer E ? (E extends StrokeEvent ? Omit<E, 'step'> : never) : never;
 
 export interface Painting {
@@ -50,7 +51,7 @@ export interface Painting {
   free(): void;
 }
 
-export function createPainting(sim: Simulation, { cells, scale }: { cells: [number, number]; scale: number }, first: WatercolorProject, budget: number): Painting {
+export function createPainting(sim: Simulation, { cells, scale }: { cells: [number, number]; scale: number }, first: WatercolorProject, budget: number, lapse: Timelapse): Painting {
   const rate = scaled(PARAMETERS, scale).stepsPerSecond;
   const strokes = strokesWithin(budget, snapshotBytes(cells));
   const undo = createUndo<WatercolorProject, Kept>(strokes, (k) => sim.release(k.snapshot));
@@ -67,10 +68,11 @@ export function createPainting(sim: Simulation, { cells, scale }: { cells: [numb
   sim.setPalette(project.palette);
 
   const paper = () => sim.setPaper(project.paper, project.seed, walls);
-  const keep = (): Kept => ({ snapshot: sim.snapshot(), step, events: events.slice(), wet });
+  const keep = (): Kept => ({ snapshot: sim.snapshot(), step, events: events.slice(), wet, frames: lapse.frames.slice() });
   const restore = (k: Kept) => {
     sim.restore(k.snapshot);
     ({ step, events, wet } = k);
+    lapse.show(k.frames);
     sim.release(k.snapshot);
     ran = 0;
   };
@@ -139,6 +141,7 @@ export function createPainting(sim: Simulation, { cells, scale }: { cells: [numb
     wash() {
       undo.push({ kind: 'stroke', kept: keep() });
       sim.clear();
+      lapse.show([]);
       events = [];
       whole = true;
       step = 0;

@@ -126,7 +126,6 @@
   function travel(to: 'undo' | 'redo') {
     if (!painting || busy || stroke) return;
     settled = project = { ...painting[to](), brush: project.brush };
-    lapse?.backTo(painting.step);
     dirty = true;
     refreshWalls();
     sync();
@@ -137,7 +136,6 @@
 
   function clearPaper() {
     painting?.wash();
-    lapse?.clear();
     dirty = true;
     sync();
   }
@@ -208,7 +206,7 @@
     message = t('riso.opening');
     try {
       const from = await client;
-      if (!from) return void (noCore = true);
+      if (!from) return void ([noCore, message] = [true, '']);
       const next = await openLineart(file, sim.maxSide).catch(() => null);
       if (!next || next === 'small') return void (message = t(next ? 'watercolor.tooSmall' : 'riso.decodeFailed'));
       if (!shorter) {
@@ -221,12 +219,12 @@
       if (!result.ok || found === 'dark') return void (message = t(found ? 'watercolor.dark' : 'watercolor.wallsFailed'));
 
       painting?.free();
-      painting = createPainting(sim, grid, project, UNDO_BYTES);
+      lapse = createTimelapse(Math.round(6 * grid.scale), TIMELAPSE_BYTES); // ten pictures a second
+      painting = createPainting(sim, grid, project, UNDO_BYTES, lapse);
       painting.setWalls(mask!);
       wallsAt = project.leak;
       settled = project;
       sim.setLine(next.picture, next.reading === 'luminance');
-      lapse = createTimelapse(Math.round(6 * grid.scale), TIMELAPSE_BYTES); // ten pictures a second
       lineart = next;
       goneForGood = false;
       undoNote = '';
@@ -317,7 +315,8 @@
       stroke.begun = true;
       dab([stroke.from], e);
     }
-    for (const each of e.getCoalescedEvents?.() ?? [e]) {
+    const missed = e.getCoalescedEvents?.() ?? []; // some browsers leave it empty
+    for (const each of missed.length ? missed : [e]) {
       const points = dabsAlong(stroke.last, cellAt(each), radius());
       if (!points.length) continue;
       dab(points, each);
@@ -339,7 +338,6 @@
   function callOff() {
     if (stroke?.begun) {
       painting!.cancel();
-      lapse?.backTo(painting!.step);
       dirty = true;
       sync();
     }

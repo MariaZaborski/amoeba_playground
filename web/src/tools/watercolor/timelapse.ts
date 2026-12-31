@@ -7,9 +7,8 @@ export interface Timelapse {
   /** Whether a picture is due at this step. */
   due(step: number): boolean;
   add(step: number, picture: Blob): void;
-  /** Drops what came after a step that was undone. */
-  backTo(step: number): void;
-  clear(): void;
+  /** Goes on from these pictures: those of an earlier moment, or none. */
+  show(pictures: readonly Frame[]): void;
   readonly frames: readonly Frame[];
 }
 
@@ -27,7 +26,7 @@ export function createTimelapse(every: number, budget: number): Timelapse {
       return true;
     },
     add(step, picture) {
-      if (step > asked) return; // it was undone, or cleared, on its way
+      if (step > asked) return; // it was undone on its way
       frames.push({ step, picture });
       bytes += picture.size;
       if (bytes <= budget || frames.length < 3) return;
@@ -35,16 +34,10 @@ export function createTimelapse(every: number, budget: number): Timelapse {
       gap *= 2;
       count();
     },
-    backTo(step) {
-      frames = frames.filter((f) => f.step <= step);
+    show(pictures) {
+      frames = [...pictures];
       asked = frames.at(-1)?.step ?? -Infinity;
       count();
-    },
-    clear() {
-      frames = [];
-      gap = every;
-      bytes = 0;
-      asked = -Infinity;
     },
     get frames() {
       return frames;
