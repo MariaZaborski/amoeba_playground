@@ -234,13 +234,14 @@ export type PigmentKey =
 export interface Pigment { key: PigmentKey; name: { en: string; ja: string }; absorption: [number, number, number]; scattering: [number, number, number]; granulation: number; staining: number; spread: number }
 export type WaterPaper = 'smooth' | 'medium' | 'rough';
 export type WaterBrush = 'drop' | 'brush' | 'water';
-/** What the shaders and the Haskell model both step with (contract/watercolor/parameters.json). Rates are per step, lengths in cells at scale 1. */
+/** What the shaders and the Haskell model both step with (contract/watercolor/parameters.json). Rates are per step and lengths in cells, on a grid of scale 1. */
 export interface WaterParameters {
   version: 1;
-  flow: { cell: number; viscosity: number; drag: number; slope: number; relaxation: number; rounds: number };
+  stepsPerSecond: number;
+  flow: { cell: number; pressure: number; viscosity: number; drag: number; level: number; hold: number };
   water: { evaporation: number; edgeEvaporation: number; edgeReach: number };
-  capillary: { absorption: number; minimum: number; threshold: number };
-  pigment: { settle: number; lift: number };
+  capillary: { absorption: number; spread: number; minimum: number; threshold: number };
+  pigment: { settle: number; lift: number; slope: number; mixing: number };
   brushes: Record<WaterBrush, { water: number; pigment: number }>;
   papers: Record<WaterPaper, { grain: number; depth: number; capacityMin: number; capacityMax: number }>;
 }

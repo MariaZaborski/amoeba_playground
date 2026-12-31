@@ -66,10 +66,11 @@ test('yellow over any of the blues mixes to green, not to grey or brown', () => 
 test('the simulation parameters are in range, for all three papers', () => {
   const { flow, water, capillary, pigment: transfer, brushes, papers } = parameters;
   expect(parameters.version).toBe(1);
-  for (const v of [flow.viscosity, flow.drag, flow.relaxation, flow.slope, water.evaporation, water.edgeEvaporation]) within(v, 0, 1);
-  for (const v of [flow.rounds, flow.cell]) expect(Number.isInteger(v) && v >= 1 && v <= 64).toBe(true);
+  for (const v of [flow.pressure, flow.viscosity, flow.drag, flow.level, flow.hold, water.evaporation, water.edgeEvaporation]) within(v, 0, 1);
+  within(parameters.stepsPerSecond, 1, 240);
+  expect(Number.isInteger(flow.cell) && flow.cell >= 1 && flow.cell <= 64).toBe(true);
   within(water.edgeReach, 1, 32);
-  for (const v of [capillary.absorption, capillary.minimum, capillary.threshold, transfer.settle, transfer.lift]) within(v, 0, 1);
+  for (const v of [capillary.absorption, capillary.spread, capillary.minimum, capillary.threshold, transfer.settle, transfer.lift, transfer.slope, transfer.mixing]) within(v, 0, 1);
   expect(Object.keys(brushes)).toEqual(['drop', 'brush', 'water']);
   for (const b of Object.values(brushes)) { within(b.water, 0, 2); within(b.pigment, 0, 2); }
   expect(brushes.water.pigment).toBe(0);

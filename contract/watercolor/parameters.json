@@ -1,12 +1,13 @@
 {
   "version": 1,
-  "flow": { "cell": 4, "viscosity": 0.1, "drag": 0.01, "slope": 0.05, "relaxation": 0.1, "rounds": 20 },
-  "water": { "evaporation": 0.002, "edgeEvaporation": 0.03, "edgeReach": 10 },
-  "capillary": { "absorption": 0.01, "minimum": 0.1, "threshold": 0.3 },
-  "pigment": { "settle": 0.1, "lift": 0.05 },
+  "stepsPerSecond": 60,
+  "flow": { "cell": 4, "pressure": 0.3, "viscosity": 0.1, "drag": 0.1, "level": 0.1, "hold": 0.04 },
+  "water": { "evaporation": 0.0003, "edgeEvaporation": 0.0006, "edgeReach": 10 },
+  "capillary": { "absorption": 0.0005, "spread": 0.05, "minimum": 0.1, "threshold": 0.3 },
+  "pigment": { "settle": 0.0012, "lift": 0.001, "slope": 0.05, "mixing": 0.02 },
   "brushes": {
-    "drop": { "water": 1, "pigment": 0.8 },
-    "brush": { "water": 0.5, "pigment": 0.5 },
+    "drop": { "water": 2, "pigment": 1.2 },
+    "brush": { "water": 0.25, "pigment": 0.12 },
     "water": { "water": 0.8, "pigment": 0 }
   },
   "papers": {
