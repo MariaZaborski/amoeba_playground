@@ -1,8 +1,11 @@
 // The export dialog's settings and its size estimate.
 import { videoBitrate, type Mp4Quality, type SourceVideo, type VideoCodecChoice } from './mp4';
 
-/** frame and lines are single PNGs of the frame on screen: as shown, or only its lines on a transparent background. */
-export type ExportFormat = 'mp4' | 'mov' | 'gif' | 'apng' | 'webp' | 'zip' | 'frame' | 'lines';
+/**
+ * frame and lines are single PNGs of the frame on screen: as shown, or only its lines on a transparent background.
+ * picture and layer are Watercolor's single PNGs: the finished picture, or its paint without the lineart.
+ */
+export type ExportFormat = 'mp4' | 'mov' | 'gif' | 'apng' | 'webp' | 'zip' | 'frame' | 'lines' | 'picture' | 'layer';
 
 export interface ExportSettings {
   format: ExportFormat;

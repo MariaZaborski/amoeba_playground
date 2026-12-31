@@ -18,14 +18,18 @@ export interface Size { width: number; height: number }
 export type Mode = 'picture' | 'layer';
 
 /** The state of a painting, kept for undo. */
-export interface Snapshot { textures: WebGLTexture[]; bytes: number }
+export interface Snapshot { textures: WebGLTexture[] }
+/** The graphics memory one snapshot takes: three textures of four half floats a cell. */
+export const snapshotBytes = ([w, h]: [number, number]) => 3 * 8 * w * h;
 
 export interface Simulation {
   readonly canvas: HTMLCanvasElement;
   readonly maxSide: number;
   /** Starts a painting on dry, white paper. */
   start(cells: [number, number], scale: number): void;
-  /** Whether paint and water are on the paper stays as it is; only where they may go changes. */
+  /** Dry, white paper again, on the same grid. */
+  clear(): void;
+  /** The paper and the walls. Paint and water already there stay; only where they may go changes. */
   setPaper(paper: WaterPaper, seed: number, walls: Uint8Array): void;
   setPalette(palette: PigmentKey[]): void;
   /** The lineart, colors times alpha. An opaque one multiplies with the paint. */
@@ -34,7 +38,8 @@ export interface Simulation {
   step(count: number): void;
   /** Whether any water is left on the paper or in it. Waits for the GPU. */
   wet(): boolean;
-  draw(size: Size, options?: { mode?: Mode; wetness?: number }): void;
+  /** False when there is nothing to draw, or the browser gave a smaller canvas than asked. */
+  draw(size: Size, options?: { mode?: Mode; wetness?: number }): boolean;
   snapshot(): Snapshot;
   restore(s: Snapshot): void;
   release(s: Snapshot): void;
@@ -147,6 +152,10 @@ export function createSimulation(canvas: HTMLCanvasElement): Simulation | null {
       [painting.state.now, painting.flow.now].forEach(clear);
     },
 
+    clear() {
+      if (painting) [painting.state.now, painting.flow.now].forEach(clear);
+    },
+
     setPaper(paper, seed, walls) {
       if (!gpu || !painting) return;
       const { grain, depth, capacityMin, capacityMax } = scaled(PARAMETERS, painting.scale).papers[paper];
@@ -173,6 +182,7 @@ export function createSimulation(canvas: HTMLCanvasElement): Simulation | null {
       gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, line);
       gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      gl.generateMipmap(gl.TEXTURE_2D); // thin lines stay smooth in a small preview
     },
 
     dab(events) {
@@ -237,7 +247,7 @@ export function createSimulation(canvas: HTMLCanvasElement): Simulation | null {
     },
 
     draw({ width, height }, { mode = 'picture', wetness = 0 } = {}) {
-      if (!gpu || !painting) return;
+      if (!gpu || !painting) return false;
       const { state, paper, paint, cells } = painting;
       if (canvas.width !== width) canvas.width = width;
       if (canvas.height !== height) canvas.height = height;
@@ -251,6 +261,7 @@ export function createSimulation(canvas: HTMLCanvasElement): Simulation | null {
         gl.uniform3fv(at('u_absorb'), slots((key) => pigmentOf(key).absorption, [0, 0, 0]).flat());
         gl.uniform3fv(at('u_scatter'), slots((key) => pigmentOf(key).scattering, [0, 0, 0]).flat());
       });
+      return gl.drawingBufferWidth === width && gl.drawingBufferHeight === height;
     },
 
     snapshot() {
@@ -258,7 +269,7 @@ export function createSimulation(canvas: HTMLCanvasElement): Simulation | null {
       const kept = createTarget(gl, cells, 3, gl.RGBA16F);
       copy(state.now, kept);
       gl.deleteFramebuffer(kept.framebuffer);
-      return { textures: kept.textures, bytes: 3 * 8 * cells[0] * cells[1] };
+      return { textures: kept.textures };
     },
 
     restore(s) {
@@ -299,10 +310,10 @@ function attach(gl: WebGL2RenderingContext, textures: WebGLTexture[], [width, he
   return { textures, framebuffer, width, height };
 }
 
-function createTexture(gl: WebGL2RenderingContext, filter: number): WebGLTexture {
+function createTexture(gl: WebGL2RenderingContext, filter: number, smaller = filter): WebGLTexture {
   const texture = gl.createTexture()!;
   gl.bindTexture(gl.TEXTURE_2D, texture);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, smaller);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
@@ -336,7 +347,7 @@ function build(gl: WebGL2RenderingContext): Gpu | null {
       },
     };
   }
-  return { programs, empty: gl.createVertexArray()!, walls: createTexture(gl, gl.NEAREST), line: createTexture(gl, gl.LINEAR), format };
+  return { programs, empty: gl.createVertexArray()!, walls: createTexture(gl, gl.NEAREST), line: createTexture(gl, gl.LINEAR, gl.LINEAR_MIPMAP_LINEAR), format };
 }
 
 function link(gl: WebGL2RenderingContext, vertex: string, fragment: string): WebGLProgram | null {

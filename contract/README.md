@@ -554,7 +554,7 @@ Validation, checked in this order; the first failure is reported. As in `evaluat
 ```
 
 - `mask` is one byte per cell, top row first: 0 lets water through, 255 stops it, and what is between lets some through. `walls` is how many are 255.
-- With `"alpha"` a pixel is as much line as it is opaque; with `"luminance"`, as it is dark, for an opaque picture on a light background. The page picks `"alpha"` when the picture has transparent pixels.
+- With `"alpha"` a pixel is as much line as it is opaque; with `"luminance"`, as it is dark, for an opaque picture on a light background. The page picks `"alpha"` when at least 1% of the picture's pixels are transparent.
 - A pixel is line from 64 of 255. So at `leak` 0 every line pixel's cell is a full wall, however thin the line, and gaps of up to two cells are closed. On an opaque picture whose background is darker than about 191 of 255, every cell is a wall: the page tells the artist when hardly any cell is left to paint.
 - A higher `leak` only weakens walls: those that closed a gap are gone at 0.5, and a line's cells weaken by how little of them it fills.
 

@@ -1,6 +1,7 @@
 <script lang="ts">
   // The export dialog: pick a format, see roughly how big the file will be, and change the details under
   // Advanced, which starts closed with the defaults the app has always used.
+  import type { Snippet } from 'svelte';
   import { t } from '../i18n';
   import { scaledSize } from './animated';
   import { formatBytes, SCALES, type ExportFormat, type ExportSettings } from './estimate';
@@ -21,6 +22,7 @@
     mp4Size,
     formats = ['mp4', 'mov', 'gif', 'apng', 'zip', 'frame', 'lines'],
     notes = {},
+    options,
   }: {
     open: boolean;
     settings: ExportSettings;
@@ -42,6 +44,8 @@
     formats?: ExportFormat[];
     /** What this tool does differently in a format, shown while it is chosen. */
     notes?: Partial<Record<ExportFormat, string>>;
+    /** The tool's own settings for the chosen format, shown above Advanced. */
+    options?: Snippet<[ExportFormat]>;
   } = $props();
 
   let dialog: HTMLDialogElement;
@@ -99,7 +103,9 @@
       <p class="warning" aria-live="polite">{t('impact.exportNoLines').replace('{n}', String(frameNumber))}</p>
     {/if}
 
-    <details class="advanced">
+    {@render options?.(settings.format)}
+
+    <details class="advanced" hidden={settings.format === 'picture' || settings.format === 'layer'}>
       <summary>{t('impact.advanced')}</summary>
       <div class="options">
         {#if settings.format === 'mp4'}
