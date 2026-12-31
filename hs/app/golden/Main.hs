@@ -9,6 +9,7 @@
 -- >                    -- DIR/plate/NAME.result.json for every NAME.input.json,
 -- >                    -- DIR/print/NAME.result.json for every NAME.input.json,
 -- >                    -- DIR/tachie/NAME.result.json for every NAME.request.json and NAME.input.json
+-- >                    -- DIR/watercolor/NAME.result.json for every NAME.input.json
 -- > golden check DIR   -- exit 1, naming the files, if any result differs or is missing
 --
 -- DIR is the contract folder. The presets are every DIR/presets/*.json,
@@ -18,10 +19,11 @@
 -- @rows@ (those letters, a picture), perhaps with @more@ pictures of the job as such rows and @mask@, where white may
 -- go, as rows of @#@ and @.@; its result is the plan with @crcs@, one for each file.
 -- A tachie input is an object with @request@, @colors@, and @base@ and @variant@ as rows of those letters; its result
--- also has @maskCrc@. One with @painted@ and @drawing@, rows of @#@ and @.@, has @weightsCrc@.
+-- also has @maskCrc@. One with @painted@ and @drawing@, rows of @#@ and @.@, has @weightsCrc@. A watercolor input is an
+-- object with @request@, @colors@ and @lineart@, rows of those letters; its result also has @maskCrc@.
 module Main (main) where
 
-import Amoeba.Api (celFramesJson, cutPlateJson, diffMaskJson, evaluateJson, readLinkJson, risoFramesJson, swayWeightsJson, tachieMotionJson)
+import Amoeba.Api (celFramesJson, cutPlateJson, diffMaskJson, evaluateJson, readLinkJson, risoFramesJson, swayWeightsJson, tachieMotionJson, waterBarrierJson)
 import Amoeba.Export.Crc (crc32)
 import Amoeba.Print.Session (planAnswer, planError, planFiles, planJob)
 import Control.Monad (filterM, forM, unless)
@@ -61,6 +63,7 @@ kinds =
   , Kind "print" ".input.json" (const printInput)
   , Kind "tachie" ".request.json" (const tachieMotionJson)
   , Kind "tachie" ".input.json" (const diffInput)
+  , Kind "watercolor" ".input.json" (const barrierInput)
   ]
   where
     readLink presets input = case decode input of
@@ -82,6 +85,13 @@ kinds =
               _ -> result
       Just (Object o) | Just (Array base) <- KM.lookup "base" o, Just (Array variant) <- KM.lookup "variant" o, Just (Object colors) <- KM.lookup "colors" o ->
         let (result, mask) = diffMaskJson (part "request" o) (B.pack (concat (picture colors base ++ picture colors variant)))
+         in case decode result of
+              Just (Object answer) -> encode (KM.insert "maskCrc" (toJSON (if B.null mask then 0 else crc32 mask)) answer)
+              _ -> result
+      _ -> notAnInput
+    barrierInput input = case decode input of
+      Just (Object o) | Just (Array rows) <- KM.lookup "lineart" o, Just (Object colors) <- KM.lookup "colors" o ->
+        let (result, mask) = waterBarrierJson (part "request" o) (B.pack (concat (picture colors rows)))
          in case decode result of
               Just (Object answer) -> encode (KM.insert "maskCrc" (toJSON (if B.null mask then 0 else crc32 mask)) answer)
               _ -> result

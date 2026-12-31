@@ -1,5 +1,5 @@
 // The Haskell timeline core, compiled to WebAssembly by hs/build-wasm.sh. Loading follows docs/setup-wasm.md.
-import type { CelClient, CelResult, DiffResult, LinkResult, PlateClient, PlateResult, PortraitSize, Preset, RisoClient, RisoResult, TachieClient, TachieResult, TimelineClient, TimelineResult } from '../contract';
+import type { BarrierResult, CelClient, CelResult, DiffResult, LinkResult, PlateClient, PlateResult, PortraitSize, Preset, RisoClient, RisoResult, TachieClient, TachieResult, TimelineClient, TimelineResult, WatercolorClient } from '../contract';
 import { instantiateGhcWasm, type BuildOutput } from '../ghcWasm';
 
 /** The `evaluate` export of amoeba-core.wasm: presets JSON and request JSON in, result JSON out. */
@@ -23,9 +23,12 @@ export interface TachieExports extends PixelExports {
   diffMask(sizeJson: string, pictures: number, bytes: number): string;
   swayWeights(sizeJson: string, pictures: number, bytes: number): string;
 }
+export interface BarrierExports extends PixelExports {
+  waterBarrier(requestJson: string, lineart: number, bytes: number): string;
+}
 /** The `celFrames` export: cel request JSON in, result JSON out. Builds before Anime Cel lack it. */
 export type CelFramesExport = (requestJson: string) => string;
-export interface CoreExports { evaluate: EvaluateExport; readLink: ReadLinkExport; risoFrames?: RisoFramesExport; celFrames?: CelFramesExport; plate?: PlateExports; tachie?: TachieExports }
+export interface CoreExports { evaluate: EvaluateExport; readLink: ReadLinkExport; risoFrames?: RisoFramesExport; celFrames?: CelFramesExport; plate?: PlateExports; tachie?: TachieExports; barrier?: BarrierExports }
 
 export type { BuildOutput };
 
@@ -100,6 +103,20 @@ function tachieClientFor(core: TachieExports): TachieClient {
   };
 }
 
+/** The wasm client for Watercolor, or null when the build output is absent, fails to load or predates it. It has no stand-in. */
+export async function loadWasmWatercolor(output: BuildOutput = built): Promise<WatercolorClient | null> {
+  const core = (await load(output))?.barrier;
+  if (!core) return null;
+  return {
+    waterBarrier: async (request, lineart) => {
+      const answer = withPixels(core, [lineart], (pointer, bytes) => core.waterBarrier(JSON.stringify(request), pointer, bytes));
+      if (!answer) throw new Error('waterBarrier failed inside the wasm module');
+      const result = JSON.parse(answer) as BarrierResult;
+      return { result, mask: result.ok ? new Uint8Array(taken(core, request.cells[0] * request.cells[1])) : null };
+    },
+  };
+}
+
 // The memory's buffer is replaced when it grows, so it is read again for every copy.
 function withBuffer<T>(core: PixelExports, bytes: number, use: (pointer: number) => T): T {
   const pointer = core.coreAlloc(bytes);
@@ -149,7 +166,7 @@ async function instantiate(output: BuildOutput): Promise<CoreExports | null> {
   if (!output.wasmUrl || !output.jsffi) return null;
   try {
     const exports = await instantiateGhcWasm(output);
-    const { evaluate, readLink, risoFrames, celFrames, cutPlate, swayWeights } = exports;
+    const { evaluate, readLink, risoFrames, celFrames, cutPlate, swayWeights, waterBarrier } = exports;
     if (typeof evaluate !== 'function' || typeof readLink !== 'function') throw new Error('amoeba-core.wasm lacks evaluate or readLink; rebuild it');
     return {
       evaluate: evaluate as EvaluateExport,
@@ -158,6 +175,7 @@ async function instantiate(output: BuildOutput): Promise<CoreExports | null> {
       ...(typeof celFrames === 'function' ? { celFrames: celFrames as CelFramesExport } : {}),
       ...(typeof cutPlate === 'function' ? { plate: exports as unknown as PlateExports } : {}),
       ...(typeof swayWeights === 'function' ? { tachie: exports as unknown as TachieExports } : {}),
+      ...(typeof waterBarrier === 'function' ? { barrier: exports as unknown as BarrierExports } : {}),
     };
   } catch (e) {
     console.warn('The Haskell timeline could not load; using the TypeScript stand-in.', e);

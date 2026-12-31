@@ -1,8 +1,11 @@
+{-# LANGUAGE OverloadedStrings #-}
+
 module BarrierSpec (spec) where
 
 import Amoeba.Contract (ContractError (..), ErrorCode (..))
 import Amoeba.Watercolor.Barrier
 import qualified Data.ByteString as B
+import qualified Data.ByteString.Lazy as BL
 import Data.Word (Word8)
 import Test.Hspec
 import Test.QuickCheck
@@ -84,6 +87,22 @@ spec = describe "Watercolor.Barrier" $ do
     failsAt r {brLeak = 0 / 0} picture `shouldBe` (BadValue, show "leak")
     failsAt r {brWidth = 0} picture `shouldBe` (BadValue, show "width")
     failsAt r {brCellsX = 0} picture `shouldBe` (BadValue, show "cells")
+
+  it "reads a request, and names the field that is wrong" $ do
+    let request version width cells reading =
+          "{\"version\":" <> version <> ",\"width\":" <> width <> ",\"height\":30,\"cells\":" <> cells <> ",\"leak\":0.25,\"reading\":" <> reading <> "}" :: BL.ByteString
+        failure text = either (\e -> Just (errCode e, show (errPath e))) (const Nothing) (parseBarrierRequest text)
+    parseBarrierRequest (request "1" "40" "[20,15]" "\"luminance\"") `shouldBe` Right (BarrierRequest 40 30 20 15 0.25 ByLuminance)
+    failure (request "2" "40" "[20,15]" "\"alpha\"") `shouldBe` Just (BadVersion, show "version")
+    failure (request "1" "40" "[20,15]" "\"red\"") `shouldBe` Just (BadValue, show "reading")
+    failure (request "1" "40" "[20]" "\"alpha\"") `shouldBe` Just (BadJson, show "")
+    -- 2^32 + 4 would wrap to 4 in wasm's 32-bit integers.
+    (parseBarrierRequest (request "1" "4294967300" "[20,15]" "\"alpha\"") >>= \r -> waterBarrier r "") `shouldSatisfy` either ((== "width") . errPath) (const False)
+
+  it "makes everything a wall when an opaque picture's background is dark" $ do
+    let r = BarrierRequest 8 8 4 4 0 ByLuminance
+    barrierWalls (barrier r (inGrey 8 8 (\_ _ -> 191))) `shouldBe` 16
+    barrierWalls (barrier r (inGrey 8 8 (\_ _ -> 192))) `shouldBe` 0
 
   it "gives one byte per cell" $
     forAll genCase $ \(r, bytes) ->

@@ -4,10 +4,11 @@
 -- the page writes them into a buffer from `coreAlloc`, and copies the plate's distance field out with `coreTake`.
 -- `tachieMotion` is to `risoFrames` as `diffMask` and `swayWeights` are to `cutPlate`, for Living Tachie.
 -- `celFrames` is to Anime Cel what `risoFrames` is to the riso tool.
+-- `waterBarrier` is to Watercolor what `cutPlate` is to Acsta.
 -- Nothing else lives here (docs/setup-wasm.md).
 module Main (main) where
 
-import Amoeba.Api (celFramesJson, cutPlateJson, diffMaskJson, evaluateJson, readLinkJson, risoFramesJson, swayWeightsJson, tachieMotionJson)
+import Amoeba.Api (celFramesJson, cutPlateJson, diffMaskJson, evaluateJson, readLinkJson, risoFramesJson, swayWeightsJson, tachieMotionJson, waterBarrierJson)
 import Control.Exception (SomeException, evaluate, try)
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Lazy as BL
@@ -67,6 +68,7 @@ foreign export javascript "coreFree sync" coreFree :: Ptr Word8 -> IO ()
 foreign export javascript "cutPlate sync" cutPlateJs :: JSString -> Ptr Word8 -> Int -> IO JSString
 foreign export javascript "diffMask sync" diffMaskJs :: JSString -> Ptr Word8 -> Int -> IO JSString
 foreign export javascript "swayWeights sync" swayWeightsJs :: JSString -> Ptr Word8 -> Int -> IO JSString
+foreign export javascript "waterBarrier sync" waterBarrierJs :: JSString -> Ptr Word8 -> Int -> IO JSString
 foreign export javascript "coreTake sync" coreTake :: Ptr Word8 -> IO ()
 
 coreAlloc :: Int -> IO (Ptr Word8)
@@ -75,7 +77,8 @@ coreAlloc = mallocBytes
 coreFree :: Ptr Word8 -> IO ()
 coreFree = free
 
--- | The distance field of the last plate, or the mask or the weights of the last portrait, until the page takes it.
+-- | The distance field of the last plate, the mask or the weights of the last portrait, or the walls of the last
+-- lineart, until the page takes it.
 field :: IORef B.ByteString
 field = unsafePerformIO (newIORef B.empty)
 {-# NOINLINE field #-}
@@ -89,6 +92,9 @@ diffMaskJs = withPixels diffMaskJson
 
 swayWeightsJs :: JSString -> Ptr Word8 -> Int -> IO JSString
 swayWeightsJs = withPixels swayWeightsJson
+
+waterBarrierJs :: JSString -> Ptr Word8 -> Int -> IO JSString
+waterBarrierJs = withPixels waterBarrierJson
 
 withPixels :: (BL.ByteString -> B.ByteString -> (BL.ByteString, B.ByteString)) -> JSString -> Ptr Word8 -> Int -> IO JSString
 withPixels run request p n = do

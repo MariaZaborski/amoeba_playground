@@ -1,0 +1,8 @@
+{
+  "request": {"version": 1, "width": 3, "height": 2, "cells": [1, 1], "leak": 0, "reading": "alpha"},
+  "colors": {"k": [0, 0, 0, 255], ".": [0, 0, 0, 0]},
+  "lineart": [
+    "..",
+    ".."
+  ]
+}

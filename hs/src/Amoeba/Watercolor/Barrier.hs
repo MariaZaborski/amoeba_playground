@@ -17,6 +17,7 @@ module Amoeba.Watercolor.Barrier
   ( Reading (..)
   , BarrierRequest (..)
   , Barrier (..)
+  , parseBarrierRequest
   , waterBarrier
   , lineStrength
   , cellOf
@@ -24,15 +25,19 @@ module Amoeba.Watercolor.Barrier
   , closeRadius
   ) where
 
-import Amoeba.Contract (ContractError)
-import Amoeba.Contract.Validate (badValue)
+import Amoeba.Contract (ContractError (..), ErrorCode (..))
+import Amoeba.Contract.Validate (badValue, decodeWith, finiteNumber, safeInt)
 import Amoeba.Plate.Distance (grow, shrink)
 import Amoeba.Plate.Grid (Mask (..))
-import Control.Monad (forM_, unless)
+import Control.Monad (forM_, unless, when)
+import Data.Aeson (ToJSON (..), object, parseJSON, withObject, (.:), (.=))
+import Data.Aeson.Types (explicitParseField)
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Internal as BI
+import qualified Data.ByteString.Lazy as BL
 import qualified Data.ByteString.Unsafe as BU
 import Data.Int (Int64)
+import Data.Text (Text)
 import Data.Word (Word8)
 import Foreign.Storable (pokeByteOff)
 
@@ -57,6 +62,9 @@ data Barrier = Barrier
   }
   deriving (Eq, Show)
 
+instance ToJSON Barrier where
+  toJSON b = object ["ok" .= True, "version" .= (1 :: Int), "walls" .= barrierWalls b]
+
 maxSide, maxCellSide :: Int
 maxSide = 8192
 maxCellSide = 2048
@@ -73,6 +81,28 @@ lineThreshold = 64
 -- | How far, in cells, walls reach across a gap to close it. 1.5 closes gaps of up to two cells.
 closeRadius :: Double
 closeRadius = 1.5
+
+-- | Reads a request. The numbers' ranges are 'waterBarrier''s to check, in the order of the contract's table.
+parseBarrierRequest :: BL.ByteString -> Either ContractError BarrierRequest
+parseBarrierRequest bytes = do
+  (version, reading, (width, height), (cellsX, cellsY), leak) <- decodeWith parser bytes
+  when (version /= 1) $ Left (ContractError BadVersion "version" "expected version 1")
+  how <- case reading :: Text of
+    "alpha" -> pure ByAlpha
+    "luminance" -> pure ByLuminance
+    _ -> badValue "reading" "reading must be \"alpha\" or \"luminance\""
+  pure (BarrierRequest (narrow width) (narrow height) (narrow cellsX) (narrow cellsY) leak how)
+  where
+    parser = withObject "BarrierRequest" $ \o ->
+      (,,,,)
+        <$> explicitParseField safeInt o "version"
+        <*> o .: "reading"
+        <*> ((,) <$> explicitParseField safeInt o "width" <*> explicitParseField safeInt o "height")
+        <*> explicitParseField pair o "cells"
+        <*> explicitParseField finiteNumber o "leak"
+    pair v = parseJSON v >>= \(x, y) -> (,) <$> safeInt x <*> safeInt y
+    -- Out of range stays out of range, and fits wasm's 32-bit 'Int'.
+    narrow n = fromIntegral (max 0 (min 1000000 n))
 
 waterBarrier :: BarrierRequest -> B.ByteString -> Either ContractError Barrier
 waterBarrier r lineart = do
