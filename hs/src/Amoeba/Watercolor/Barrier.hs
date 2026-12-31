@@ -8,7 +8,8 @@
 --
 -- Three steps:
 --
--- 1. Each cell takes the strongest line of the pixels it covers, so a 1 px line survives a smaller grid.
+-- 1. Each cell takes the strongest line of the pixels it covers, so a 1 px line survives a smaller grid. Two
+--    neighbouring pixels that are too weak alone count when they make a line together ('pairThreshold').
 -- 2. Cells with enough line are walls. Gaps of up to two cells between walls are closed (a dilation, then an
 --    erosion), once, at 'closeRadius'.
 -- 3. The leak value (0 to 1) only weakens walls: the cells that closed a gap fade out by 0.5, and line cells fade
@@ -77,6 +78,14 @@ maxPixels = 40000000
 -- in a scan does not.
 lineThreshold :: Int
 lineThreshold = 64
+
+-- | A thin line smoothed by a drawing app lies half on one pixel and half on the next. Two pixels under
+-- 'lineThreshold', side by side or one above the other, are line when what they add to the paper reaches this together.
+-- The paper is read two pixels away on both sides, the darker of the two, so that shadows and pale tones are no lines.
+-- It is lower than 'lineThreshold', since a slanted line touches three pixels in places and two of them hold less of
+-- it. A pixel beside one that is line on its own is only that line's smoothed edge.
+pairThreshold :: Int
+pairThreshold = 56
 
 -- | How far, in cells, walls reach across a gap to close it. 1.5 closes gaps of up to two cells.
 closeRadius :: Double
@@ -173,6 +182,20 @@ cellLines r lineart = (B.take n both, B.drop n both)
     cw = brCellsX r
     ch = brCellsY r
     n = cw * ch
+    strength x y = lineStrength (brReading r) lineart (y * w + x)
+    -- Whether a pixel under the threshold is half of a line, the stronger half. The paper right behind it comes first,
+    -- since on plain paper that one reading settles it. Outside the picture is no line and no paper.
+    shared :: Int -> Int -> Int -> Bool
+    shared x y s = 2 * s >= pairThreshold && (half 1 0 || half (-1) 0 || half 0 1 || half 0 (-1)) && alone
+      where
+        near i j = if i >= 0 && j >= 0 && i < w && j < h then strength i j else -1
+        half dx dy = stands behind && stands beyond && max behind beyond >= 0 && other >= 0 && s + other - 2 * max behind beyond >= pairThreshold
+          where
+            behind = near (x - 2 * dx) (y - 2 * dy)
+            beyond = near (x + 3 * dx) (y + 3 * dy)
+            other = near (x + dx) (y + dy)
+        stands paper = 2 * (s - paper) >= pairThreshold
+        alone = near (x - 1) y < lineThreshold && near (x + 1) y < lineThreshold && near x (y - 1) < lineThreshold && near x (y + 1) < lineThreshold
     both = BI.unsafeCreate (2 * n) $ \p ->
       forM_ [0 .. ch - 1] $ \cy -> do
         let (y0, y1) = pixelSpan h ch cy
@@ -184,8 +207,9 @@ cellLines r lineart = (B.take n both, B.drop n both)
                 | y >= y1 = (best, total)
                 | x >= x1 = go best total (y + 1) x0
                 | otherwise =
-                    let s = lineStrength (brReading r) lineart (y * w + x)
-                     in go (max best s) (total + fromIntegral s) y (x + 1)
+                    let s = strength x y
+                        line = if s < lineThreshold && best < lineThreshold && shared x y s then lineThreshold else s
+                     in go (max best line) (total + fromIntegral s) y (x + 1)
               (top, sumHere) = go 0 0 y0 x0
               count = fromIntegral ((y1 - y0) * (x1 - x0)) :: Int64
               k = cy * cw + cx

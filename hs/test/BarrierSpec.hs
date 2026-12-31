@@ -69,6 +69,35 @@ spec = describe "Watercolor.Barrier" $ do
     wallAt r grey 10 3 `shouldBe` 255
     barrierWalls faint `shouldBe` 0
 
+  it "holds a light line that falls half on one pixel and half on the next" $ do
+    -- 1 px of 184 on paper of 255 or 240, moved half a pixel: as a drawing app smooths it.
+    let r = BarrierRequest 20 20 20 20 0 ByLuminance
+        soft paper line = barrier r (inGrey 20 20 (\x _ -> if x == 10 || x == 11 then line else paper))
+        down = barrier r (inGrey 20 20 (\_ y -> if y == 10 || y == 11 then 220 else 255))
+    [wallAt r (soft 255 220) 10 y | y <- [0 .. 19]] `shouldBe` replicate 20 255
+    [wallAt r (soft 240 205) 10 y | y <- [0 .. 19]] `shouldBe` replicate 20 255
+    [wallAt r down x 10 | x <- [0 .. 19]] `shouldBe` replicate 20 255
+    barrierWalls (soft 255 220) `shouldBe` 40
+    -- Where a slanted line touches three pixels, two of them hold less of it.
+    [wallAt r (soft 255 226) 10 y | y <- [0 .. 19]] `shouldBe` replicate 20 255
+    barrierWalls (soft 255 235) `shouldBe` 0
+
+  it "takes no grey paper for lines, however it is speckled" $ do
+    let r = BarrierRequest 20 20 20 20 0 ByLuminance
+        speckled = inGrey 20 20 (\x y -> 205 + fromIntegral ((7 * x + 13 * y) `mod` 11))
+    barrierWalls (barrier r (inGrey 20 20 (\_ _ -> 201))) `shouldBe` 0
+    barrierWalls (barrier r speckled) `shouldBe` 0
+
+  it "takes no shadow on the paper for lines, nor the edge of a pale tone" $ do
+    let r = BarrierRequest 60 20 60 20 0 ByLuminance
+    barrierWalls (barrier r (inGrey 60 20 (\x y -> 250 - fromIntegral (x `div` 2) - fromIntegral ((7 * x + 13 * y) `mod` 9)))) `shouldBe` 0
+    barrierWalls (barrier r (inGrey 60 20 (\x _ -> if x < 45 then 255 else 200))) `shouldBe` 0
+
+  it "does not make a dark line's smoothed edge part of the wall" $ do
+    let r = BarrierRequest 20 20 20 20 0 ByLuminance
+        b = barrier r (inGrey 20 20 (\x _ -> if x == 10 then 20 else if x == 11 then 200 else 255))
+    [wallAt r b x 5 | x <- [9 .. 12]] `shouldBe` [0, 255, 0, 0]
+
   it "closes a 2 px gap at full barrier and opens it when realistic" $ do
     let full = BarrierRequest 40 40 40 40 0 ByAlpha
         real = full {brLeak = 1}
