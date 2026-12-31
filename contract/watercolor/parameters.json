@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "flow": { "cell": 4, "viscosity": 0.1, "drag": 0.01, "slope": 0.05, "relaxation": 0.1, "rounds": 20 },
+  "water": { "evaporation": 0.002, "edgeEvaporation": 0.03, "edgeReach": 10 },
+  "capillary": { "absorption": 0.01, "minimum": 0.1, "threshold": 0.3 },
+  "pigment": { "settle": 0.1, "lift": 0.05 },
+  "brushes": {
+    "drop": { "water": 1, "pigment": 0.8 },
+    "brush": { "water": 0.5, "pigment": 0.5 },
+    "water": { "water": 0.8, "pigment": 0 }
+  },
+  "papers": {
+    "smooth": { "grain": 4, "depth": 0.3, "capacityMin": 0.4, "capacityMax": 0.6 },
+    "medium": { "grain": 6, "depth": 0.7, "capacityMin": 0.3, "capacityMax": 0.7 },
+    "rough": { "grain": 10, "depth": 1, "capacityMin": 0.2, "capacityMax": 0.8 }
+  }
+}

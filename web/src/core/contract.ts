@@ -225,3 +225,38 @@ export type CelResult =
       light: { flashes: number; allowed: boolean } }
   | { ok: false; error: { code: ErrorCode; path: string; message: string } };
 export interface CelClient { celFrames(request: CelRequest): Promise<CelResult> }
+
+/** Watercolor's pigments, in the order of contract/watercolor/pigments.json: see "Watercolor" in contract/README.md. */
+export type PigmentKey =
+  | 'hansaYellow' | 'yellowOchre' | 'cadmiumRed' | 'quinacridoneRose' | 'dioxazineViolet' | 'ultramarine'
+  | 'ceruleanBlue' | 'phthaloBlue' | 'phthaloGreen' | 'burntSienna' | 'burntUmber' | 'paynesGray';
+/** Kubelka-Munk `absorption` and `scattering` of a layer of amount 1, for linear red, green and blue. The last three are 0..1. */
+export interface Pigment { key: PigmentKey; name: { en: string; ja: string }; absorption: [number, number, number]; scattering: [number, number, number]; granulation: number; staining: number; spread: number }
+export type WaterPaper = 'smooth' | 'medium' | 'rough';
+export type WaterBrush = 'drop' | 'brush' | 'water';
+/** What the shaders and the Haskell model both step with (contract/watercolor/parameters.json). Rates are per step, lengths in cells at scale 1. */
+export interface WaterParameters {
+  version: 1;
+  flow: { cell: number; viscosity: number; drag: number; slope: number; relaxation: number; rounds: number };
+  water: { evaporation: number; edgeEvaporation: number; edgeReach: number };
+  capillary: { absorption: number; minimum: number; threshold: number };
+  pigment: { settle: number; lift: number };
+  brushes: Record<WaterBrush, { water: number; pigment: number }>;
+  papers: Record<WaterPaper, { grain: number; depth: number; capacityMin: number; capacityMax: number }>;
+}
+/** The walls to make from a lineart of `width` by `height` pixels, on a grid of `cells`. `leak`: 0 is a full barrier, 1 is realistic. */
+export interface BarrierRequest { version: 1; width: number; height: number; cells: [number, number]; leak: number; reading: 'alpha' | 'luminance' }
+/** `walls`: how many cells stop water completely. */
+export type BarrierResult =
+  | { ok: true; version: 1; walls: number }
+  | { ok: false; error: { code: ErrorCode; path: string; message: string } };
+export interface WatercolorClient {
+  /** Straight RGBA, top row first. `mask`: one byte per cell, 0 lets water through and 255 stops it; null on an error. */
+  waterBarrier(request: BarrierRequest, lineart: Uint8ClampedArray): Promise<{ result: BarrierResult; mask: Uint8Array | null }>;
+}
+/** One dab, applied before step `step` runs. `at` and `radius` are in cells, y-down; `slot` is a place in the palette. */
+export type StrokeEvent = { step: number; at: [number, number]; radius: number; amount: number } & ({ kind: 'drop' | 'brush'; slot: number } | { kind: 'water'; slot: null });
+/** A painting as the dabs that made it. `scale` is how many cells a parameter's cell is here; `walls` are boxes of full walls, in cells. */
+export interface StrokeRecording { version: 1; cells: [number, number]; scale: number; seed: number; paper: WaterPaper; palette: PigmentKey[]; walls: Box[]; steps: number; events: StrokeEvent[] }
+/** `brush`: the brush's radius as a share of the picture's shorter side. */
+export interface WatercolorProject { palette: PigmentKey[]; paper: WaterPaper; leak: number; brush: number; seed: number }

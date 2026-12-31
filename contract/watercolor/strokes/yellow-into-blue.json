@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "cells": [160, 120],
+  "scale": 1,
+  "seed": 7,
+  "paper": "medium",
+  "palette": ["hansaYellow", "phthaloBlue"],
+  "walls": [[120, 0, 2, 59], [120, 61, 2, 59]],
+  "steps": 900,
+  "events": [
+    { "step": 0, "kind": "brush", "at": [40, 60], "radius": 14, "slot": 1, "amount": 0.6 },
+    { "step": 2, "kind": "brush", "at": [50, 60], "radius": 14, "slot": 1, "amount": 0.6 },
+    { "step": 4, "kind": "brush", "at": [60, 60], "radius": 14, "slot": 1, "amount": 0.6 },
+    { "step": 40, "kind": "drop", "at": [78, 60], "radius": 16, "slot": 0, "amount": 1 },
+    { "step": 80, "kind": "drop", "at": [106, 60], "radius": 12, "slot": 0, "amount": 1 },
+    { "step": 400, "kind": "water", "at": [52, 54], "radius": 6, "slot": null, "amount": 0.7 }
+  ]
+}
