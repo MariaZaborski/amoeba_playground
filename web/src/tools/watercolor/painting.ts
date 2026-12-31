@@ -2,6 +2,7 @@
 import type { StrokeEvent, StrokeRecording, WatercolorProject } from '../../core/contract';
 import { PARAMETERS, scaled } from './sim/parameters';
 import { snapshotBytes, type Simulation, type Snapshot } from './sim/simulation';
+import { besideLine, type Point } from './strokes';
 import type { Frame, Timelapse } from './timelapse';
 import { createUndo, strokesWithin } from './undo';
 
@@ -35,6 +36,8 @@ export interface Painting {
   /** Opens an undo step for what follows; true when an older stroke had to go to make room. */
   begin(): boolean;
   dab(dabs: Dab[]): void;
+  /** Where a click drops its ink: see besideLine. */
+  beside(at: Point, reach: number): Point;
   /** Takes the last stroke back as if it had not been made. */
   cancel(): void;
   /** Lets `ms` pass; true when the picture changed. */
@@ -115,6 +118,8 @@ export function createPainting(sim: Simulation, { cells, scale }: { cells: [numb
       wet = true;
       ran = 0;
     },
+
+    beside: (at, reach) => besideLine(at, walls, cells, reach),
 
     cancel() {
       const entry = undo.undo(keep);

@@ -143,7 +143,7 @@ try {
   await slider('Brush size').fill('0.35');
   await brush([0.15, 0.3], [0.4, 0.3], [0.4, 0.5], [0.15, 0.5], [0.15, 0.7], [0.4, 0.7]);
   await page.waitForTimeout(3000);
-  const painted = await colors([[0.27, 0.3], [0.27, 0.5], [0.05, 0.5], [0.5, 0.5], [0.7, 0.5]]);
+  const painted = await colors([[0.27, 0.3], [0.27, 0.5], [0.05, 0.5], [0.47, 0.5], [0.7, 0.5]]); // the brush reaches over the line at 0.45
   check('paint covers what the brush went over', white(blank) && blue(painted.at[0]) && blue(painted.at[1]), JSON.stringify(painted.at.slice(0, 2)));
   check('no paint crosses the lines', painted.at.slice(2).every(white), JSON.stringify(painted.at.slice(2)));
   const pigments = page.locator('.controls select');

@@ -67,6 +67,7 @@
   let ring = $state<{ x: number; y: number; size: number } | null>(null); // the brush's outline under the pointer
   let message = $state('');
   let undoNote = $state('');
+  let wallNote = $state(''); // that nothing holds the water
   let noWebgl = $state(false);
   let noCore = $state(false);
   let gpuLost = $state(false);
@@ -215,7 +216,7 @@
       }
       const grid = gridFor(next, shorter);
       const { result, mask } = await from.waterBarrier(barrierRequest(next, grid.cells), pixelsOf(next));
-      const found = result.ok ? trouble(result, mask!) : null;
+      const found = result.ok ? trouble(result, mask!, project.leak) : null;
       if (!result.ok || found === 'dark') return void (message = t(found ? 'watercolor.dark' : 'watercolor.wallsFailed'));
 
       painting?.free();
@@ -229,11 +230,8 @@
       goneForGood = false;
       undoNote = '';
       dirty = true;
-      const notes = [
-        found && t('watercolor.noLines'),
-        next.reduced && t('watercolor.reduced').replace('{w}', String(next.width)).replace('{h}', String(next.height)),
-      ];
-      message = notes.filter(Boolean).join('\n');
+      wallNote = found ? t(`watercolor.${found}`) : '';
+      message = next.reduced ? t('watercolor.reduced').replace('{w}', String(next.width)).replace('{h}', String(next.height)) : '';
       sync();
     } catch {
       message = t('watercolor.wallsFailed');
@@ -253,8 +251,11 @@
     wallsAt = project.leak;
     const answer = await client.then((c) => c!.waterBarrier(barrierRequest(l, p.cells), pixelsOf(l))).catch(() => null);
     if (asked !== wallsAsked || p !== painting) return;
-    if (answer?.mask) p.setWalls(answer.mask);
-    else message = t('watercolor.wallsFailed');
+    if (answer?.mask && answer.result.ok) {
+      p.setWalls(answer.mask);
+      const found = trouble(answer.result, answer.mask, wallsAt);
+      wallNote = found ? t(`watercolor.${found}`) : '';
+    } else message = t('watercolor.wallsFailed');
     dirty = true;
   }
 
@@ -328,7 +329,7 @@
     if (!stroke || !e.isPrimary) return;
     if (!stroke.begun) {
       begin();
-      dab([stroke.from], e, true);
+      dab([painting!.beside(stroke.from, radius())], e, true);
     }
     stroke = null;
     sync();
@@ -598,7 +599,7 @@
         <button type="button" onclick={() => fileInput.click()} disabled={busy}>{t('watercolor.openOther')}</button>
         <span class="state">{begun ? t(wet ? 'watercolor.wet' : 'watercolor.dry') : t('watercolor.hint')}</span>
       {/if}
-      {#if message || undoNote}<p class="status" role="status">{[message, undoNote].filter(Boolean).join('\n')}</p>{/if}
+      {#if message || wallNote || undoNote}<p class="status" role="status">{[message, wallNote, undoNote].filter(Boolean).join('\n')}</p>{/if}
     </div>
   </section>
 

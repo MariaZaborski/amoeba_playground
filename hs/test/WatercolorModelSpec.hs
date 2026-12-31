@@ -77,6 +77,17 @@ spec = describe "Watercolor.Model" $ do
         s = painted r
     sum [at q x y | q <- paWater s : paDamp s : paCarried s ++ paSettled s, x <- [21 .. 39], y <- [0 .. 29]] `shouldBe` 0
 
+  it "keeps a dab wider than its side of a wall on that side" $ do
+    let r = (one 400 [Event 0 "drop" (15, 15) 14 (Just 0) 1]) {reWalls = [(20, 0, 1, 30)]}
+        s = painted r
+    sum [at q x y | q <- paWater s : paDamp s : paCarried s ++ paSettled s, x <- [21 .. 39], y <- [0 .. 29]] `shouldBe` 0
+    total (paWater s) `shouldSatisfy` (> 0)
+
+  it "keeps a dab behind a wall whose cells only touch at their corners" $ do
+    let r = (one 1 [Event 0 "brush" (12, 15) 14 (Just 0) 1]) {reWalls = [(x, x - 4, 1, 1) | x <- [4 .. 33]]}
+        s = painted r
+    sum [at (paWater s) x y | x <- [0 .. 39], y <- [0 .. 29], y < x - 4] `shouldBe` 0
+
   it "dries, darker at the edge than in the middle" $ do
     let s = painted (one 3000 [Event 0 "drop" (20, 15) 10 (Just 0) 1])
         row = [at (first (paSettled s)) x 15 | x <- [0 .. 39]]

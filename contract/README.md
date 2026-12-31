@@ -555,7 +555,7 @@ Validation, checked in this order; the first failure is reported. As in `evaluat
 
 - `mask` is one byte per cell, top row first: 0 lets water through, 255 stops it, and what is between lets some through. `walls` is how many are 255.
 - With `"alpha"` a pixel is as much line as it is opaque; with `"luminance"`, as it is dark, for an opaque picture on a light background. The page picks `"alpha"` when at least 1% of the picture's pixels are transparent.
-- A pixel is line from 64 of 255. So at `leak` 0 every line pixel's cell is a full wall, however thin the line, and gaps of up to two cells are closed. On an opaque picture whose background is darker than about 191 of 255, every cell is a wall: the page tells the artist when hardly any cell is left to paint.
+- A pixel is line from 64 of 255. Of two neighbouring pixels below that, side by side or one above the other, the stronger is line too when what each has beyond the paper adds up to 56: that is how a thin, light line looks once a drawing app has smoothed it. A pixel beside one that is line on its own is only that line's edge. The paper is read two pixels away from the pair on both sides, and the darker one counts, so that shadows are no lines. So at `leak` 0 every line pixel's cell is a full wall, however thin the line, and gaps of up to two cells are closed. On an opaque picture whose background is darker than about 191 of 255, every cell is a wall: the page tells the artist when hardly any cell is left to paint.
 - A higher `leak` only weakens walls: those that closed a gap are gone at 0.5, and a line's cells weaken by how little of them it fills.
 
 In the wasm module, `waterBarrier` works as `diffMask` does: the page writes the lineart into memory from `coreAlloc`, and takes the mask with `coreTake`.
@@ -582,7 +582,7 @@ A painting as the dabs that made it, for the Haskell model and for reporting pro
 | `steps` | integer, 1 to 1 000 000: how many steps to run |
 | `events` | at most 100 000, in the order of their `step` |
 
-An event is one dab; dragging a brush leaves one every quarter of its radius. It is applied before step `step` (from 0, below `steps`) runs, and those of the same step in their order.
+An event is one dab; dragging a brush leaves one every quarter of its radius. It is applied before step `step` (from 0, below `steps`) runs, and those of the same step in their order. It does not reach behind a wall: a cell gets as much of it as the straight way there from the dab's middle is open, and a dab whose middle is on a full wall adds nothing.
 
 - `kind` is `"drop"` (a click), `"brush"` (a drag) or `"water"` (clear water). `slot` is the pigment's place in the palette, null for water.
 - `at` is in cells and may lie outside the grid; `radius` is 0.5 to 1024 cells; `amount` is 0 to 1.

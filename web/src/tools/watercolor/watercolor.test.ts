@@ -6,7 +6,7 @@ import { linkJson, projectFromLink } from './link';
 import { createPainting } from './painting';
 import { defaultProject, filled, keepingUsed } from './project';
 import type { Simulation } from './sim/simulation';
-import { dabsAlong } from './strokes';
+import { besideLine, dabsAlong } from './strokes';
 import { washColor } from './swatch';
 import { createTimelapse, frameSize, spread } from './timelapse';
 import { createUndo, strokesWithin } from './undo';
@@ -55,6 +55,16 @@ test('a drag leaves dabs a quarter of the radius apart and waits for the rest', 
   expect(dabsAlong([5, 5], [5, 5], 8)).toEqual([]);
 });
 
+test('a click on a line goes to the nearest place that can be painted', () => {
+  const walls = new Uint8Array(10 * 10);
+  for (let y = 0; y < 10; y++) walls.fill(255, y * 10 + 4, y * 10 + 7); // a line over x = 4, 5 and 6
+  const cells: [number, number] = [10, 10];
+  expect(besideLine([2.2, 5.5], walls, cells, 4)).toEqual([2.2, 5.5]);
+  expect(besideLine([4.6, 5.5], walls, cells, 4)).toEqual([3.5, 5.5]);
+  expect(besideLine([6.4, 5.5], walls, cells, 4)).toEqual([7.5, 5.5]);
+  expect(besideLine([5.5, 5.5], walls, cells, 1)).toEqual([5.5, 5.5]); // nothing within reach
+});
+
 // ---------- lineart ----------
 
 test('linearts keep their size up to what can be painted; tiny ones are refused', () => {
@@ -75,9 +85,10 @@ test('a line is read by alpha only where the picture is see-through', () => {
 
 test('the page speaks up when there is nowhere to paint, or no line', () => {
   const ok = (walls: number) => ({ ok: true, version: 1, walls }) as const;
-  expect(trouble(ok(99), new Uint8Array(100).fill(255))).toBe('dark');
-  expect(trouble(ok(0), new Uint8Array(100))).toBe('noLines');
-  expect(trouble(ok(0), new Uint8Array(100).fill(80, 0, 9))).toBeNull(); // a leaky line is still one
+  expect(trouble(ok(99), new Uint8Array(100).fill(255), 0)).toBe('dark');
+  expect(trouble(ok(0), new Uint8Array(100), 0)).toBe('noLines');
+  expect(trouble(ok(0), new Uint8Array(100), 1)).toBe('allLeaks'); // thin lines hold nothing at 100%
+  expect(trouble(ok(0), new Uint8Array(100).fill(80, 0, 9), 1)).toBeNull(); // a leaky line still holds some
 });
 
 // ---------- undo ----------

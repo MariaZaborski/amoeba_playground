@@ -47,8 +47,9 @@ export async function openLineart(file: File, maxSide: number): Promise<Lineart 
 
 export const pixelsOf = (l: Lineart): Uint8ClampedArray => l.picture.getContext('2d')!.getImageData(0, 0, l.width, l.height).data;
 
-/** What the page tells the artist about the walls: nearly no cell is left to paint, or there is no line at all. */
-export function trouble(result: BarrierResult & { ok: true }, mask: Uint8Array): 'dark' | 'noLines' | null {
+/** What the page tells the artist about the walls: nearly no cell is left to paint, or nothing holds the water, for want of lines or because all of them leak. */
+export function trouble(result: BarrierResult & { ok: true }, mask: Uint8Array, leak: number): 'dark' | 'noLines' | 'allLeaks' | null {
   if (result.walls >= 0.98 * mask.length) return 'dark';
-  return mask.every((v) => v === 0) ? 'noLines' : null;
+  if (mask.some((v) => v > 0)) return null;
+  return leak > 0 ? 'allLeaks' : 'noLines';
 }

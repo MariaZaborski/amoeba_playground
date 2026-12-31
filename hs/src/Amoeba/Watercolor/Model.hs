@@ -14,6 +14,11 @@
 -- freely water crosses it sideways, the mean over its rows of the least @1 - b@ in the row, and up and down, the same
 -- over its columns.
 --
+-- A dab reaches a cell as far as it is open on the straight way there from the cell in the dab's middle: its share
+-- there is multiplied by the least @1 - b@ on that way, both ends included. The way has as many moves as the longer of
+-- its two sides, rounded to cells, halves away from the middle; a diagonal move also counts the opener of the two
+-- cells it passes between. Outside the grid all is open.
+--
 -- One step, after the step's dabs:
 --
 -- 1. Coarse: the level is the mean @w@ of the wet cells (@w > 0@), 0 where none is, and the wet share is how many of
@@ -316,7 +321,21 @@ dab p sheet e s =
     add most share old = plane (plWidth old) (plHeight old) $ \x y ->
       let (dx, dy) = ((fromIntegral x + 0.5 - cx) / evRadius e, (fromIntegral y + 0.5 - cy) / evRadius e)
           inside = max 0 (1 - dx * dx - dy * dy)
-       in min most (at old x y + inside * inside * (1 - at (shWall sheet) x y) * evAmount e * share)
+       in if inside > 0 then min most (at old x y + inside * inside * seen x y * evAmount e * share) else at old x y
+    -- The least open of the cells on the straight way from the middle's cell to this one.
+    (mx, my) = (floor cx, floor cy) :: (Int, Int)
+    seen x y = go 0 mx my 1
+      where
+        (across, down) = (x - mx, y - my)
+        far = max 1 (max (abs across) (abs down))
+        go i ax ay least
+          | i > far || least <= 0 = least
+          | otherwise =
+              let (bx, by) = (mx + along across i far, my + along down i far)
+                  corner = if bx /= ax && by /= ay then max (clear bx ay) (clear ax by) else 1
+               in go (i + 1) bx by (min least (min corner (clear bx by)))
+    along d i far = signum d * ((2 * abs d * i + far) `div` (2 * far))
+    clear x y = if x < 0 || y < 0 || x >= plWidth (shWall sheet) || y >= plHeight (shWall sheet) then 1 else 1 - at (shWall sheet) x y :: Double
 
 -- | One step with parameters already at the painting's scale.
 step :: Parameters -> [Pigment] -> Sheet -> Painting -> Painting

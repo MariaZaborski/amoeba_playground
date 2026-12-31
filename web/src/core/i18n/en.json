@@ -870,6 +870,7 @@
   "watercolor.tooSmall": "That picture is too small to paint in. Use one of at least 32 × 32 pixels.",
   "watercolor.dark": "Almost all of that picture reads as line, so there is nowhere to paint. Use lineart on a transparent or light background.",
   "watercolor.noLines": "No lines were found, so nothing holds the water.",
+  "watercolor.allLeaks": "At this much leaking, your lines let all the water through. Lower it to hold the water.",
   "watercolor.reduced": "This picture is larger than the page can paint at. It was opened at {w} × {h} pixels.",
   "watercolor.wallsFailed": "Your lines couldn't be read. Open the picture again.",
   "watercolor.replace": "Open another lineart? The painting you have now will be gone.",
