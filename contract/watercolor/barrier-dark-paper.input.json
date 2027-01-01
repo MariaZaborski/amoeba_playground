@@ -1,6 +1,6 @@
 {
   "request": {"version": 1, "width": 12, "height": 12, "cells": [6, 6], "leak": 0, "reading": "luminance"},
-  "colors": {"p": [170, 170, 170, 255]},
+  "colors": {"p": [90, 90, 90, 255]},
   "lineart": [
     "pppppppppppp",
     "pppppppppppp",

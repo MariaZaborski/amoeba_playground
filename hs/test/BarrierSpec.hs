@@ -36,6 +36,15 @@ square gap = inAlpha 40 40 $ \x y ->
       inGap = y == 5 && x >= 19 && x < 19 + gap
    in if onSide && not inGap then 255 else 0
 
+-- | The cells water gets to from one, at full barrier.
+reached :: BarrierRequest -> Barrier -> (Int, Int) -> [(Int, Int)]
+reached r b from = go [from] []
+  where
+    go [] seen = seen
+    go ((x, y) : rest) seen
+      | x < 0 || y < 0 || x >= brCellsX r || y >= brCellsY r || (x, y) `elem` seen || wallAt r b x y == 255 = go rest seen
+      | otherwise = go ((x - 1, y) : (x + 1, y) : (x, y - 1) : (x, y + 1) : rest) ((x, y) : seen)
+
 -- | Small random requests and lineart, mostly empty so that lines and gaps both happen.
 genCase :: Gen (BarrierRequest, B.ByteString)
 genCase = do
@@ -104,6 +113,28 @@ spec = describe "Watercolor.Barrier" $ do
     [wallAt full (barrier full (square 2)) x 5 | x <- [19, 20]] `shouldBe` [255, 255]
     [wallAt real (barrier real (square 2)) x 5 | x <- [19, 20]] `shouldBe` [0, 0]
 
+  it "keeps water in through a gap of up to 2 px, and only through those" $ do
+    let r = BarrierRequest 40 40 40 40 0 ByAlpha
+        escapes gap = (0, 0) `elem` reached r (barrier r (square gap)) (20, 20)
+    map escapes [0, 1, 2, 4] `shouldBe` [False, False, False, True]
+
+  it "leaves narrow spaces between lines open to paint" $ do
+    let r = BarrierRequest 30 20 30 20 0 ByAlpha
+        b = barrier r (inAlpha 30 20 (\x _ -> if x `elem` [6, 8, 11, 15] then 255 else 0))
+    [x | x <- [0 .. 29], wallAt r b x 10 == 255] `shouldBe` [6, 8, 11, 15]
+
+  it "reads pencil on the shaded paper of a photo" $ do
+    -- Paper from 205 down to 145, pencil 35 darker, a little grain.
+    let r = BarrierRequest 400 200 200 100 0 ByLuminance
+        paper x y = 205 - (60 * x) `div` 400 + (7 * x + 13 * y) `mod` 7
+        b = barrier r (inGrey 400 200 (\x y -> fromIntegral (paper x y - (if x `mod` 100 `elem` [50, 51] then 35 else 0))))
+    [x | x <- [0 .. 199], wallAt r b x 50 == 255] `shouldBe` [25, 75, 125, 175]
+
+  it "takes no lone speck on grey paper for a line" $ do
+    let r = BarrierRequest 200 200 100 100 0 ByLuminance
+        b = barrier r (inGrey 200 200 (\x y -> if x `mod` 20 == 7 && y `mod` 20 == 7 then 165 else 205))
+    barrierWalls b `shouldBe` 0
+
   it "leaves a 4 px gap open" $ do
     let r = BarrierRequest 40 40 40 40 0 ByAlpha
     [wallAt r (barrier r (square 4)) x 5 | x <- [20, 21]] `shouldBe` [0, 0]
@@ -130,8 +161,8 @@ spec = describe "Watercolor.Barrier" $ do
 
   it "makes everything a wall when an opaque picture's background is dark" $ do
     let r = BarrierRequest 8 8 4 4 0 ByLuminance
-    barrierWalls (barrier r (inGrey 8 8 (\_ _ -> 191))) `shouldBe` 16
-    barrierWalls (barrier r (inGrey 8 8 (\_ _ -> 192))) `shouldBe` 0
+    barrierWalls (barrier r (inGrey 8 8 (\_ _ -> 110))) `shouldBe` 16
+    barrierWalls (barrier r (inGrey 8 8 (\_ _ -> 130))) `shouldBe` 0
 
   it "gives one byte per cell" $
     forAll genCase $ \(r, bytes) ->
@@ -142,7 +173,8 @@ spec = describe "Watercolor.Barrier" $ do
       let r = r0 {brLeak = 0}
           b = barrier r bytes
           w = brWidth r
-          linePixels = [(x, y) | y <- [0 .. brHeight r - 1], x <- [0 .. w - 1], lineStrength (brReading r) bytes (y * w + x) >= lineThreshold]
+          -- Dark enough beside any paper there can be.
+          linePixels = [(x, y) | y <- [0 .. brHeight r - 1], x <- [0 .. w - 1], lineStrength (brReading r) bytes (y * w + x) >= darkestPaper + lineThreshold]
        in conjoin
             [ counterexample (show (x, y)) (wallAt r b (cellOf w (brCellsX r) x) (cellOf (brHeight r) (brCellsY r) y) === 255)
             | (x, y) <- linePixels
