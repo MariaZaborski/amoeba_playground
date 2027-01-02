@@ -10,6 +10,8 @@
 -- >                    -- DIR/print/NAME.result.json for every NAME.input.json,
 -- >                    -- DIR/tachie/NAME.result.json for every NAME.request.json and NAME.input.json
 -- >                    -- DIR/watercolor/NAME.result.json for every NAME.input.json
+-- >                    -- DIR/watercolor/strokes/NAME.result.json for every NAME.recording.json
+-- >                    -- DIR/watercolor/runs/NAME.result.json for every NAME.run.json
 -- > golden check DIR   -- exit 1, naming the files, if any result differs or is missing
 --
 -- DIR is the contract folder. The presets are every DIR/presets/*.json,
@@ -20,14 +22,21 @@
 -- go, as rows of @#@ and @.@; its result is the plan with @crcs@, one for each file.
 -- A tachie input is an object with @request@, @colors@, and @base@ and @variant@ as rows of those letters; its result
 -- also has @maskCrc@. One with @painted@ and @drawing@, rows of @#@ and @.@, has @weightsCrc@. A watercolor input is an
--- object with @request@, @colors@ and @lineart@, rows of those letters; its result also has @maskCrc@.
+-- object with @request@, @colors@ and @lineart@, rows of those letters; its result also has @maskCrc@. The result of a
+-- recording is the painting at its end as means over blocks of ten by ten cells, and that of a run its way; both are
+-- computed from sines and powers, so a check allows their last digits to differ.
 module Main (main) where
 
 import Amoeba.Api (celFramesJson, cutPlateJson, diffMaskJson, evaluateJson, readLinkJson, risoFramesJson, swayWeightsJson, tachieMotionJson, waterBarrierJson)
 import Amoeba.Export.Crc (crc32)
+import Amoeba.Contract (ContractError)
 import Amoeba.Print.Session (planAnswer, planError, planFiles, planJob)
+import Amoeba.Watercolor.Model (Plane (..), Painting (..), at, paint, parseParameters, parsePigments, parseRecording)
+import qualified Amoeba.Watercolor.Model as Water
+import Amoeba.Watercolor.Runs (RunParameters, Start (..), Trace (..), moveRuns, startRun)
 import Control.Monad (filterM, forM, unless)
-import Data.Aeson (Value (..), decode, encode, toJSON)
+import Data.Aeson (Value (..), decode, encode, object, toJSON, withObject, (.:), (.=))
+import Data.Aeson.Types (Parser, parseMaybe)
 import qualified Data.Aeson.Key as K
 import qualified Data.Aeson.KeyMap as KM
 import qualified Data.ByteString as B
@@ -52,6 +61,44 @@ main = do
 
 -- | A folder of inputs, the suffix they end with, and how one becomes its result.
 data Kind = Kind FilePath String (BL.ByteString -> BL.ByteString -> BL.ByteString)
+
+-- | Watercolor's kinds follow the numbers in parameters.json and pigments.json.
+waterKinds :: FilePath -> IO [Kind]
+waterKinds dir = do
+  parameters <- BL.readFile (dir </> "watercolor" </> "parameters.json") >>= sound . parseParameters
+  pigments <- BL.readFile (dir </> "watercolor" </> "pigments.json") >>= sound . parsePigments
+  pure
+    [ Kind "watercolor/strokes" ".recording.json" (\_ input -> either notPainted (encode . blocks) (parseRecording input >>= Water.run parameters pigments))
+    , Kind "watercolor/runs" ".run.json" (\_ input -> maybe "null" encode (decode input >>= parseMaybe (wayOf (Water.pRuns parameters))))
+    ]
+  where
+    sound = either (fail . show) pure :: Either ContractError a -> IO a
+    notPainted e = encode (object ["error" .= show e])
+
+-- | A painting as means over blocks: water, damp, and the seven sums of its paint.
+blocks :: Painting -> Value
+blocks s = object ["block" .= (10 :: Int), "planes" .= map means (paWater s : paDamp s : paint s)]
+  where
+    means q = [mean [at q x y | y <- [j .. min (plHeight q) (j + 10) - 1], x <- [i .. min (plWidth q) (i + 10) - 1]] | j <- [0, 10 .. plHeight q - 1], i <- [0, 10 .. plWidth q - 1]]
+    mean xs = rounded (sum xs / fromIntegral (length xs))
+
+rounded :: Double -> Double
+rounded v = fromIntegral (round (v * 1e5) :: Integer) / 1e5
+
+-- | The way of one run until it ends: where it is every ten steps, and how wide.
+wayOf :: RunParameters -> Value -> Parser Value
+wayOf p = withObject "Run" $ \o -> do
+  cells <- o .: "cells"
+  scale <- o .: "scale"
+  tilt <- o .: "tilt"
+  walls <- o .: "walls"
+  start <- o .: "start" >>= withObject "Start" (\s -> Start <$> s .: "at" <*> s .: "depth" <*> s .: "ink" <*> s .: "seed")
+  let wall x y = maximum (0 : [v | [x0, y0, w, h, v] <- walls, let inside a from size = fromIntegral a >= from && fromIntegral a < from + (size :: Double), inside x x0 w, inside y y0 h])
+      go runs = case moveRuns p scale tilt wall cells runs of
+        ([], traces) -> traces
+        (runs', traces) -> traces ++ go runs'
+      way = go [startRun p scale start]
+  pure (object ["steps" .= length way, "way" .= [map rounded [fst (trTo t), snd (trTo t), trRadius t] | (i, t) <- zip [0 :: Int ..] way, i `mod` 10 == 0]])
 
 kinds :: [Kind]
 kinds =
@@ -128,7 +175,8 @@ kinds =
 write :: FilePath -> IO ()
 write dir = do
   presets <- readPresets dir
-  counts <- forM kinds $ \kind@(Kind _ suffix run) -> do
+  water <- waterKinds dir
+  counts <- forM (kinds ++ water) $ \kind@(Kind _ suffix run) -> do
     inputs <- inputFiles dir kind
     mapM_ (\input -> BL.readFile input >>= \bytes -> BL.writeFile (resultPath suffix input) (run presets bytes <> "\n")) inputs
     pure (length inputs)
@@ -137,7 +185,8 @@ write dir = do
 check :: FilePath -> IO ()
 check dir = do
   presets <- readPresets dir
-  results <- forM kinds $ \kind@(Kind _ suffix run) -> do
+  water <- waterKinds dir
+  results <- forM (kinds ++ water) $ \kind@(Kind _ suffix run) -> do
     inputs <- inputFiles dir kind
     failures <- filterM (fmap not . matches presets suffix run) inputs
     pure (length inputs, map (resultPath suffix) failures)
@@ -154,7 +203,11 @@ check dir = do
         else do
           expected <- decode <$> BL.readFile (resultPath suffix input) :: IO (Maybe Value)
           actual <- decode . run presets <$> BL.readFile input
-          pure (expected /= Nothing && expected == actual)
+          pure (maybe False id (near <$> expected <*> actual))
+    near (Number a) (Number b) = abs (a - b) <= if fromInteger (round a) == a && abs a >= 1 then 0 else 2e-4
+    near (Array a) (Array b) = length a == length b && and (zipWith near (toList a) (toList b))
+    near (Object a) (Object b) = KM.keys a == KM.keys b && and (zipWith near (KM.elems a) (KM.elems b))
+    near a b = a == b
 
 -- | Every DIR/presets/*.json, sorted by file name, as one JSON array.
 readPresets :: FilePath -> IO BL.ByteString

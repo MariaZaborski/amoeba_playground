@@ -5,7 +5,7 @@
 --
 -- > watercolor-ref grid STROKES GRID OUT.png
 --
--- STROKES is a file of contract/watercolor/strokes. GRID is a JSON list of parameters and the values to try, named by
+-- STROKES is a recording in contract/watercolor/strokes. GRID is a JSON list of parameters and the values to try, named by
 -- their path in parameters.json:
 --
 -- > [{ "path": "flow.level", "values": [0.05, 0.1] }, { "path": "pigment.settle", "values": [0.001, 0.002, 0.004] }]
@@ -61,7 +61,7 @@ tile pigments numbers recording values = do
   changed <- either die pure (foldl (\v (path, x) -> v >>= put (T.splitOn "." path) x) (Right numbers) values)
   parameters <- sound (parseParameters (encode changed))
   painting <- sound (run parameters pigments recording)
-  let pixels = picture pigments recording (sheetOf (scaled (reScale recording) parameters) recording) painting
+  let pixels = picture recording (sheetOf (scaled (reScale recording) parameters) recording) painting
       width = max (fst (reCells recording)) (maximum (0 : map (B.length . foldr const B.empty) labels) `div` 4)
       labels = map (label . shown . snd) values
   pure (width, map (padded width) (rowsOf (fst (reCells recording)) pixels ++ concat labels ++ replicate 4 B.empty))

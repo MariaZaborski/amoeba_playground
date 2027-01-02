@@ -55,6 +55,7 @@ library
                     Amoeba.Timeline.Flash
                     Amoeba.Watercolor.Barrier
                     Amoeba.Watercolor.Model
+                    Amoeba.Watercolor.Runs
   build-depends:    base, aeson, bytestring, text, containers
 
 test-suite spec

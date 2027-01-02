@@ -1,0 +1,28 @@
+{
+  "version": 2,
+  "cells": [100, 80],
+  "scale": 2,
+  "seed": 7,
+  "paper": "medium",
+  "walls": [],
+  "steps": 240,
+  "events": [
+    {"step": 0, "kind": "tilt", "tilt": [0, 25]},
+    {"step": 0, "kind": "brush", "at": [20.0, 22.0], "radius": 16, "lean": 0, "turn": 0, "water": 0.7, "pigment": 0.55, "mix": {"ultramarine": 1}},
+    {"step": 0, "kind": "brush", "at": [24.0, 22.2], "radius": 16, "lean": 0, "turn": 0, "water": 0.7, "pigment": 0.55, "mix": {"ultramarine": 1}},
+    {"step": 1, "kind": "brush", "at": [28.0, 22.4], "radius": 16, "lean": 0, "turn": 0, "water": 0.7, "pigment": 0.55, "mix": {"ultramarine": 1}},
+    {"step": 1, "kind": "brush", "at": [32.0, 22.6], "radius": 16, "lean": 0, "turn": 0, "water": 0.7, "pigment": 0.55, "mix": {"ultramarine": 1}},
+    {"step": 2, "kind": "brush", "at": [36.0, 22.8], "radius": 16, "lean": 0, "turn": 0, "water": 0.7, "pigment": 0.55, "mix": {"ultramarine": 1}},
+    {"step": 2, "kind": "brush", "at": [40.0, 23.0], "radius": 16, "lean": 0, "turn": 0, "water": 0.7, "pigment": 0.55, "mix": {"ultramarine": 1}},
+    {"step": 3, "kind": "brush", "at": [44.0, 23.2], "radius": 16, "lean": 0, "turn": 0, "water": 0.7, "pigment": 0.55, "mix": {"ultramarine": 1}},
+    {"step": 3, "kind": "brush", "at": [48.0, 23.4], "radius": 16, "lean": 0, "turn": 0, "water": 0.7, "pigment": 0.55, "mix": {"ultramarine": 1}},
+    {"step": 4, "kind": "brush", "at": [52.0, 23.6], "radius": 16, "lean": 0, "turn": 0, "water": 0.7, "pigment": 0.55, "mix": {"ultramarine": 1}},
+    {"step": 4, "kind": "brush", "at": [56.0, 23.8], "radius": 16, "lean": 0, "turn": 0, "water": 0.7, "pigment": 0.55, "mix": {"ultramarine": 1}},
+    {"step": 5, "kind": "brush", "at": [60.0, 24.0], "radius": 16, "lean": 0, "turn": 0, "water": 0.7, "pigment": 0.55, "mix": {"ultramarine": 1}},
+    {"step": 5, "kind": "brush", "at": [64.0, 24.2], "radius": 16, "lean": 0, "turn": 0, "water": 0.7, "pigment": 0.55, "mix": {"ultramarine": 1}},
+    {"step": 6, "kind": "brush", "at": [68.0, 24.4], "radius": 16, "lean": 0, "turn": 0, "water": 0.7, "pigment": 0.55, "mix": {"ultramarine": 1}},
+    {"step": 6, "kind": "brush", "at": [72.0, 24.6], "radius": 16, "lean": 0, "turn": 0, "water": 0.7, "pigment": 0.55, "mix": {"ultramarine": 1}},
+    {"step": 7, "kind": "brush", "at": [76.0, 24.8], "radius": 16, "lean": 0, "turn": 0, "water": 0.7, "pigment": 0.55, "mix": {"ultramarine": 1}},
+    {"step": 7, "kind": "brush", "at": [80.0, 25.0], "radius": 16, "lean": 0, "turn": 0, "water": 0.7, "pigment": 0.55, "mix": {"ultramarine": 1}}
+  ]
+}

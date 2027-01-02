@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "cells": [80, 60],
+  "scale": 1,
+  "seed": 7,
+  "paper": "medium",
+  "walls": [[40, 0, 2, 60]],
+  "steps": 300,
+  "events": [
+    {"step": 0, "kind": "brush", "at": [28, 30], "radius": 15, "lean": 0, "turn": 0, "water": 0.9, "pigment": 0.55, "mix": {"burntSienna": 1}},
+    {"step": 8, "kind": "brush", "at": [28, 30], "radius": 15, "lean": 0, "turn": 0, "water": 0.9, "pigment": 0.55, "mix": {"burntSienna": 1}},
+    {"step": 16, "kind": "brush", "at": [28, 30], "radius": 15, "lean": 0, "turn": 0, "water": 0.9, "pigment": 0.55, "mix": {"burntSienna": 1}},
+    {"step": 24, "kind": "brush", "at": [28, 30], "radius": 15, "lean": 0, "turn": 0, "water": 0.9, "pigment": 0.55, "mix": {"burntSienna": 1}},
+    {"step": 32, "kind": "brush", "at": [28, 30], "radius": 15, "lean": 0, "turn": 0, "water": 0.9, "pigment": 0.55, "mix": {"burntSienna": 1}},
+    {"step": 40, "kind": "brush", "at": [28, 30], "radius": 15, "lean": 0, "turn": 0, "water": 0.9, "pigment": 0.55, "mix": {"burntSienna": 1}}
+  ]
+}

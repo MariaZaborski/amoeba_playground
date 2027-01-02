@@ -1,1 +1,15 @@
-{ "version": 1, "tool": "watercolor", "palette": ["hansaYellow", "quinacridoneRose", "ultramarine", "burntSienna"], "paper": "medium", "leak": 0, "brush": 0.03, "seed": 1 }
+{
+  "version": 1,
+  "tool": "watercolor",
+  "mix": { "ultramarine": 2, "burntSienna": 1 },
+  "wells": [{ "quinacridoneRose": 1 }, { "hansaYellow": 3, "phthaloGreen": 1 }, null],
+  "brush": 0.05,
+  "water": 0.7,
+  "pigment": 0.5,
+  "lean": 0.4,
+  "turn": 0.6,
+  "tilt": [10, 25],
+  "paper": "medium",
+  "leak": 0,
+  "seed": 1
+}
