@@ -54,6 +54,7 @@ library
                     Amoeba.Timeline.Eval
                     Amoeba.Timeline.Flash
                     Amoeba.Watercolor.Barrier
+                    Amoeba.Watercolor.Model
   build-depends:    base, aeson, bytestring, text, containers
 
 test-suite spec
@@ -78,6 +79,7 @@ test-suite spec
                     TachieSpec
                     TimelineSpec
                     PathSpec
+                    WatercolorModelSpec
   build-depends:    amoeba, base, hspec, QuickCheck, aeson, bytestring, text, directory, filepath, containers
 
 -- Writes and checks the golden results in contract/:
@@ -89,6 +91,17 @@ executable golden
   main-is:          Main.hs
   build-depends:    amoeba, base, aeson, bytestring, text, directory, filepath
 
+-- Pictures of Watercolor's reference model, for choosing its numbers:
+--   cabal run watercolor-ref -- grid STROKES GRID OUT.png
+executable watercolor-ref
+  import:           shared
+  hs-source-dirs:   app/watercolor-ref
+  main-is:          Main.hs
+  if arch(wasm32)
+    buildable:      False
+  else
+    build-depends:  amoeba, base, aeson, bytestring, text
+
 -- The browser module. Built only for wasm32 by build-wasm.sh; the linker flags are
 -- the ones recorded in docs/setup-wasm.md.
 executable amoeba-core
@@ -97,7 +110,7 @@ executable amoeba-core
   main-is:          Core.hs
   if arch(wasm32)
     build-depends:  amoeba, base, bytestring, text, ghc-experimental
-    ghc-options:    -no-hs-main -optl-mexec-model=reactor "-optl-Wl,--export=evaluate" "-optl-Wl,--export=readLink" "-optl-Wl,--export=risoFrames" "-optl-Wl,--export=coreAlloc,--export=coreFree,--export=cutPlate,--export=diffMask,--export=swayWeights,--export=tachieMotion,--export=celFrames,--export=coreTake"
+    ghc-options:    -no-hs-main -optl-mexec-model=reactor "-optl-Wl,--export=evaluate" "-optl-Wl,--export=readLink" "-optl-Wl,--export=risoFrames" "-optl-Wl,--export=coreAlloc,--export=coreFree,--export=cutPlate,--export=diffMask,--export=swayWeights,--export=tachieMotion,--export=celFrames,--export=waterBarrier,--export=coreTake"
   else
     buildable:      False
 

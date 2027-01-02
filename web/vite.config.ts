@@ -45,6 +45,7 @@ export default defineConfig({
         acsta: resolve(import.meta.dirname, 'acsta/index.html'),
         tachie: resolve(import.meta.dirname, 'tachie/index.html'),
         cel: resolve(import.meta.dirname, 'cel/index.html'),
+        watercolor: resolve(import.meta.dirname, 'watercolor/index.html'),
       },
     },
   },

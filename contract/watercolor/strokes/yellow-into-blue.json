@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "cells": [120, 90],
+  "scale": 1,
+  "seed": 7,
+  "paper": "medium",
+  "palette": ["hansaYellow", "phthaloBlue"],
+  "walls": [],
+  "steps": 1100,
+  "events": [
+    {"step": 0, "kind": "brush", "at": [25.0, 45.0], "radius": 16, "slot": 1, "amount": 0.7},
+    {"step": 0, "kind": "brush", "at": [28.9, 45.0], "radius": 16, "slot": 1, "amount": 0.7},
+    {"step": 1, "kind": "brush", "at": [32.8, 45.0], "radius": 16, "slot": 1, "amount": 0.7},
+    {"step": 1, "kind": "brush", "at": [36.7, 45.0], "radius": 16, "slot": 1, "amount": 0.7},
+    {"step": 2, "kind": "brush", "at": [40.6, 45.0], "radius": 16, "slot": 1, "amount": 0.7},
+    {"step": 2, "kind": "brush", "at": [44.4, 45.0], "radius": 16, "slot": 1, "amount": 0.7},
+    {"step": 3, "kind": "brush", "at": [48.3, 45.0], "radius": 16, "slot": 1, "amount": 0.7},
+    {"step": 3, "kind": "brush", "at": [52.2, 45.0], "radius": 16, "slot": 1, "amount": 0.7},
+    {"step": 4, "kind": "brush", "at": [56.1, 45.0], "radius": 16, "slot": 1, "amount": 0.7},
+    {"step": 4, "kind": "brush", "at": [60.0, 45.0], "radius": 16, "slot": 1, "amount": 0.7},
+    {"step": 5, "kind": "brush", "at": [63.9, 45.0], "radius": 16, "slot": 1, "amount": 0.7},
+    {"step": 5, "kind": "brush", "at": [67.8, 45.0], "radius": 16, "slot": 1, "amount": 0.7},
+    {"step": 6, "kind": "brush", "at": [71.7, 45.0], "radius": 16, "slot": 1, "amount": 0.7},
+    {"step": 6, "kind": "brush", "at": [75.6, 45.0], "radius": 16, "slot": 1, "amount": 0.7},
+    {"step": 7, "kind": "brush", "at": [79.4, 45.0], "radius": 16, "slot": 1, "amount": 0.7},
+    {"step": 7, "kind": "brush", "at": [83.3, 45.0], "radius": 16, "slot": 1, "amount": 0.7},
+    {"step": 8, "kind": "brush", "at": [87.2, 45.0], "radius": 16, "slot": 1, "amount": 0.7},
+    {"step": 8, "kind": "brush", "at": [91.1, 45.0], "radius": 16, "slot": 1, "amount": 0.7},
+    {"step": 60, "kind": "drop", "at": [48, 45], "radius": 12, "slot": 0, "amount": 0.8},
+    {"step": 90, "kind": "drop", "at": [76, 40], "radius": 10, "slot": 0, "amount": 0.8},
+    {"step": 400, "kind": "water", "at": [62, 52], "radius": 6, "slot": null, "amount": 0.7}
+  ]
+}

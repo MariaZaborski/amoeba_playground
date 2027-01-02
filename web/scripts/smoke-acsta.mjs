@@ -424,7 +424,7 @@ try {
     shared.on('pageerror', (e) => consoleErrors.push(`${phase}: ${e}`));
     await shared.goto(new URL('/', url).href, { waitUntil: 'networkidle' });
     const listed = await shared.locator('.tools a').evaluateAll((links) => links.map((a) => a.getAttribute('href')));
-    check('the home page lists the five tools in order', listed.join(' ') === '/impact/ /riso/ /acsta/ /tachie/ /cel/', listed.join(' '));
+    check('the home page lists the six tools in order', listed.join(' ') === '/impact/ /riso/ /acsta/ /tachie/ /cel/ /watercolor/', listed.join(' '));
     // As the service worker leaves a picture shared to the installed app.
     await shared.evaluate(async (bytes) => {
       const cache = await caches.open('amoeba-share');

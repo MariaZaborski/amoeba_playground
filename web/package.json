@@ -13,7 +13,8 @@
     "smoke:riso": "node scripts/smoke-riso.mjs",
     "smoke:acsta": "node scripts/smoke-acsta.mjs",
     "smoke:tachie": "node scripts/smoke-tachie.mjs",
-    "smoke:cel": "node scripts/smoke-cel.mjs"
+    "smoke:cel": "node scripts/smoke-cel.mjs",
+    "smoke:watercolor": "node scripts/smoke-watercolor.mjs"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^7.3.1",

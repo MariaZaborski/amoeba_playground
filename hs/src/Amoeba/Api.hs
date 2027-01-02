@@ -12,6 +12,7 @@ module Amoeba.Api
   , diffMaskJson
   , swayWeightsJson
   , celFramesJson
+  , waterBarrierJson
   ) where
 
 import Amoeba.Cel (celFrames, parseCelRequest)
@@ -24,6 +25,7 @@ import Amoeba.Tachie.Diff (diffMask, diffMaskBytes, parseDiffRequest)
 import Amoeba.Tachie.Sway (swayWeights)
 import Amoeba.Tachie.Motion (parseTachieRequest, tachieMotion)
 import Amoeba.Timeline (evaluate)
+import Amoeba.Watercolor.Barrier (barrierBytes, parseBarrierRequest, waterBarrier)
 import Data.Aeson (encode, object, (.=))
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Lazy as BL
@@ -82,3 +84,10 @@ swayWeightsJson requestText pixels = either (\e -> (encode (ResultError e), B.em
   where
     outcome = parseDiffRequest requestText >>= \request -> uncurry (swayWeights request) (B.splitAt (B.length pixels `div` 2) pixels)
     done = object ["ok" .= True, "version" .= (1 :: Int)]
+
+-- | Barrier request text and the lineart's pixels give how many cells are walls and the mask, or an error in the
+-- same shape as 'evaluateJson' gives and no mask.
+waterBarrierJson :: BL.ByteString -> B.ByteString -> (BL.ByteString, B.ByteString)
+waterBarrierJson requestText lineart = either (\e -> (encode (ResultError e), B.empty)) (\b -> (encode b, barrierBytes b)) outcome
+  where
+    outcome = parseBarrierRequest requestText >>= \request -> waterBarrier request lineart

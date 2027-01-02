@@ -16,6 +16,7 @@ import qualified RisoSpec
 import qualified TachieSpec
 import qualified TimelineSpec
 import qualified PathSpec
+import qualified WatercolorModelSpec
 import Test.Hspec (hspec)
 
 -- Each *Spec module is listed by hand; there is no discovery tool.
@@ -37,3 +38,4 @@ main = hspec $ do
   TachieSpec.spec
   CelSpec.spec
   BarrierSpec.spec
+  WatercolorModelSpec.spec
