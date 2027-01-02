@@ -4,7 +4,7 @@ Research date: 2027-01-02, with all six tools online. It updates "Competitors an
 
 **Labels:** **[V]** read on the product's own page. **[S]** seen only in search results. **[M]** measured or checked here, on our live site or in our code. **[A]** our reading. Sizes of work are guesses **[A]**: S is a small change in one place, M touches several parts, L is a milestone of its own.
 
-**Limits.** No rival was used on real art, no paid one was bought, and nothing was tried in a CCFOLIA room or at a print shop. A feature missing from a page is "not stated", not proven absent. Pages that refused us or failed are listed at the end.
+**Limits.** No rival was used on real art, no paid one was bought, and nothing was tried at a print shop. Section 12, added later the same day, has hands-on tests of three rivals on made-up pictures. A feature missing from a page is "not stated", not proven absent. Pages that refused us or failed are listed at the end.
 
 ## 1. In short
 
@@ -158,7 +158,7 @@ Both direct rivals are checked on Windows with Chrome or Edge, and the first rul
 
 **Improve, in order**
 
-1. **Test in a real room**, free and PRO. The research of 2025-12-25 in this folder still lists this as unknown, and the tool's whole promise rests on it. (S)
+1. ~~Test in a real room.~~ Done: one of us used the files in CCFOLIA without problems (reported 2027-01-02). Which plan, and which sizes, was not noted.
 2. Motion presets and two or three more motions: float, hop, tremble. Keep the face from stretching. (M)
 3. MP4 or WebM for social media and OBS. (S for MP4, since the writer exists; transparent WebM needs a check)
 4. PSD as input. It would also serve Manga / Riso. (L)
@@ -207,13 +207,14 @@ The scope's line "No web version with lineart as a barrier" still seems true, bu
 
 | Rival | What it is | Price |
 |---|---|---|
-| [Watercolor Lab](https://watercolor.ryankm.com/) [V] | **The strongest.** Same basis as ours (Curtis 1997, Kubelka-Munk, WebGL2), **36 pigments**, mixing well, round, mop, rigger, dry brush, spatter, **lift, salt**, dry now, stay wet, rain, views of the water; saves in the browser | Free |
+| [Watercolor Lab by Vizarts](https://www.vizarts.in/s/pages/watercolor-lab) [V] | **The one to match**, and not the same app as the next row: see section 12 | Free |
+| [Watercolor Lab by ryankm](https://watercolor.ryankm.com/) [V] | Same basis as ours (Curtis 1997, Kubelka-Munk, WebGL2), **36 pigments**, mixing well, round, mop, rigger, dry brush, spatter, **lift, salt**, dry now, stay wet, rain, views of the water; saves in the browser | Free |
 | [Aquarelle](https://aquarelle-self.vercel.app/) [V] | 20 pans, mixing well, 7 brushes, **masking fluid**, lift, salt, smudge, dry now, pan and zoom, **coloring pages** with ink lines | Not stated |
 | [Weekend Studio](https://weekendstudio.app/watercolor-painting) [V] | Watercolor brush in an editor with layers, pressure, PSD | Free |
 | [Rebelle 8](https://www.escapemotions.com/products/rebelle/about) [V] | The desktop reference: granulation, drips, tilt, blow, masking fluid, 260+ brushes, time-lapse | $89.99, Pro $149.99 at launch [S] |
 | [Adobe Fresco](https://adobe.com/products/fresco.html) [V] | Live watercolor, unlimited layers, **"Paint Inside"** closed areas | Free |
 
-Neither Watercolor Lab nor Aquarelle shows a button to open one's own lineart, and neither says that its lines hold water [V].
+Neither Watercolor Lab, by Vizarts or by ryankm, nor Aquarelle shows a button to open one's own lineart, and neither says that its lines hold water [V].
 
 **They have, we lack** **[M]** for our side
 
@@ -247,7 +248,7 @@ Neither Watercolor Lab nor Aquarelle shows a button to open one's own lineart, a
 | Permission for Japan Color data | Waiting for JPMA | `decisions.md`, 2026-12-24 |
 | PDF/X files checked by a preflight tool | Not done | `decisions.md`, 2026-12-24 |
 | A kit sent to a real acrylic shop and a riso studio | No record of it | |
-| Tachie files in a real CCFOLIA room | Not done | `2026-12-25-tachie-tools.md` |
+| Tachie files in a real CCFOLIA room | Done, no problems (reported 2027-01-02) | |
 | Watercolor: timings on a phone, 20 minutes of painting | Not done; 3 minutes ran well | `decisions.md`, 2027-01-02 |
 | Watercolor: shader compared with the Haskell model in CI | Not built **[M]** | Watercolor design |
 | App icons | Placeholders | `decisions.md`, 2026-12-15 |
@@ -258,7 +259,7 @@ Neither Watercolor Lab nor Aquarelle shows a button to open one's own lineart, a
 
 **First: fix and show what exists.**
 1. Say when a picture is reduced, then export stills at their own size.
-2. Real-world tests: a CCFOLIA room, one acrylic shop, one riso studio, a PDF preflight.
+2. Real-world tests: one acrylic shop, one riso studio, a PDF preflight.
 3. Home page with a real result of each tool, an example to open, link previews, contact; then the domain (#37).
 4. Get the Japanese checked. Four of the six tools speak mainly to Japanese readers **[A]**.
 
@@ -283,3 +284,41 @@ Neither Watercolor Lab nor Aquarelle shows a button to open one's own lineart, a
 - Refused automated reading: Super Collage, アクリル工房, One2Motion, Fresco's help, a Superhive page, madegooddesigns.
 - Failed: PSOFT's pages (503), cgtrader (empty), a fork of watercolor-playground (429), the color/shift profiles for riso (address not found), Pixelcut's impact frames (removed).
 - Prices not shown: Dehancer, effect.app, Higgsfield, Acryse, Acrylish.
+
+## 12. Hands-on tests, later on 2027-01-02
+
+Made-up strokes and a made-up picture, in Chromium with a software renderer. They show behavior, not speed. We looked at what the apps do, not at how their code does it, and nothing of theirs was copied.
+
+### Watercolor Lab by Vizarts (beta 1.0)
+
+It opens on a blank sheet, ready to paint **[M]**.
+
+| | Theirs **[M]** | Ours **[M]** |
+|---|---|---|
+| Sheet | Cream cold press by default, its fibre lit from the side; hot press and rough too | Pure white; the grain shows only through the paint |
+| Start | Paint at once | A lineart has to be opened first |
+| Board | Tilts from 0 to 90°, 15° by default; paint gathers along the lower edge and runs | Flat |
+| Brush | An oval that tilts and turns, from a stylus or from sliders; water and pigment of its own. With little water it skips over the paper's tooth | Round; only its size |
+| Color | 22 pigments at once; three wells to mix in; a jar and a paper towel | 12 pigments, 4 in a painting |
+| Corrections | Lift, hair dryer, humidity, speed of time | Clear water, undo |
+| Same stroke | Strong color, visible grain | Pale and even |
+| Lineart, MP4, paint alone | No button for any | Yes |
+
+At 80° the lower edge broke into a comb of many short runs in the time we could simulate. A few long runs would look more like paint, so there is room to do better **[A]**. The page states no licence: take the ideas, write our own code **[A]**.
+
+### Spectrolite (Windows version)
+
+Its Windows window closed by itself under Wine, so we ran its interface on Linux and its engine under Wine. The engine made plates; the interface failed to show them, which may come from our setup.
+
+- 78 inks, and inks of one's own. Color profiles for the palette are computed on the spot **[M]**.
+- Styles: regular, CMYK-like with a choice of ink for each channel, halftone with an angle per ink and LPI, posterize, and at least 8 kinds of dithering for one ink **[M]**.
+- Trapping from 2 to 8 px. Export as PNG, PDF or PSD, the PSD with layers, curves, levels, Procreate or CMYK plus spot channels **[M]**.
+- With blue, fluorescent pink and yellow, its proof stayed close to the picture: dark green hair of sRGB (39, 74, 58) came out as (34, 75, 60). On our page the same hair turned brownish grey, about (78, 83, 75), and browner still with "Split like any color", so the line art rule is not the cause **[M]**. Ours also imitates grain and flaws, so the two are not the same kind of picture, but the change of hue needs a look.
+
+Spectrolite prepares plates and has no look of a worn print; ours has the look. Worth taking: the closer color, trapping, angle per ink, more inks.
+
+### Acryse
+
+- Accessories, all placed by dragging onto a plate: hanging ring for one plate or two, slim swivel clasp, metal chain, and a bearing that joins two plates so that one turns **[M]**.
+- Dimensions drawn on the piece in mm, and the overall size in cm **[M]**.
+- A base is a picture of one's own, cut to its shape. Ours makes the base by itself but only as an oval, a rectangle or a rounded rectangle, with a picture printed on it **[M]**.
