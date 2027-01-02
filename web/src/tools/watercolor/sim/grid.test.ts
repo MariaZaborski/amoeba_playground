@@ -19,10 +19,10 @@ test('extreme pictures still get a grid inside the contract\'s limits', () => {
 test('the fine grid is used only where a frame\'s steps are quick enough', () => {
   const timed = (msPerStep: number) => {
     let clock = 0;
-    const sim = { start() {}, setPalette() {}, setPaper() {}, wet: () => false, step: (n: number) => void (clock += n * msPerStep) } as unknown as Simulation;
+    const sim = { start() {}, setPaper() {}, wet: () => false, step: () => void (clock += msPerStep) } as unknown as Simulation;
     return timeGrid(sim, () => clock).shorter;
   };
-  expect(timed(1)).toBe(FINE_CELLS);
+  expect(timed(0.5)).toBe(FINE_CELLS);
   expect(timed(6)).toBe(512);
 });
 

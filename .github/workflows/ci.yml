@@ -56,7 +56,7 @@ jobs:
           name: site
           path: web/dist
 
-  # The built pages in Chromium. The runners have no GPU, so Acsta's checks take many minutes: its parts run side by side.
+  # The built pages in Chromium. The runners have no GPU, so Acsta's checks take many minutes: its parts, and Watercolor's, run side by side.
   smoke:
     needs: [web]
     runs-on: ubuntu-latest
@@ -68,7 +68,11 @@ jobs:
           - smoke http://localhost:4173/impact/
           - smoke:tachie http://localhost:4173/tachie/
           - smoke:cel http://localhost:4173/cel/
-          - smoke:watercolor http://localhost:4173/watercolor/
+          - smoke:watercolor http://localhost:4173/watercolor/ sheet
+          - smoke:watercolor http://localhost:4173/watercolor/ lines
+          - smoke:watercolor http://localhost:4173/watercolor/ files
+          - smoke:watercolor http://localhost:4173/watercolor/ saving
+          - compare:watercolor
           - smoke:acsta http://localhost:4173/acsta/ piece
           - smoke:acsta http://localhost:4173/acsta/ scenes
           - smoke:acsta http://localhost:4173/acsta/ links

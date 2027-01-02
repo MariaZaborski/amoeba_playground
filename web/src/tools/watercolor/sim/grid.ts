@@ -19,12 +19,12 @@ export function gridFor({ width, height }: Size, shorter: number): { cells: [num
 export function timeGrid(sim: Simulation, now: () => number = () => performance.now()): { shorter: number; msPerStep: number } {
   const steps = 12;
   sim.start([FINE_CELLS, FINE_CELLS], FINE_CELLS / REFERENCE_CELLS);
-  sim.setPalette([]);
   sim.setPaper('medium', 0, new Uint8Array(FINE_CELLS * FINE_CELLS));
-  sim.step(2);
+  const flat = { tilt: [0, 0], drying: false } as const;
+  for (let i = 0; i < 2; i++) sim.step(flat, []);
   sim.wet(); // waits for the card, which compiles the shaders now
   const start = now();
-  sim.step(steps);
+  for (let i = 0; i < steps; i++) sim.step(flat, []);
   sim.wet();
   const msPerStep = (now() - start) / steps;
   const perFrame = scaled(PARAMETERS, FINE_CELLS / REFERENCE_CELLS).stepsPerSecond / 60;

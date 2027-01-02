@@ -24,10 +24,12 @@ export function scaled(p: WaterParameters, scale: number): WaterParameters {
   return {
     ...p,
     stepsPerSecond: p.stepsPerSecond * scale,
-    flow: { ...p.flow, drag: rate(p.flow.drag), viscosity: spread(p.flow.viscosity), level: Math.min(MOST_LEVEL, p.flow.level * scale) },
-    water: { evaporation: rate(p.water.evaporation), edgeEvaporation: rate(p.water.edgeEvaporation), edgeReach: p.water.edgeReach * scale },
+    flow: { ...p.flow, drag: rate(p.flow.drag), viscosity: spread(p.flow.viscosity), level: Math.min(MOST_LEVEL, p.flow.level * scale), drip: rate(p.flow.drip) },
+    water: { ...p.water, evaporation: rate(p.water.evaporation), edgeEvaporation: rate(p.water.edgeEvaporation), edgeReach: p.water.edgeReach * scale },
     capillary: { ...p.capillary, absorption: rate(p.capillary.absorption), spread: spread(p.capillary.spread) },
-    pigment: { settle: rate(p.pigment.settle), lift: rate(p.pigment.lift), slope: p.pigment.slope * scale, mixing: Math.min(MOST_MIXING, p.pigment.mixing * scale) },
-    papers: Object.fromEntries(Object.entries(p.papers).map(([k, v]) => [k, { ...v, grain: v.grain * scale }])) as WaterParameters['papers'],
+    pigment: { ...p.pigment, settle: rate(p.pigment.settle), lift: rate(p.pigment.lift), slope: p.pigment.slope * scale, mixing: Math.min(MOST_MIXING, p.pigment.mixing * scale) },
   };
 }
+
+/** The sheet's color, in linear light. */
+export const CREAM = [0.905, 0.838, 0.7];

@@ -230,20 +230,29 @@ export interface CelClient { celFrames(request: CelRequest): Promise<CelResult> 
 export type PigmentKey =
   | 'hansaYellow' | 'yellowOchre' | 'cadmiumRed' | 'quinacridoneRose' | 'dioxazineViolet' | 'ultramarine'
   | 'ceruleanBlue' | 'phthaloBlue' | 'phthaloGreen' | 'burntSienna' | 'burntUmber' | 'paynesGray';
-/** Kubelka-Munk `absorption` and `scattering` of a layer of amount 1, for linear red, green and blue. The last three are 0..1. */
-export interface Pigment { key: PigmentKey; name: { en: string; ja: string }; absorption: [number, number, number]; scattering: [number, number, number]; granulation: number; staining: number; spread: number }
+/** Kubelka-Munk `absorption` and `scattering` of a layer of amount 1, for linear red, green and blue. `granulation` is 0..1. */
+export interface Pigment { key: PigmentKey; name: { en: string; ja: string }; absorption: [number, number, number]; scattering: [number, number, number]; granulation: number }
 export type WaterPaper = 'smooth' | 'medium' | 'rough';
-export type WaterBrush = 'drop' | 'brush' | 'water';
 /** What the shaders and the Haskell model both step with (contract/watercolor/parameters.json). Rates are per step and lengths in cells, on a grid of scale 1. */
 export interface WaterParameters {
-  version: 1;
+  version: 2;
   stepsPerSecond: number;
-  flow: { cell: number; pressure: number; viscosity: number; drag: number; level: number; hold: number };
-  water: { evaporation: number; edgeEvaporation: number; edgeReach: number };
-  capillary: { absorption: number; spread: number; minimum: number; threshold: number };
-  pigment: { settle: number; lift: number; slope: number; mixing: number };
-  brushes: Record<WaterBrush, { water: number; pigment: number }>;
-  papers: Record<WaterPaper, { grain: number; depth: number; capacityMin: number; capacityMax: number }>;
+  flow: { cell: number; pressure: number; tension: number; viscosity: number; drag: number; level: number; film: number; gravity: number; drip: number };
+  edge: { hold: number; tip: number; notch: number };
+  water: { evaporation: number; edgeEvaporation: number; edgeReach: number; dryer: number };
+  capillary: { absorption: number; swell: number; spread: number; minimum: number; threshold: number };
+  /** `staining` and `spread` are straight lines over a paint's grain: its value at 0, and how much it changes up to 1. */
+  pigment: { settle: number; lift: number; slope: number; mixing: number; rim: number; staining: [number, number]; spread: [number, number] };
+  brush: {
+    depth: [number, number, number]; fill: number; feed: number; most: number; leave: number; dry: [number, number, number];
+    wets: number; lift: [number, number]; ink: [number, number]; lean: [number, number]; towel: number;
+  };
+  runs: {
+    most: number; gentlest: number; full: number; apart: number; chance: number;
+    volume: [number, number]; end: number; round: number; widest: number; speed: number; fastest: number; film: number; leaves: number;
+    feed: [number, number]; draw: number; yield: number; shallow: number; farthest: number; fullest: number;
+  };
+  papers: Record<WaterPaper, { grain: number; depth: number; fibre: number; relief: number; capacityMin: number; capacityMax: number }>;
 }
 /** The walls to make from a lineart of `width` by `height` pixels, on a grid of `cells`. `leak`: 0 is a full barrier, 1 is realistic. */
 export interface BarrierRequest { version: 1; width: number; height: number; cells: [number, number]; leak: number; reading: 'alpha' | 'luminance' }
@@ -255,9 +264,33 @@ export interface WatercolorClient {
   /** Straight RGBA, top row first. `mask`: one byte per cell, 0 lets water through and 255 stops it; null on an error. */
   waterBarrier(request: BarrierRequest, lineart: Uint8ClampedArray): Promise<{ result: BarrierResult; mask: Uint8Array | null }>;
 }
-/** One dab, applied before step `step` runs. `at` and `radius` are in cells, y-down; `slot` is a place in the palette. */
-export type StrokeEvent = { step: number; at: [number, number]; radius: number; amount: number } & ({ kind: 'drop' | 'brush'; slot: number } | { kind: 'water'; slot: null });
-/** A painting as the dabs that made it. `scale` is how many cells a parameter's cell is here; `walls` are boxes of full walls, in cells. */
-export interface StrokeRecording { version: 1; cells: [number, number]; scale: number; seed: number; paper: WaterPaper; palette: PigmentKey[]; walls: Box[]; steps: number; events: StrokeEvent[] }
+/** Parts of each pigment in a paint, 1 to 8 together. */
+export type WaterMix = Partial<Record<PigmentKey, number>>;
+/** K for red, green and blue, S for the same, and the grain, of paint in water one deep. */
+export type WaterInk = [number, number, number, number, number, number, number];
+/** An oval touch of a tool: `at` and `radius` are in cells, y-down; `lean` is 0..1, and `turn` how far its long side is turned from the right towards down, in radians. */
+export interface WaterTouch { at: [number, number]; radius: number; lean: number; turn: number }
+export type WaterDab = WaterTouch & ({ kind: 'brush'; water: number; pigment: number; mix: WaterMix } | { kind: 'water'; water: number } | { kind: 'towel' });
+/** `tilt`: how far the board is tilted to the right and down, in degrees, at most 80 in all. A `run` starts at `at`, from water `depth` deep. */
+export type WaterBoardEvent = { kind: 'tilt'; tilt: [number, number] } | { kind: 'dryer'; on: boolean } | { kind: 'run'; at: [number, number]; depth: number; ink: WaterInk; seed: number };
+/** What happens before step `step` runs. */
+export type WaterEvent = { step: number } & (WaterDab | WaterBoardEvent);
+/** A painting as what was done to it. `scale` is how many cells a parameter's cell is here; `walls` are boxes of full walls, in cells. */
+export interface WaterRecording { version: 2; cells: [number, number]; scale: number; seed: number; paper: WaterPaper; walls: Box[]; steps: number; events: WaterEvent[] }
 /** `brush`: the brush's radius as a share of the picture's shorter side. */
-export interface WatercolorProject { palette: PigmentKey[]; paper: WaterPaper; leak: number; brush: number; seed: number }
+export interface WatercolorProject {
+  /** What is in the brush, and the mixes kept for later. */
+  mix: WaterMix;
+  wells: (WaterMix | null)[];
+  /** The brush: its radius as a share of the sheet's shorter side, its water and pigment, and its shape, as in WaterTouch. */
+  brush: number;
+  water: number;
+  pigment: number;
+  lean: number;
+  turn: number;
+  /** The board's tilt in degrees, to the right and towards the artist. */
+  tilt: [number, number];
+  paper: WaterPaper;
+  leak: number;
+  seed: number;
+}

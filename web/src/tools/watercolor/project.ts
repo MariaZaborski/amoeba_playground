@@ -1,25 +1,42 @@
-// Watercolor's project: contract/README.md, "Watercolor". The page always keeps four pigments at hand.
-import type { PigmentKey, WatercolorProject, WaterPaper } from '../../core/contract';
-import { PIGMENTS } from './sim/parameters';
+// Watercolor's project: contract/README.md, "Watercolor".
+import type { PigmentKey, WatercolorProject, WaterMix, WaterPaper } from '../../core/contract';
 
 export const PAPERS: WaterPaper[] = ['smooth', 'medium', 'rough'];
-export const SLOTS = 4;
+export const WELLS = 3;
+/** The brush's radius, as a share of the sheet's shorter side. */
 export const BRUSH_RANGE = [0.002, 0.25] as const;
+/** The steepest board, in degrees. */
+export const STEEPEST = 80;
+/** The most parts in one mix. */
+export const MOST_PARTS = 8;
 
 export const defaultProject = (): WatercolorProject => ({
-  palette: ['ultramarine', 'quinacridoneRose', 'hansaYellow', 'burntSienna'],
+  mix: { ultramarine: 1 },
+  wells: [null, null, null],
+  brush: 0.04,
+  water: 0.6,
+  pigment: 0.5,
+  lean: 0.35,
+  turn: 0.6,
+  tilt: [0, 15],
   paper: 'medium',
   leak: 0,
-  brush: 0.03,
   seed: 1,
 });
 
-/** A palette of four from one of one to four: `base`'s pigments fill it up, then the table's. */
-export function filled(palette: PigmentKey[], base: PigmentKey[]): PigmentKey[] {
-  return [...new Set([...palette, ...base, ...PIGMENTS.map((p) => p.key)])].slice(0, SLOTS);
-}
+export const partsOf = (mix: WaterMix): number => Object.values(mix).reduce((sum, n) => sum + n, 0);
 
-/** `next` on a painting that has begun: a used pigment stays in its slot, and so the whole palette does if they differ. */
-export function keepingUsed(next: WatercolorProject, now: WatercolorProject, used: boolean[]): WatercolorProject {
-  return used.some((u, slot) => u && next.palette[slot] !== now.palette[slot]) ? { ...next, palette: now.palette } : next;
+/** A mix with one more part of a pigment; the same one when it is full. */
+export const withPart = (mix: WaterMix, key: PigmentKey): WaterMix => (partsOf(mix) >= MOST_PARTS ? mix : { ...mix, [key]: (mix[key] ?? 0) + 1 });
+
+/** Whether two mixes hold the same parts. */
+export const sameMix = (a: WaterMix, b: WaterMix): boolean => {
+  const keys = Object.keys({ ...a, ...b }) as PigmentKey[];
+  return keys.every((key) => a[key] === b[key]);
+};
+
+/** A tilt no steeper than the board goes, in whole degrees. */
+export function tiltWithin([x, y]: [number, number]): [number, number] {
+  const k = Math.min(1, STEEPEST / (Math.hypot(x, y) || 1));
+  return [Math.trunc(k * x), Math.trunc(k * y)];
 }

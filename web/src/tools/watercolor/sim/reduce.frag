@@ -1,5 +1,5 @@
-// Pass 1, coarse: the mean water of the wet cells (0 where all is dry), and the share of cells that are wet. Dry cells do
-// not lower the level: they may lie beyond a line.
+// Pass 1, coarse: the mean water of the wet cells (0 where all is dry), the share of cells that are wet, and the mean water
+// of all cells. Dry cells do not lower the level: they may lie beyond a line.
 uniform sampler2D u_water;
 out vec4 o_level;
 
@@ -14,5 +14,6 @@ void main() {
       wet += w > 0.0 ? 1.0 : 0.0;
     }
   }
-  o_level = vec4(wet > 0.0 ? water / wet : 0.0, wet / float((to.x - from.x) * (to.y - from.y)), 0.0, 1.0);
+  float all = float((to.x - from.x) * (to.y - from.y));
+  o_level = vec4(wet > 0.0 ? water / wet : 0.0, wet / all, water / all, 1.0);
 }

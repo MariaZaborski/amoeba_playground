@@ -48,3 +48,24 @@ export function trouble(result: BarrierResult & { ok: true }, mask: Uint8Array, 
   if (mask.some((v) => v > 0)) return null;
   return leak > 0 ? 'allLeaks' : 'noLines';
 }
+
+/** A lineart fitted onto a sheet of another size, in its middle. */
+export function placedOn(l: Lineart, sheet: { width: number; height: number }): Lineart {
+  const { x, y, width, height } = fitted(l, sheet);
+  const picture = new OffscreenCanvas(sheet.width, sheet.height);
+  const context = picture.getContext('2d', { willReadFrequently: true })!;
+  if (l.reading === 'luminance') {
+    context.fillStyle = '#fff'; // around an opaque picture, or its edge would read as a line
+    context.fillRect(0, 0, sheet.width, sheet.height);
+  }
+  context.imageSmoothingQuality = 'high';
+  context.drawImage(l.picture, x, y, width, height);
+  return { picture, width: sheet.width, height: sheet.height, reading: l.reading, reduced: l.reduced };
+}
+
+/** Where a picture lies on a sheet when it is as large as fits, in the middle. */
+export function fitted(size: { width: number; height: number }, sheet: { width: number; height: number }): { x: number; y: number; width: number; height: number } {
+  const scale = Math.min(sheet.width / size.width, sheet.height / size.height);
+  const [width, height] = [Math.round(size.width * scale), Math.round(size.height * scale)];
+  return { x: Math.round((sheet.width - width) / 2), y: Math.round((sheet.height - height) / 2), width, height };
+}

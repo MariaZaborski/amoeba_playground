@@ -1,12 +1,13 @@
 import { expect, test } from 'vitest';
-import type { PigmentKey, StrokeEvent } from '../../core/contract';
+import type { PigmentKey, WaterDab, WaterEvent } from '../../core/contract';
 import exampleJson from '../../../../contract/watercolor/example.project.json';
-import { lineartSize, readingOf, trouble } from './lineart';
+import { fitted, lineartSize, readingOf, trouble } from './lineart';
 import { linkJson, projectFromLink } from './link';
 import { createPainting } from './painting';
-import { defaultProject, filled, keepingUsed } from './project';
+import { defaultProject, sameMix, tiltWithin, withPart } from './project';
+import type { Trace } from './sim/runs';
 import type { Simulation } from './sim/simulation';
-import { besideLine, dabsAlong } from './strokes';
+import { besideLine, dabsAlong, handOf } from './strokes';
 import { washColor } from './swatch';
 import { createTimelapse, frameSize, spread } from './timelapse';
 import { createUndo, strokesWithin } from './undo';
@@ -14,37 +15,54 @@ import { createUndo, strokesWithin } from './undo';
 // ---------- links ----------
 
 test('a link gives back the project it was made from', () => {
-  const p = { ...defaultProject(), paper: 'rough' as const, leak: 0.4, seed: 9 };
+  const p = { ...defaultProject(), mix: { ultramarine: 2, burntSienna: 1 }, wells: [null, { hansaYellow: 1 }, null], tilt: [-20, 40] as [number, number], paper: 'rough' as const, leak: 0.4, seed: 9 };
   expect(projectFromLink(linkJson(p), defaultProject())).toEqual(p);
 });
 
-test('the contract\'s example opens, with its palette filled up to four', () => {
-  const p = projectFromLink(JSON.stringify(exampleJson), defaultProject())!;
-  expect(p.palette).toEqual(filled(exampleJson.palette as PigmentKey[], defaultProject().palette));
-  expect(p.palette.length).toBe(4);
-  expect(p.brush).toBe(exampleJson.brush);
+test('the contract\'s example opens', () => {
+  const { version: _v, tool: _t, ...project } = exampleJson;
+  expect(projectFromLink(JSON.stringify(exampleJson), defaultProject())).toEqual(project);
+});
+
+test('a link of the first release opens, with its first pigment in the brush', () => {
+  const old = { version: 1, tool: 'watercolor', palette: ['burntSienna', 'phthaloBlue'], paper: 'smooth', leak: 0.2, brush: 0.1, seed: 5 };
+  expect(projectFromLink(JSON.stringify(old), defaultProject())).toEqual({ ...defaultProject(), mix: { burntSienna: 1 }, paper: 'smooth', leak: 0.2, brush: 0.1, seed: 5 });
 });
 
 test('a link\'s bad fields keep what is in use, and other tools\' links are refused', () => {
   const base = defaultProject();
-  const bad = { version: 1, tool: 'watercolor', palette: ['ultramarine', 'ultramarine'], paper: 'silk', leak: 2, brush: '1', seed: -1 };
+  const bad = { version: 1, tool: 'watercolor', mix: { ultramarine: 9 }, wells: [null, { gold: 1 }, null], tilt: [70, 70], turn: 9, water: 2, paper: 'silk', leak: 2, brush: '1', seed: -1 };
   expect(projectFromLink(JSON.stringify(bad), base)).toEqual(base);
+  for (const mix of [{}, [], null, { ultramarine: 0.5 }, { ultramarine: -1, burntSienna: 3 }, { constructor: 1 }]) expect(projectFromLink(JSON.stringify({ ...bad, mix }), base)!.mix).toEqual(base.mix);
   expect(projectFromLink(JSON.stringify({ version: 1, tool: 'cel' }), base)).toBeNull();
   expect(projectFromLink('not json', base)).toBeNull();
 });
 
-test('a palette is filled without repeating, and used pigments stay where they are', () => {
-  expect(filled(['burntSienna'], defaultProject().palette)).toEqual(['burntSienna', 'ultramarine', 'quinacridoneRose', 'hansaYellow']);
-  const now = defaultProject();
-  const next = { ...now, leak: 1, palette: [...now.palette].reverse() };
-  expect(keepingUsed(next, now, [false, false, false, false])).toEqual(next);
-  expect(keepingUsed(next, now, [true, false, false, false])).toEqual({ ...next, palette: now.palette });
+// ---------- mixing and the board ----------
+
+test('each tap adds a part, up to eight', () => {
+  let mix = withPart({ ultramarine: 1 }, 'burntSienna');
+  expect(mix).toEqual({ ultramarine: 1, burntSienna: 1 });
+  for (let i = 0; i < 20; i++) mix = withPart(mix, 'ultramarine');
+  expect(mix).toEqual({ ultramarine: 7, burntSienna: 1 });
+  expect(sameMix(mix, { burntSienna: 1, ultramarine: 7 })).toBe(true);
+  expect(sameMix(mix, { ultramarine: 7 })).toBe(false);
 });
 
-test('a pigment\'s swatch is paler where it is thin', () => {
-  const [thick, thin] = [1, 0.2].map((x) => washColor('ultramarine', x).match(/\d+/g)!.map(Number));
+test('the board stops at its steepest, whichever way it leans', () => {
+  expect(tiltWithin([10.4, -20.6])).toEqual([10, -20]);
+  expect(Math.hypot(...tiltWithin([300, 400]))).toBeLessThanOrEqual(80);
+  expect(Math.hypot(...tiltWithin([300, 400]))).toBeGreaterThan(78);
+  expect(tiltWithin([0, 0])).toEqual([0, 0]);
+});
+
+test('a mix\'s swatch is paler where it is thin, and lies between its pigments', () => {
+  const color = (mix: Partial<Record<PigmentKey, number>>, amount: number) => washColor(mix, amount).match(/\d+/g)!.map(Number);
+  const [thick, thin] = [1, 0.2].map((x) => color({ ultramarine: 1 }, x));
   expect(thick.every((v, c) => v < thin[c])).toBe(true);
   expect(thick[2]).toBeGreaterThan(thick[0]);
+  const green = color({ hansaYellow: 2, phthaloBlue: 1 }, 0.6);
+  expect(green[1]).toBeGreaterThan(Math.max(green[0], green[2]));
 });
 
 // ---------- strokes ----------
@@ -65,7 +83,25 @@ test('a click on a line goes to the nearest place that can be painted', () => {
   expect(besideLine([5.5, 5.5], walls, cells, 1)).toEqual([5.5, 5.5]); // nothing within reach
 });
 
+test('a pen sets the brush\'s size, lean and turn, as far as it knows them', () => {
+  const pen = (over: object) => handOf({ pointerType: 'pen', pressure: 0.5, tiltX: 0, tiltY: 0, ...over });
+  expect(handOf({ pointerType: 'touch', pressure: 1, tiltX: 0, tiltY: 0 })).toEqual({ size: 1 });
+  expect(pen({}).lean).toBeUndefined();
+  expect(pen({ pressure: 0.1 }).size).toBeLessThan(pen({ pressure: 0.6 }).size);
+  expect(pen({ pressure: 1 }).size).toBe(1);
+  const right = pen({ tiltX: 30 });
+  expect([right.lean, right.turn]).toEqual([expect.closeTo(0.5), expect.closeTo(0)]);
+  expect(pen({ tiltY: 40 }).turn).toBeCloseTo(Math.PI / 2);
+  expect(pen({ tiltX: -30 }).turn! % Math.PI).toBeCloseTo(0); // the oval is the same the other way round
+  expect(pen({ altitudeAngle: 0.3, azimuthAngle: 1 })).toMatchObject({ lean: 1, turn: 1 });
+});
+
 // ---------- lineart ----------
+
+test('a lineart placed on a sheet is as large as fits, in the middle', () => {
+  expect(fitted({ width: 2000, height: 2000 }, { width: 3000, height: 4000 })).toEqual({ x: 0, y: 500, width: 3000, height: 3000 });
+  expect(fitted({ width: 4000, height: 1000 }, { width: 2000, height: 2000 })).toEqual({ x: 0, y: 750, width: 2000, height: 500 });
+});
 
 test('linearts keep their size up to what can be painted; tiny ones are refused', () => {
   expect(lineartSize({ width: 1600, height: 1200 }, 8192)).toEqual({ width: 1600, height: 1200, reduced: false });
@@ -116,40 +152,52 @@ test('undo keeps as many strokes as fit in its budget, and frees the rest', () =
 
 // ---------- the painting ----------
 
-/** A simulation that only remembers how much was painted and when it dries. */
+const CELLS: [number, number] = [40, 30];
+/** A simulation that only remembers how much was painted and when it dries. Its state is that number. */
 function pretend() {
-  const state = { paint: 0, steps: 0, dryAt: 100 };
+  const state = { paint: 0, steps: 0, dryAt: 100, tilt: [0, 0], drying: 0, runs: 0, deep: false };
   const live = new Set<object>();
+  const snapshot = (paint: number) => { const s = { paint, textures: [] }; live.add(s); return s; };
   const sim = {
     start: () => void Object.assign(state, { paint: 0, steps: 0 }),
     clear: () => void (state.paint = 0),
-    setPaper() {}, setPalette() {},
-    dab: (events: StrokeEvent[]) => void (state.paint += events.length),
-    step: (n: number) => void (state.steps += n),
+    setPaper() {},
+    dab: (dabs: WaterDab[]) => void (state.paint += dabs.length),
+    step: ({ tilt, drying }: { tilt: number[]; drying: boolean }, runs: Trace[]) => void Object.assign(state, { steps: state.steps + 1, tilt, runs: runs.length, drying: state.drying + Number(drying) }),
     wet: () => state.steps < state.dryAt,
-    snapshot: () => { const s = { paint: state.paint, textures: [] }; live.add(s); return s; },
+    look: () => {
+      const wet = state.steps < state.dryAt ? 1 : 0;
+      // Deep water over the upper half, where a run can break away.
+      const level = Float32Array.from({ length: 4 * 10 * 8 }, (_, i) => (i < 160 && i % 4 < 2 ? (i % 4 ? wet : state.deep ? 2 : 0.1) : 0));
+      return { size: [10, 8], level, k: new Float32Array(320), b: new Float32Array(320) };
+    },
+    snapshot: () => snapshot(state.paint),
     restore: (s: { paint: number }) => void (state.paint = s.paint),
     release: (s: object) => void live.delete(s),
+    pack: async (s: { paint: number }) => [Uint16Array.of(s.paint)],
+    unpack: ([plane]: Uint16Array[]) => snapshot(plane[0]),
   } as unknown as Simulation;
   return { sim, state, live };
 }
 const blob = (size: number) => ({ size }) as Blob;
-const drop = (x: number, slot = 0) => ({ kind: 'drop' as const, at: [x, 5] as [number, number], radius: 3, slot, amount: 1 });
-const grid = { cells: [40, 30] as [number, number], scale: 1 };
+const dab = (x: number): WaterDab => ({ kind: 'brush', at: [x, 5], radius: 3, lean: 0, turn: 0, water: 0.5, pigment: 0.5, mix: { ultramarine: 1 } });
+const sheet = { paper: 'medium' as 'medium' | 'rough', seed: 1 };
+const painting = (sim: Simulation, lapse = createTimelapse(10, 1e9)) => createPainting(sim, { cells: CELLS, scale: 1 }, sheet, 1e9, lapse);
+const kinds = (events: WaterEvent[]) => events.map((e) => [e.step, e.kind]);
 
-test('a painting records its dabs, and undo takes them out again', () => {
+test('a painting records what is done to it, and undo takes it out again', () => {
   const { sim, state, live } = pretend();
-  const p = createPainting(sim, grid, defaultProject(), 1e9, createTimelapse(10, 1e9));
+  const p = painting(sim);
   p.begin();
-  p.dab([drop(1)]);
-  p.advance(30);
+  p.dab([dab(1)]);
+  p.advance(30); // three steps
   p.begin();
-  p.dab([drop(2, 2), drop(3, 2)]);
-  expect([p.begun, p.used, state.paint]).toEqual([true, [true, false, true, false], 3]);
-  expect(p.recording()!.events.map((e) => [e.step, e.slot])).toEqual([[0, 0], [1, 2], [1, 2]]);
+  p.dab([dab(2), dab(3)]);
+  expect([p.begun, state.paint]).toEqual([true, 3]);
+  expect(kinds(p.recording()!.events)).toEqual([[0, 'brush'], [3, 'brush'], [3, 'brush']]);
   p.advance(30);
   p.undo();
-  expect([state.paint, p.recording()!.events.length, p.step]).toEqual([1, 1, 1]);
+  expect([state.paint, p.recording()!.events.length, p.step]).toEqual([1, 1, 3]);
   p.redo();
   expect([state.paint, p.recording()!.events.length]).toEqual([3, 3]);
   p.free();
@@ -158,69 +206,173 @@ test('a painting records its dabs, and undo takes them out again', () => {
 
 test('a stroke that was called off leaves nothing to undo or redo', () => {
   const { sim, state, live } = pretend();
-  const p = createPainting(sim, grid, defaultProject(), 1e9, createTimelapse(10, 1e9));
+  const p = painting(sim);
   p.begin();
-  p.dab([drop(1)]);
+  p.dab([dab(1)]);
   p.cancel();
   expect([state.paint, p.begun, p.canUndo, p.canRedo, live.size]).toEqual([0, false, false, false, 0]);
 });
 
+test('a brush held still goes on painting, at the pace of the clock', () => {
+  const { sim, state } = pretend();
+  const p = painting(sim);
+  p.begin();
+  p.dab([dab(1)]);
+  p.hold(dab(1));
+  for (let i = 0; i < 10; i++) p.advance(20); // 24 steps
+  expect(state.paint).toBe(3);
+  p.hold(null);
+  for (let i = 0; i < 10; i++) p.advance(20);
+  expect(state.paint).toBe(3);
+});
+
+test('tilt and dryer are recorded, once for each step, and work on the next one', () => {
+  const { sim, state } = pretend();
+  const p = painting(sim);
+  for (const y of [10, 20, 30]) p.tilt([0, y]);
+  p.tilt([0, 30]);
+  expect(p.begun).toBe(false); // the sheet is still clean
+  p.dab([dab(1)]);
+  p.advance(9);
+  p.dry(true);
+  p.dry(true);
+  p.advance(9);
+  p.dry(false);
+  expect(kinds(p.recording()!.events)).toEqual([[0, 'tilt'], [0, 'brush'], [1, 'dryer'], [2, 'dryer']]);
+  expect([state.tilt, state.drying]).toEqual([[0, 30], 1]);
+});
+
+test('deep water on a tilted board lets runs go, and they are recorded', () => {
+  const { sim, state } = pretend();
+  state.deep = true;
+  const p = painting(sim);
+  p.dab([dab(1)]);
+  for (let i = 0; i < 20; i++) p.advance(17);
+  expect(state.runs).toBe(0);
+  p.tilt([0, 50]);
+  for (let i = 0; i < 20; i++) p.advance(17);
+  expect(state.runs).toBeGreaterThan(0);
+  expect(p.recording()!.events.some((e) => e.kind === 'run')).toBe(true);
+});
+
+test('undo brings back the runs that were moving, on the board as it is now', () => {
+  const { sim, state } = pretend();
+  state.deep = true;
+  const p = painting(sim);
+  p.tilt([0, 50]);
+  p.dab([dab(1)]);
+  for (let i = 0; i < 15; i++) p.advance(17);
+  const runs = state.runs;
+  expect(runs).toBeGreaterThan(0);
+  state.deep = false;
+  p.begin();
+  p.dab([dab(2)]);
+  for (let i = 0; i < 200; i++) p.advance(34);
+  expect(state.runs).toBe(0);
+  p.tilt([30, 0]);
+  p.undo();
+  state.steps = 0; // wet again
+  p.advance(9);
+  expect([state.runs, state.tilt]).toEqual([runs, [30, 0]]);
+  expect(p.recording()!.events.at(-1)).toMatchObject({ kind: 'tilt', tilt: [30, 0] });
+});
+
 test('the clock stops when the paper is dry, and starts with the next dab', () => {
   const { sim, state } = pretend();
-  const p = createPainting(sim, grid, defaultProject(), 1e9, createTimelapse(10, 1e9));
+  const p = painting(sim);
   expect(p.advance(16)).toBe(false);
   p.begin();
-  p.dab([drop(1)]);
+  p.dab([dab(1)]);
   for (let i = 0; i < 400; i++) p.advance(17);
   expect(p.wet).toBe(false);
   const stopped = state.steps;
   p.advance(1000);
   expect(state.steps).toBe(stopped);
-  p.dab([drop(2)]);
+  p.dab([dab(2)]);
   expect(p.advance(5000)).toBe(true);
-  expect(state.steps - stopped).toBeLessThanOrEqual(3); // a long pause is not made up for at once
+  expect(state.steps - stopped).toBeLessThanOrEqual(5); // a long pause is not made up for at once
 });
 
 test('settings and a washed sheet can be undone', () => {
   const { sim, state } = pretend();
-  const first = defaultProject();
-  const p = createPainting(sim, grid, first, 1e9, createTimelapse(10, 1e9));
+  const p = painting(sim);
+  p.tilt([0, 15]);
   p.begin();
-  p.dab([drop(1)]);
-  const rough = { ...first, paper: 'rough' as const };
+  p.dab([dab(1)]);
+  const rough = { ...sheet, paper: 'rough' as const };
   p.show(rough);
-  p.settle(first, rough);
+  p.settle(sheet, rough);
   p.wash();
   expect([p.begun, state.paint]).toEqual([false, 0]);
+  expect(kinds(p.recording()!.events)).toEqual([[0, 'tilt']]); // the board did not move
   p.undo();
   expect([p.begun, state.paint]).toEqual([true, 1]);
-  expect(p.undo()).toEqual(first);
+  expect(p.undo()).toEqual(sheet);
   expect(p.redo()).toEqual(rough);
 });
 
-test('a painting the graphics card lost is painted again from its strokes', async () => {
-  const { sim, state } = pretend();
-  const p = createPainting(sim, grid, defaultProject(), 1e9, createTimelapse(10, 1e9));
-  for (let i = 0; i < 40; i++) {
+/** Forty strokes, a few steps apart. */
+function strokes(p: ReturnType<typeof painting>, from = 0) {
+  for (let i = from; i < from + 40; i++) {
     p.begin();
-    p.dab([drop(i)]);
-    p.advance(17);
+    p.dab([dab(i % 40)]);
     p.advance(17);
   }
+}
+
+test('a painting the graphics card lost is painted again from its strokes', async () => {
+  const { sim, state } = pretend();
+  const p = painting(sim);
+  strokes(p);
   const [paint, steps] = [state.paint, p.step];
-  const seen: number[] = [];
-  await p.repaint(async (done) => void seen.push(done));
+  await p.repaint(async () => {});
   expect([state.paint, state.steps, p.canUndo]).toEqual([paint, steps, false]);
-  expect(seen.at(-1)).toBe(steps);
+});
+
+test('painting again starts from the last state taken, unless that was undone', async () => {
+  const { sim, state } = pretend();
+  const p = painting(sim);
+  strokes(p);
+  await p.state();
+  const taken = p.step;
+  strokes(p, 40);
+  await p.repaint(async () => {});
+  expect([state.paint, state.steps]).toEqual([80, p.step - taken]);
+
+  p.begin();
+  p.dab([dab(1)]);
+  await p.state();
+  p.undo();
+  await p.repaint(async () => {});
+  expect([state.paint, state.steps]).toEqual([80, p.step]);
+});
+
+test('a painting opened from a state goes on from there', async () => {
+  const { sim, state } = pretend();
+  const first = painting(sim);
+  first.tilt([0, 40]);
+  strokes(first);
+  const saved = (await first.state())!;
+  const p = createPainting(sim, { cells: CELLS, scale: 1 }, sheet, 1e9, createTimelapse(10, 1e9), saved);
+  expect([p.begun, p.wet, p.step, state.paint]).toEqual([true, true, first.step, 40]);
+  p.begin();
+  p.dab([dab(3)]);
+  p.advance(17);
+  expect([state.paint, state.tilt]).toEqual([41, [0, 40]]);
+  expect(p.recording()).toBeNull(); // the strokes before are not known
+  await p.repaint(async () => {});
+  expect([state.paint, state.tilt]).toEqual([41, [0, 40]]);
+  p.wash();
+  expect(p.recording()).not.toBeNull();
 });
 
 test('undo and redo bring the timelapse along, over a cleared paper too', () => {
   const { sim } = pretend();
   const lapse = createTimelapse(1, 1e9);
-  const p = createPainting(sim, grid, defaultProject(), 1e9, lapse);
+  const p = painting(sim, lapse);
   const paint = (x: number) => {
     p.begin();
-    p.dab([drop(x)]);
+    p.dab([dab(x)]);
     for (let i = 0; i < 5; i++) if (p.advance(17) && lapse.due(p.step)) lapse.add(p.step, blob(1));
   };
   const steps = () => lapse.frames.map((f) => f.step);
