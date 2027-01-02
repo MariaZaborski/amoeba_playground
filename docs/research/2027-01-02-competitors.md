@@ -310,7 +310,7 @@ At 80° the lower edge broke into a comb of many short runs in the time we could
 
 Its Windows window closed by itself under Wine, so we ran its interface on Linux and its engine under Wine. The engine made plates; the interface failed to show them, which may come from our setup.
 
-- 78 inks, and inks of one's own. Color profiles for the palette are computed on the spot **[M]**.
+- 80 inks, and inks of one's own. Color profiles for the palette are computed on the spot **[M]**.
 - Styles: regular, CMYK-like with a choice of ink for each channel, halftone with an angle per ink and LPI, posterize, and at least 8 kinds of dithering for one ink **[M]**.
 - Trapping from 2 to 8 px. Export as PNG, PDF or PSD, the PSD with layers, curves, levels, Procreate or CMYK plus spot channels **[M]**.
 - With blue, fluorescent pink and yellow, its proof stayed close to the picture: dark green hair of sRGB (39, 74, 58) came out as (34, 75, 60). On our page the same hair turned brownish grey, about (78, 83, 75), and browner still with "Split like any color", so the line art rule is not the cause **[M]**. Ours also imitates grain and flaws, so the two are not the same kind of picture, but the change of hue needs a look.
