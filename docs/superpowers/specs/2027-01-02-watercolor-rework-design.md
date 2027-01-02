@@ -1,6 +1,6 @@
 # Watercolor rework: design
 
-Written 2027-01-02, after the research in `docs/research/2027-01-02-competitors.md` and a throwaway prototype that the user tried and approved as the direction. **Status: waiting for approval.** It changes the first release's design (`2026-12-28-watercolor-design.md`); what is not mentioned here stays as it is there. Items marked **(call)** were decided by Claude while writing and are open to change.
+Written 2027-01-02, after the research in `docs/research/2027-01-02-competitors.md` and a throwaway prototype that the user tried and approved as the direction. **Status: approved on 2027-01-02.** It changes the first release's design (`2026-12-28-watercolor-design.md`); what is not mentioned here stays as it is there. Items marked **(call)** were decided by Claude while writing and are open to change.
 
 ## Why
 

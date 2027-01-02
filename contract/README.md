@@ -448,13 +448,13 @@ mark = { "kind": "speck" | "hair" | "scratch", "at": [x, y], "size": px, "angle"
 
 ## Watercolor
 
-Watercolor simulates water and pigment on a grid of cells, in shaders, with the lineart as walls. A Haskell model runs the same steps on the CPU, to choose the numbers and to check the shaders. This section is what the two share: the pigments, the simulation's parameters, the walls, the recording of a painting and the project. The model is Curtis et al., "Computer-Generated Watercolor" (1997), simplified: the water has a depth of its own, and its level pushes it, in place of a solved pressure. The order of the passes and the equations not given here are in the header of `hs/src/Amoeba/Watercolor/Model.hs`.
+Watercolor simulates water and pigment on a grid of cells, in shaders, with the lineart as walls. A Haskell model runs the same steps on the CPU, to check the shaders and to choose the numbers. This section is what the two share: the pigments, the simulation's parameters, the walls, the runs, the recording of a painting, the project and the saved file. The model began as Curtis et al., "Computer-Generated Watercolor" (1997), simplified. The order of the passes and the equations not given here are in the header of `hs/src/Amoeba/Watercolor/Model.hs`.
 
-Every length is in cells and every rate is per step. Cell `(i, j)` covers `i` to `i + 1` across and `j` to `j + 1` down, from the top left corner; its middle is at `(i + 0.5, j + 0.5)`. Amounts of water and pigment have no unit: 1 is a well-wet cell, and a normal layer of paint.
+Every length is in cells and every rate is per step. Cell `(i, j)` covers `i` to `i + 1` across and `j` to `j + 1` down, from the top left corner; its middle is at `(i + 0.5, j + 0.5)`. Amounts of water and paint have no unit: 1 is a well-wet cell, and a normal layer of paint.
 
 ### Pigments
 
-`contract/watercolor/pigments.json` lists the pigments in the order the page shows them. A painting uses up to 4, its palette, and a pigment's place there is its slot, from 0: the channel that holds it in the state textures.
+`contract/watercolor/pigments.json` lists the pigments in the order the page shows them.
 
 | Field | Meaning |
 |---|---|
@@ -462,71 +462,80 @@ Every length is in cells and every rate is per step. Cell `(i, j)` covers `i` to
 | `name` | `{ "en", "ja" }`. The Japanese names are drafts nobody has checked |
 | `absorption`, `scattering` | Kubelka-Munk K and S of a layer of amount 1, for linear red, green and blue; every number is above 0 |
 | `granulation` | 0 to 1: how much more settles in the paper's hollows than on its heights |
-| `staining` | 0 to 1: how firmly settled pigment holds; at 1 water never lifts it |
-| `spread` | 0 to 1: how slowly it settles, and so how far the water carries it |
 
-**Color.** A cell with amounts `x` of the palette's pigments, suspended and settled together, is one layer. For each linear channel:
+**Paint.** A mix is a number of parts of each pigment, `{ "ultramarine": 2, "burntSienna": 1 }`: whole numbers from 1, at most 8 parts together. The simulation does not know pigments, only what a mix adds up to: K and S for red, green and blue, and the grain, which is the mean of K times the granulation. So any number of pigments can meet on a sheet. The seven sums of an amount `q` of a mix are `q` times the mean of its parts.
+
+**Color.** The paint in a cell, carried by the water and settled together, is one layer. For each linear channel:
 
 ```
-K = sum(x * absorption)    S = sum(x * scattering)
 a = 1 + K / S              b = sqrt(a * a - 1)
 d = a * sinh(b * S) + b * cosh(b * S)
 R = sinh(b * S) / d        T = b / d
 color = R + T * T * under / (1 - R * under)
 ```
 
-`under` is what lies below, 1 for the white paper. With no pigment the color is `under`. The result is encoded as sRGB for the screen. The coefficients were computed, as in section 5.1 of the paper, from the color a layer of amount 1 should have over white and over black.
+`under` is the sheet: cream paper lit from the upper left, its tooth giving the light and shade, or 1 for plain white paper. With no paint the color is `under`. The result is encoded as sRGB for the screen. The coefficients were computed, as in section 5.1 of the paper, from the color a layer of amount 1 should have over white and over black.
 
-**Settling and lifting.** In each step, in a wet cell of paper height `h`, each pigment moves between the water (`g`) and the paper (`d`):
+**Settling and lifting.** In each step, in a wet cell of paper height `h`, all seven sums move alike between the water (`g`) and the paper (`d`). `n` is the grain of the paint over its mean K, 0 to 1, in the water and on the paper:
 
 ```
-down = g * (1 - h * granulation) * settle * (1 - spread)
-up   = d * (1 + (h - 1) * granulation) * lift * (1 - staining)
+down = g * settle * rim * (1 + n * (0.5 - h)) * (1 - (spread[0] + spread[1] * n))      at most half of g
+up   = d * lift * (1 + n * (h - 0.5)) * (1 - (staining[0] + staining[1] * n))
+rim  = 1 + pigment.rim * edge^3 * (1 - smoothstep(0.04, 0.16, water))
 ```
 
-Where a cell dries, what is still in the water settles at once.
+`edge` is 1 at the edge of a wet area and 0 deep inside it. Where a cell dries, what is still in the water settles at once.
 
 ### Parameters
 
-`contract/watercolor/parameters.json` holds the numbers both sides step with. They were chosen by eye on small test paintings and wait for the team's choice from the model's parameter grid.
+`contract/watercolor/parameters.json` (version 2) holds the numbers both sides step with. They were chosen by eye, next to the prototype the team approved.
 
 | Field | Meaning |
 |---|---|
 | `stepsPerSecond` | Steps the page runs in a second of painting |
 | `flow.cell` | Cells along one side of a level and velocity cell, a whole number |
 | `flow.pressure` | How strongly a slope of the water's level speeds it up |
+| `flow.tension` | How strongly thick water draws in the thin water beside it |
 | `flow.viscosity`, `flow.drag` | How much neighbouring water moves together, and how fast it stops |
 | `flow.level` | How fast two neighbouring cells even out their water |
-| `flow.hold` | The depth of water a dry cell's paper keeps out, which gives a drop its edge |
+| `flow.film` | The depth up to which a wet cell still holds water back and passes on less paint |
+| `flow.gravity` | How hard a board stood upright pulls the water down; a tilt pulls by its sine |
+| `flow.drip` | How much of a cell's water drips off over the low rim of the sheet |
+| `edge.hold`, `edge.tip`, `edge.notch` | The depth of water that dry paper keeps out, and how many times that at a tip and in a notch of the wet area |
 | `water.evaporation` | Water lost everywhere |
-| `water.edgeEvaporation`, `water.edgeReach` | Water lost on top at the edge of a wet area, fading out over `edgeReach` cells: the flow that replaces it darkens the edge |
-| `capillary.absorption` | Water the paper takes from the cell above it, up to its capacity |
-| `capillary.spread` | How fast damp passes on to a drier neighbour |
-| `capillary.minimum` | The least damp from which it passes on |
+| `water.edgeEvaporation`, `water.edgeReach` | Water lost on top at the edge of a wet area, fading out over about `edgeReach` cells |
+| `water.dryer` | How many times as much is lost under the dryer |
+| `capillary.absorption`, `capillary.swell` | Water the paper takes from the cell above it, up to its capacity, and how much damp a unit of it makes |
+| `capillary.spread`, `capillary.minimum` | How fast damp passes on to a drier neighbour, and the least damp from which it does |
 | `capillary.threshold` | The damp at which paper no longer keeps water out |
-| `pigment.settle`, `pigment.lift` | The rates in the formulas above |
-| `pigment.slope` | How far a granulating pigment slides into the paper's hollows |
-| `pigment.mixing` | How fast pigment evens out between neighbouring wet cells |
-| `brushes.*.water`, `brushes.*.pigment` | What a dab of amount 1 adds in its middle; `water` is the clear water brush, without pigment |
+| `pigment.settle`, `pigment.lift`, `pigment.rim`, `pigment.staining`, `pigment.spread` | The numbers in the formulas above |
+| `pigment.slope` | How far grainy paint slides into the paper's hollows |
+| `pigment.mixing` | How fast paint evens out between neighbouring wet cells |
+| `brush.*` | What a tool does: see Recordings |
+| `runs.*` | See Runs |
 | `papers.*.grain` | The size of the largest bumps |
-| `papers.*.depth` | 0 to 1: how far heights are from flat |
+| `papers.*.depth`, `papers.*.fibre` | How far heights are from flat, and how much of that is fibres |
+| `papers.*.relief` | How strongly the tooth is lit; only for the picture |
 | `papers.*.capacityMin`, `papers.*.capacityMax` | The water a cell of paper holds: `capacityMin + h * (capacityMax - capacityMin)` |
 
 **Scale.** The parameters are for a grid of 512 cells on its shorter side. A painting's `scale` is `shorter side / 512`, and on another grid the same painting comes out alike when
 
-- `stepsPerSecond`, `edgeReach`, `grain`, `viscosity`, `level`, `slope`, `mixing` and `capillary.spread` are multiplied by `scale`, with `viscosity` and `spread` at most 0.2, `level` at most 0.12 and `mixing` at most 0.05, past which a step is not stable;
-- `drag`, `evaporation`, `edgeEvaporation`, `absorption`, `settle` and `lift` are divided by it;
+- `stepsPerSecond`, `edgeReach`, `viscosity`, `level`, `slope`, `mixing` and `capillary.spread` are multiplied by `scale`, with `viscosity` and `spread` at most 0.2, `level` at most 0.12 and `mixing` at most 0.05, past which a step is not stable;
+- `drag`, `drip`, `evaporation`, `edgeEvaporation`, `absorption`, `settle` and `lift` are divided by it;
+- the paper is read, and the runs move, in cells of a grid of scale 1;
 - the others stay as they are.
 
-**Paper.** The height `h` of cell `(i, j)`, 0 to 1, comes from the seed alone:
+**Paper.** The height `h` of the sheet at `(x, y)`, in cells of a grid of scale 1, comes from the seed alone. `noise(o, x, y)` mixes the corners `unit(hash32(seed, o, m, n))` around it with weights `s(t) = t * t * (3 - 2 * t)`, and `a = (x, y) / grain`:
 
 ```
-corner(o, m, n) = unit(hash32(seed, o, m, n))
-noise(o)        = corner(o, m, n) and its three neighbours, mixed at u = i / p - m, v = j / p - n
-                  with weights s(u), s(v), where p = grain * scale / 2^o, m = floor(i / p), n = floor(j / p)
-                  and s(t) = t * t * (3 - 2 * t)
-h               = 0.5 + depth * ((4 * noise(0) + 2 * noise(1) + noise(2)) / 7 - 0.5)
+q     = a + 0.55 * (noise(3, 0.9 a) - 0.5, noise(4, 0.9 a) - 0.5)
+bumps = 0.46 * noise(0, q) + 0.34 * noise(1, 1.9 * (0.8 qx - 0.6 qy, 0.6 qx + 0.8 qy)) + 0.2 * noise(2, 4.1 q)
+fibre = noise(5, 0.18 x + 3 * noise(6, 0.1 x, 0.1 y), y)
+h     = 0.5 + 1.7 * papers.depth * (bumps - 0.5) + papers.fibre * (fibre - 0.5)      kept within 0 to 1
+broad = 0.65 * noise(7, x / 48, y / 48) + 0.35 * noise(8, x / 19, y / 19)
 ```
+
+`broad` makes the sheet hold water unevenly, so that the front of a wash breaks into fingers.
 
 ### Walls
 
@@ -562,46 +571,105 @@ Validation, checked in this order; the first failure is reported. As in `evaluat
 
 In the wasm module, `waterBarrier` works as `diffMask` does: the page writes the lineart into memory from `coreAlloc`, and takes the mask with `coreTake`.
 
+### Runs
+
+On a tilted board a drop can break away from deep water at the edge of a wash and run down, leaving a film of paint. At most `runs.most` are on their way at once. Where one starts depends on the painting on the graphics card, so the page decides it and writes it down as an event; from there on its way is the same everywhere. Lengths and volumes are in cells of a grid of scale 1.
+
+- The page looks for the deepest water at the low edge of what is wet, from a tilt whose sine is `gentlest`. It starts a run there when that water is at least `full / (0.45 + sine)` deep and no run on its way has its spring within `apart` cells to the side, with the chance `chance` at each look. The chance comes from the project's seed and the step.
+- A run begins with a volume in `volume`, a spring whose half width is in `feed`, a pace of 0.7 to 1.3 and a sway, from `unit(hash32(seed, k, 0, 0))` with `k` 1, 0, 2 and 3.
+- Its half width is `sqrt(volume / round)`, at most `widest`. Each step it goes down by up to `fastest`, by `speed`, the sine of the tilt and its width, and a little sideways, in waves.
+- While it is within `farthest` of its spring, lighter than `fullest` and the spring deeper than `shallow`, it draws the share `draw` of the water there, with its paint; `yield` is how much volume that gives.
+- It lays down a film `film` deep, and ends when its volume is below `end`, where it leaves up to `leaves` more, or off the sheet, or when the board is laid flat.
+- A wall stops it. Runs that touch become one.
+
+`contract/watercolor/runs/NAME.run.json` holds the start of a run on a board with walls, and `NAME.result.json` how many steps it lasts and, every ten steps, where it is and its half width.
+
 ### Recordings
 
-A painting as the dabs that made it, for the Haskell model and for reporting problems. The page keeps it in memory and never sends it. `contract/watercolor/strokes/` holds the test paintings, one JSON file each.
+A painting as what was done to it, for the Haskell model and for reporting problems. The page keeps it in memory and never sends it. `contract/watercolor/strokes/NAME.recording.json` are the test paintings; `NAME.result.json` holds the means of the finished painting over blocks of `block` cells, for water, damp, the seven sums, in that order.
 
 ```json
-{ "version": 1, "cells": [160, 120], "scale": 1, "seed": 7, "paper": "medium", "palette": ["hansaYellow", "phthaloBlue"],
-  "walls": [[120, 0, 2, 59]], "steps": 900,
-  "events": [{ "step": 0, "kind": "brush", "at": [40, 60], "radius": 14, "slot": 1, "amount": 0.6 }] }
+{ "version": 2, "cells": [160, 120], "scale": 1, "seed": 7, "paper": "medium", "walls": [[120, 0, 2, 59]], "steps": 900,
+  "events": [
+    { "step": 0, "kind": "tilt", "tilt": [0, 15] },
+    { "step": 0, "kind": "brush", "at": [40, 60], "radius": 14, "lean": 0.35, "turn": 0.6, "water": 0.6, "pigment": 0.5, "mix": { "ultramarine": 1 } }] }
 ```
 
 | Field | Rule |
 |---|---|
-| `version` | equals 1 |
+| `version` | equals 2. Version 1, of the first release, is still read by the model: round dabs, one pigment each from a `palette`, and 60 steps a second |
 | `cells` | two integers, 1 to 2048: the grid |
 | `scale` | number, 0.25 to 4: see Scale above. A test painting that stands for a piece of a larger one has 1 |
 | `seed` | integer, 0 to 4294967295 |
 | `paper` | `"smooth"`, `"medium"` or `"rough"` |
-| `palette` | 1 to 4 different pigment keys. A pigment can only be swapped before it is used, so one palette holds for the whole painting |
 | `walls` | boxes `[x, y, width, height]` of full walls, whole cells inside the grid. For test paintings: the page leaves it empty, since the lineart is the artist's |
 | `steps` | integer, 1 to 1 000 000: how many steps to run |
 | `events` | at most 100 000, in the order of their `step` |
 
-An event is one dab; dragging a brush leaves one every quarter of its radius. It is applied before step `step` (from 0, below `steps`) runs, and those of the same step in their order. It does not reach behind a wall: a cell gets as much of it as the straight way there from the dab's middle is open, and a dab whose middle is on a full wall adds nothing.
+An event happens before step `step` (from 0, below `steps`) runs, and those of the same step in their order.
 
-- `kind` is `"drop"` (a click), `"brush"` (a drag) or `"water"` (clear water). `slot` is the pigment's place in the palette, null for water.
-- `at` is in cells and may lie outside the grid; `radius` is 0.5 to 1024 cells; `amount` is 0 to 1.
-- A cell whose middle is `r` from `at`, with `r < radius`, gains `w` times the brush's `water`, up to 2 in all, and, in the event's slot, `w` times its `pigment`, up to 4, where `w = amount * (1 - (r / radius)^2)^2 * (1 - wall / 255)`.
+| `kind` | Fields |
+|---|---|
+| `"brush"` | `at`, `radius`, `lean`, `turn`, `water`, `pigment`, `mix` |
+| `"water"` | `at`, `radius`, `lean`, `turn`, `water`: a brush without paint |
+| `"towel"` | `at`, `radius`, `lean`, `turn` |
+| `"tilt"` | `tilt`: `[right, down]` in degrees, together at most 80. A board starts flat |
+| `"dryer"` | `on` |
+| `"run"` | `at`, `depth` of the water it breaks from, `ink` (the seven sums for water of depth 1), `seed` |
+
+- `at` is in cells and may lie outside the grid; `radius` is 0.5 to 1024 cells; `lean`, `water` and `pigment` are 0 to 1; `turn` is in radians, clockwise from the right.
+- A touch is an oval, `1 + brush.lean[0] * lean` times the radius along `turn` and `1 - brush.lean[1] * lean` times across, with an edge that follows the paper's tooth. It does not reach behind a wall: a cell gets as much of it as the straight way there from its middle is open.
+- **Brush and water.** The brush wants the water `depth[0] + depth[1] * water + depth[2] * water^2` deep. A touch gives `fill` of what is missing to that, and `feed` of what is missing to `most` times that, which only tells when the brush is held. The paint it leaves is `ink[0] * pigment^ink[1]` for water of depth 1, and a little is rubbed off even where nothing is missing (`leave`). Below `dry[1]` of water the brush is dry and touches only the tops of the paper. `lift` is how much settled paint it loosens, without paint last.
+- **Towel.** Takes the share `towel` of the water and its paint, some of the damp, and a little of what has settled, more where it is wet.
+- Dragging a brush leaves a touch every quarter of its radius; holding it still leaves one every 8 steps.
 - Undo takes the undone stroke's events out and sets the step back to where the stroke began.
 
 ### Project
 
 ```json
-{ "version": 1, "tool": "watercolor", "palette": ["hansaYellow", "ultramarine"], "paper": "medium", "leak": 0, "brush": 0.03, "seed": 1 }
+{ "version": 1, "tool": "watercolor", "mix": { "ultramarine": 2, "burntSienna": 1 }, "wells": [{ "quinacridoneRose": 1 }, null, null],
+  "brush": 0.05, "water": 0.7, "pigment": 0.5, "lean": 0.4, "turn": 0.6, "tilt": [10, 25], "paper": "medium", "leak": 0, "seed": 1 }
 ```
 
-A link's JSON, packed like the other tools' links. `palette`, `paper`, `leak` and `seed` are as above; `brush` is the brush's radius as a share of the picture's shorter side, 0.002 to 0.25. A field that is missing or out of range keeps the value already in use. The lineart and the painting are never in a link.
+A link's JSON, packed like the other tools' links. `mix` is what the brush holds and `wells` the three mixes kept beside it, null for an empty one. `brush` is the brush's radius as a share of the sheet's shorter side, 0.002 to 0.25; `turn` is 0 to pi; the others are as above. A field that is missing or out of range keeps the value already in use. A link of the first release has a `palette` instead of a `mix`: its first pigment goes into the brush. The lineart and the painting are never in a link.
+
+### Saved paintings
+
+A project file (see Project files) with the tool `"watercolor"`. It holds the painting as it stands, and not how it came about, so it opens at once, still wet if it was. Its `project.json` has, beside the fields of every project:
+
+| Field | Rule |
+|---|---|
+| `project` | the project above; fields out of range fall back to the defaults |
+| `size` | `[width, height]` of the sheet in pixels: at most 4096 on a side and 16 000 000 together |
+| `cells`, `scale` | the grid, as in a recording. A painting keeps its grid on every device |
+| `step`, `wet` | how many steps it has run, and whether there is still water on it |
+| `board` | `{ "tilt", "runs" }`: the runs on their way, each `{ "at", "spring", "depth", "feed", "volume", "ink", "pace", "sway" }` |
+| `reading` | `"alpha"` or `"luminance"` for a painting with a lineart, else null |
+| `film` | the step of each picture of the timelapse, in order |
+
+Its parts:
+
+- `sheet.gz`: gzip of the cells, as little-endian half floats: four planes one after the other, each with four numbers a cell, top row first. They are water, damp, the grain in the water and on the paper; K for red, green and blue and S for blue, in the water; the same on the paper; and S for red and green in the water, then on the paper.
+- `lineart.png` and `walls.gz` (gzip of one byte a cell), with a lineart only.
+- `timelapse/00000.jpg` and so on, one for each number in `film`. Together they are at most 30 MB: past that, every other one is left out.
+
+A file with anything missing, out of range, of the wrong length or not a finite number is refused as a whole, and the painting on the page stays.
+
+The page also keeps the last painting in the browser's own storage (IndexedDB, database `amoeba-projects`) as the same file. It never leaves the device.
+
+## Project files
+
+A saved project of any tool is a `.amoeba` file: a ZIP whose entries are stored without compression. `project.json` comes first:
+
+```json
+{ "app": "amoeba_playground", "version": 1, "tool": "watercolor" }
+```
+
+and the tool's own fields; the other entries are the tool's parts. So far only Watercolor saves projects. Opening one checks the ZIP's directory and every part's CRC-32 before anything on the page changes. A higher `version` is refused with a note to reload the page, and a file of another tool with that tool's name.
 
 ## Golden files
 
-`contract/examples/NAME.request.json` is written by hand. `contract/examples/NAME.result.json` is written by the Haskell `golden` command and never by hand. Both test suites load every pair. Integers and strings must match exactly; other numbers within `1e-9`. `contract/links/NAME.input.json` (`{timing, link}`) and `NAME.result.json` work the same way for `readLink`. `contract/riso/NAME.request.json` and `NAME.result.json` work the same way for `risoFrames`. `contract/plate/NAME.input.json` (`{request, alpha}`, where `alpha` is rows of `#` for 255, `+` for 60 and `.` for 0) and `NAME.result.json` work the same way for `cutPlate`; their result also has `fieldCrc`, the CRC-32 of the field's bytes, 0 on an error. `contract/print/NAME.input.json` (`{job, colors, rows}`, a picture as rows of letters with an RGBA color for each; `more` holds the rows of the job's other pictures, `mask` the white mask as rows of `#` for 255 and `.` for 0) and `NAME.result.json` work the same way for print kits, with that picture also as the small copy; their result also has `crcs`, the CRC-32 of every file. `contract/cel/NAME.request.json` and `NAME.result.json` work the same way for `celFrames`. `contract/tachie/NAME.request.json` and `NAME.result.json` work the same way for `tachieMotion`; `NAME.input.json` holds `{request, colors, base, variant}` for `diffMask`, pictures as rows of letters again, or `{request, painted, drawing}` for `swayWeights`, rows of `#` and `.`; their results also have `maskCrc` or `weightsCrc`, the CRC-32 of the bytes. `contract/watercolor/NAME.input.json` (`{request, colors, lineart}`, the picture as rows of letters) and `NAME.result.json` work the same way for `waterBarrier`, with `maskCrc`; the folder's other files are written by hand.
+`contract/examples/NAME.request.json` is written by hand. `contract/examples/NAME.result.json` is written by the Haskell `golden` command and never by hand. Both test suites load every pair. Integers and strings must match exactly; other numbers within `1e-9`. `contract/links/NAME.input.json` (`{timing, link}`) and `NAME.result.json` work the same way for `readLink`. `contract/riso/NAME.request.json` and `NAME.result.json` work the same way for `risoFrames`. `contract/plate/NAME.input.json` (`{request, alpha}`, where `alpha` is rows of `#` for 255, `+` for 60 and `.` for 0) and `NAME.result.json` work the same way for `cutPlate`; their result also has `fieldCrc`, the CRC-32 of the field's bytes, 0 on an error. `contract/print/NAME.input.json` (`{job, colors, rows}`, a picture as rows of letters with an RGBA color for each; `more` holds the rows of the job's other pictures, `mask` the white mask as rows of `#` for 255 and `.` for 0) and `NAME.result.json` work the same way for print kits, with that picture also as the small copy; their result also has `crcs`, the CRC-32 of every file. `contract/cel/NAME.request.json` and `NAME.result.json` work the same way for `celFrames`. `contract/tachie/NAME.request.json` and `NAME.result.json` work the same way for `tachieMotion`; `NAME.input.json` holds `{request, colors, base, variant}` for `diffMask`, pictures as rows of letters again, or `{request, painted, drawing}` for `swayWeights`, rows of `#` and `.`; their results also have `maskCrc` or `weightsCrc`, the CRC-32 of the bytes. `contract/watercolor/NAME.input.json` (`{request, colors, lineart}`, the picture as rows of letters) and `NAME.result.json` work the same way for `waterBarrier`, with `maskCrc`. `contract/watercolor/runs/NAME.run.json` and `NAME.result.json` work the same way for the runs, and `contract/watercolor/strokes/NAME.recording.json` and `NAME.result.json` for whole paintings: the shaders are compared with those by `pnpm -C web compare:watercolor`, where all of one kind may be off by 0.5% and a block by 6%. The folder's other files are written by hand.
 
 ## GIF and APNG export
 

@@ -21,7 +21,7 @@ Principles shared by all six:
 | 3 | Acsta studio | Production: 3D preview + print-shop files | High | Geometry, 白版, 面付け, PDF and SVG |
 | 4 | Living tachie (TRPG / CCFOLIA) | TRPG niche, an audience that already buys tools | Medium | Blink schedule, color quantization, APNG |
 | 5 | Anime Cel | Viral | Medium | 2s/3s rhythm, weave, dust seeds |
-| 6 | Lineart-bounded watercolor | Technical showcase | High | Native reference model for tuning parameters |
+| 6 | Watercolor | Technical showcase | High | Native reference model for tuning parameters |
 
 **Why this order:** the core is built for animated effects (shaders, loop, encoders), and Acsta barely uses it. Starting with Impact Frames validates the core and distribution with the fastest tool. Acsta comes third, once the Haskell module is running with the riso tool. Watercolor, the biggest schedule risk, comes last.
 
@@ -270,26 +270,30 @@ VHS and analog TV (ntsc-rs), PSD import, and animation of multiple cels. **(upda
 - **(updated)** **Grain and file size:** in our test, grain made a GIF about 90 times larger. MP4 comes first.
 - **Generated background:** a flat background weakens the effect; it is worth having a few ready-made period-style backgrounds, made or licensed for the tool. **(updated)** The first release generates its skies; whether they look painted is for an artist to judge.
 
-## 6. Lineart-bounded watercolor
+## 6. Watercolor
 
-The artist drops and paints ink over their own lineart, and the ink flows up to the lines, which act as a barrier. It is the suite's showcase and the hardest technically; it comes last, once the core and distribution are proven.
+The artist paints on a lit sheet of textured paper, with or without their own lineart. Water flows, blooms and runs down a tilted board, and stops at the lines, which act as a barrier. It is the suite's showcase and the hardest technically; it comes last, once the core and distribution are proven. The tool was reworked on 2027-01-02: `docs/superpowers/specs/2027-01-02-watercolor-rework-design.md`.
 
 ### Inputs
 
-Lineart as PNG (transparent or white background); the barrier is extracted by luminance or alpha.
+Optional lineart as PNG, WebP or JPEG (transparent or light background); the barrier is extracted by luminance or alpha. On a clean sheet it gives the sheet its shape; over a painting it is placed in the middle.
 
 ### Interaction
 
-- **Click:** drops a drop of ink that spreads.
-- **Drag:** paints with a wet brush.
-- **Lineart leakage:** a slider between a full barrier and realistic behavior, where thin lines or gaps let ink through.
+- **Brush:** an oval that leans and turns, with sliders for size, water and pigment. Held still, it keeps giving. A pen sets lean, turn and size by how it is held.
+- **Paint:** 12 pigments, mixed by parts, and three wells to keep mixes in.
+- **Water, towel, dryer:** clear water, lifting, and drying faster.
+- **Board:** tilts in any direction, up to 80°.
+- **Paper:** smooth, medium or rough, portrait, landscape or square.
+- **Lineart leakage:** a slider between a full barrier and realistic behavior, where thin lines or gaps let paint through.
 
 ### Effects
 
 - **Edge darkening:** pigment accumulates where the water dries.
 - **Paper granulation:** pigment settles into the hollows of the texture.
 - **Wet-on-wet:** colors mix when they touch while still wet.
-- **Drying over time:** dry ink stays fixed and accepts new layers on top.
+- **Runs:** on a tilted board, full edges let drops go, which leave a trail.
+- **Drying over time:** dry paint stays fixed and accepts new layers on top.
 
 ### Simulation model
 
@@ -297,9 +301,10 @@ A simplified shallow-water model inspired by Curtis et al. (1997), in WebGL2 wit
 
 ### Outputs
 
-- Final PNG with lineart and color.
+- Final PNG with lineart, color and the paper, or on plain white.
 - PNG of the watercolor layer alone, without the lineart, to continue in a drawing program.
-- MP4 timelapse of the ink spreading.
+- MP4 timelapse of the painting.
+- The painting as a project file, to go on with later.
 
 ### Haskell's part
 
@@ -332,4 +337,4 @@ Each tool has at least one competitor; the "Gap" column is the space the suite o
 | Living tachie | 立ち絵よろず変換 | Parts and state variants for CCFOLIA (static) | Animation |
 | Living tachie | PNGTuber Plus | PNG avatar with blinking and physics, for streaming | File export |
 | Anime Cel | ntsc-rs | Faithful VHS and analog TV emulation, with a web app | Acetate and film (cel shadow, dust, gate weave) |
-| Watercolor | Rebelle (desktop, paid) | Painting with watercolor simulation | No web version with lineart as a barrier |
+| Watercolor | Rebelle (desktop, paid) | Painting with watercolor simulation | Vizarts' Watercolor Lab (web) has paper, tilt and runs, but no lineart as a barrier and no saved project |
