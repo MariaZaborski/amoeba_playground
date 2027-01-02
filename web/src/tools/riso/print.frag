@@ -4,7 +4,7 @@ uniform sampler2D u_coverage;
 uniform sampler2D u_picture;
 uniform vec2 u_page;          // page size in canvas pixels
 uniform float u_pad;          // margin around the page
-uniform float u_scale;        // drawing-buffer pixels per canvas pixel
+uniform vec2 u_scale;         // drawing-buffer pixels per canvas pixel: 1 in the preview, more in a full-size still
 uniform int u_view;           // 0 print, 1 the original over paper
 uniform int u_inks;
 uniform vec3 u_ink[4];        // linear RGB

@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest';
-import { acceptStill, decodeStill, fitWithin } from './still';
+import { acceptStill, decodeStill, fitWithin, fullSize, larger } from './still';
 
 test.each([
   ['image/png', true], ['image/jpeg', true], ['image/webp', true],
@@ -26,5 +26,33 @@ test('decodeStill decodes once, straight to the working size', async () => {
   expect(calls).toHaveLength(1);
   expect(calls[0][0]).toBe(file);
   expect(calls[0][1]).toMatchObject({ resizeWidth: 1920, resizeHeight: 1440 });
+  vi.unstubAllGlobals();
+});
+
+test.each([
+  ['a large drawing keeps its own size, odd sides too', { width: 3001, height: 2400 }, 16384, { width: 3001, height: 2400, reduced: false }],
+  ['no side is over 4096', { width: 6000, height: 400 }, 16384, { width: 4096, height: 273, reduced: true }],
+  ['nor over what the graphics card takes', { width: 3000, height: 1500 }, 2048, { width: 2048, height: 1024, reduced: true }],
+])('fullSize: %s', (_, size, maxSide, out) => expect(fullSize(size, maxSide)).toEqual(out));
+
+test('fullSize stays within the pixels an iPhone gives a canvas', () => {
+  const { width, height, reduced } = fullSize({ width: 4096, height: 4096 }, 16384);
+  expect(width * height).toBeLessThanOrEqual(16_000_000);
+  expect([width, reduced]).toEqual([height, true]);
+});
+
+test('larger: by more than the pixel that even sides cost', () => {
+  const working = { width: 500, height: 332 };
+  expect(larger({ width: 501, height: 333 }, working)).toBe(false);
+  expect(larger({ width: 503, height: 334 }, working)).toBe(true);
+  expect(larger({ width: 400, height: 300 }, working)).toBe(false);
+});
+
+test('decodeStill opens a picture at another size when asked', async () => {
+  const asked: unknown[] = [];
+  vi.stubGlobal('createImageBitmap', async (_: unknown, options: unknown) => (asked.push(options), { close() {} }));
+  const file = new File([], 'big.png', { type: 'image/png' });
+  await decodeStill(file, async () => ({ width: 3001, height: 2400 }), (w, h) => fullSize({ width: w, height: h }, 16384));
+  expect(asked[0]).toMatchObject({ resizeWidth: 3001, resizeHeight: 2400 });
   vi.unstubAllGlobals();
 });

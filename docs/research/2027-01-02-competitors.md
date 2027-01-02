@@ -10,7 +10,7 @@ Research date: 2027-01-02, with all six tools online. It updates "Competitors an
 
 1. **"Free, local, in the browser" no longer sets us apart.** Every tool now has a free or cheap rival that also keeps files on the device. What still does: depth, real production files, and no watermark.
 2. **Three claims in the scope are out of date.** Spectrolite now runs on Windows too; Impact Frames has a direct free rival; and the browser has watercolor simulators with more pigments and tools than ours.
-3. **The most urgent gap is ours, not a rival's.** Impact Frames, Manga / Riso and Anime Cel shrink pictures to 1920 px on the longer side and do not say so. A 3000 × 2400 PNG came out of Impact Frames and Anime Cel at 1920 × 1536, while the export dialog says "full size, lossless" **[M]**.
+3. **The most urgent gap is ours, not a rival's.** Impact Frames, Manga / Riso and Anime Cel shrink pictures to 1920 px on the longer side and do not say so. A 3000 × 2400 PNG came out of Impact Frames and Anime Cel at 1920 × 1536, while the export dialog says "full size, lossless" **[M]**. *Fixed later the same day for single PNGs: see `docs/decisions.md`. Video and animations stay at 1920 px, and the dialog says so.*
 4. **Nobody can see what the tools do.** The home page has no picture, every tool opens empty, and a shared link has no preview card **[M]**. Yet our own decision of 2026-12-03 says discovery relies on shared links.
 5. **Work is lost when the tab closes.** No tool can save a project and open it again; Watercolor at least warns before closing **[M]**. Several rivals save.
 
@@ -175,7 +175,7 @@ No tool that treats an artist's own drawing as a cel on a camera stand turned up
 |---|---|---|
 | [Retro Effects V2.5](https://assets.clip-studio.com/en-us/detail?id=2246546) [V] | Clip Studio auto actions: color, line, blur, VHS. **143,168 downloads** | Free |
 | Clip Studio's own filters, as in [this tutorial](https://tips.clip-studio.com/en-us/articles/9163) [V] | Chromatic aberration, retro film, noise, by hand | In the app |
-| [ntsc-rs](https://ntsc.rs/) [V] | VHS and analog TV, v0.9.7; web app, standalone, plugins | Free |
+| [ntsc-rs](https://ntsc.rs/) [V] | VHS and analog TV, v0.9.7; web app, standalone, plugins | Free, Apache-2.0 |
 | [Dehancer](https://www.dehancer.com/features) [V] | 60+ film profiles, grain, halation, bloom, weave, breath, dust, hair, scratches, film edges, by gauge (8 to 65 mm); also online | Price not seen |
 | PSOFT CelMX and CelFX [S] | After Effects plugins for anime compositing | Not seen |
 | [Genkai](https://higgsfield.ai/genkai), [C2Anime](https://c2anime.com/styles/retro-90s-anime) and others [V] | AI with a "90s cel" style | Plans |

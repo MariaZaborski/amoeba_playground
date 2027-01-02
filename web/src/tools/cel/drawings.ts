@@ -2,7 +2,7 @@
 import { acceptStill, decodeStill, probeSize } from '../../core/still';
 import { MAX_DRAWINGS, type Size } from './project';
 
-export interface Drawing { id: number; name: string; natural: Size; image: ImageBitmap; clear: boolean;
+export interface Drawing { id: number; file: File; name: string; natural: Size; image: ImageBitmap; clear: boolean;
   /** Where light was painted on it, as alpha at any size; missing where the key color says it. */
   light?: OffscreenCanvas }
 
@@ -43,7 +43,7 @@ export async function openDrawings(files: File[], open: Drawing[], decode: (file
         if (natural.width !== wanted.width || natural.height !== wanted.height) {
           image.close();
           left.push({ name, reason: 'size', found: natural, wanted });
-        } else drawings.push({ id: ++lastId, name, natural, image, clear: hasClear(image) });
+        } else drawings.push({ id: ++lastId, file, name, natural, image, clear: hasClear(image) });
       } catch {
         left.push({ name, reason: 'unreadable' });
       }

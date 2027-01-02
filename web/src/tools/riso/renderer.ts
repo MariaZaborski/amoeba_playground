@@ -9,13 +9,18 @@ import printSource from './print.frag?raw';
 
 export type RisoFrames = Extract<RisoResult, { ok: true }>;
 
+/** One print at a size of its own, with its lines from the picture at the picture's. */
+export interface Still { size: { width: number; height: number }; picture: ImageBitmap }
+
 export interface RisoRenderer {
   readonly canvas: HTMLCanvasElement;
+  /** The longest side the graphics card can draw at. */
+  readonly maxSide: number;
   /** Uploads a picture at the working size; call separate after it. */
   setPicture(source: TexImageSource, width: number, height: number): void;
   /** Splits the picture into the project's inks; again after an ink or line-plate change. */
   separate(p: RisoProject): void;
-  draw(p: RisoProject, frames: RisoFrames, frame: number, view: 'print' | 'original'): void;
+  draw(p: RisoProject, frames: RisoFrames, frame: number, view: 'print' | 'original', still?: Still): void;
   onLost(cb: () => void): void;
   onRestored(cb: () => void): void;
 }
@@ -119,11 +124,15 @@ export function createRenderer(canvas: HTMLCanvasElement): RisoRenderer | null {
     restoredCallbacks.forEach((cb) => cb());
   });
 
-  function upload(g: Gpu, source: OffscreenCanvas) {
+  function uploadPicture(g: Gpu, source: OffscreenCanvas) {
     gl!.pixelStorei(gl!.UNPACK_FLIP_Y_WEBGL, true); // y-up, like gl_FragCoord
     gl!.pixelStorei(gl!.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true); // so filtering never blends in the colour of clear pixels
     gl!.bindTexture(gl!.TEXTURE_2D, g.pictureTex);
     gl!.texImage2D(gl!.TEXTURE_2D, 0, gl!.RGBA, gl!.RGBA, gl!.UNSIGNED_BYTE, source);
+  }
+
+  function upload(g: Gpu, source: OffscreenCanvas) {
+    uploadPicture(g, source);
     const c = coverageSize(page.width, page.height);
     gl!.bindTexture(gl!.TEXTURE_2D, g.coverageTex);
     gl!.texImage2D(gl!.TEXTURE_2D, 0, gl!.RGBA8, c.width, c.height, 0, gl!.RGBA, gl!.UNSIGNED_BYTE, null);
@@ -155,13 +164,15 @@ export function createRenderer(canvas: HTMLCanvasElement): RisoRenderer | null {
     gl!.uniform1i(u('u_inks'), inks.length);
   }
 
+  const maxSide = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
+
   return {
     canvas,
+    maxSide,
     setPicture(source, width, height) {
       page = { width, height };
       // WebGL2 guarantees 2048; the working size stays under 1920, but a device may report less than the page.
-      const max = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
-      const k = Math.min(1, max / Math.max(width, height));
+      const k = Math.min(1, maxSide / Math.max(width, height));
       picture = new OffscreenCanvas(Math.max(1, Math.round(width * k)), Math.max(1, Math.round(height * k)));
       picture.getContext('2d')!.drawImage(source as CanvasImageSource, 0, 0, picture.width, picture.height);
       separated = null;
@@ -171,12 +182,21 @@ export function createRenderer(canvas: HTMLCanvasElement): RisoRenderer | null {
       separated = p;
       if (gpu && !lost && picture) runSeparation(gpu, p);
     },
-    draw(p, frames, frame, view) {
+    draw(p, frames, frame, view, still) {
       if (!gpu || lost || !picture) return;
       const out = outputSize(page, p.background);
-      if (canvas.width !== out.width) canvas.width = out.width;
-      if (canvas.height !== out.height) canvas.height = out.height;
+      const size = still?.size ?? out;
+      if (canvas.width !== size.width) canvas.width = size.width;
+      if (canvas.height !== size.height) canvas.height = size.height;
       const g = gpu;
+      if (still) {
+        // A browser short of memory may give less than it was asked for.
+        if (gl.drawingBufferWidth < size.width || gl.drawingBufferHeight < size.height) throw new Error('no room for the full size');
+        // The plates stay as they were split for the preview: only the lines are read from the picture here.
+        const full = new OffscreenCanvas(still.picture.width, still.picture.height);
+        full.getContext('2d')!.drawImage(still.picture, 0, 0);
+        uploadPicture(g, full);
+      }
       const u = (name: string) => gl.getUniformLocation(g.printProgram, name);
       const w = page.width;
       const h = page.height;
@@ -193,7 +213,7 @@ export function createRenderer(canvas: HTMLCanvasElement): RisoRenderer | null {
 
       gl.uniform2f(u('u_page'), w, h);
       gl.uniform1f(u('u_pad'), out.pad);
-      gl.uniform1f(u('u_scale'), gl.drawingBufferWidth / out.width);
+      gl.uniform2f(u('u_scale'), gl.drawingBufferWidth / out.width, gl.drawingBufferHeight / out.height);
       gl.uniform1i(u('u_view'), view === 'original' ? 1 : 0);
       setInks(p, u);
       const slots = inksInUse(p);
@@ -249,6 +269,7 @@ export function createRenderer(canvas: HTMLCanvasElement): RisoRenderer | null {
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
+      if (still) uploadPicture(g, picture);
     },
     onLost: (cb) => lostCallbacks.push(cb),
     onRestored: (cb) => restoredCallbacks.push(cb),

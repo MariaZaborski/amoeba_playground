@@ -6,7 +6,8 @@
 // along the ruler moves its flashes and undo puts them back; the frames ZIP holds
 // 48 PNGs of which exactly frames 1 to 6 are light or shadow frames; the GIF, APNG and lossless MOV start as those formats do;
 // the PNG of the frame on screen is opaque and the lines-only PNG is mostly transparent with some lines; a transparent
-// picture offers a background, and a colour chosen there fills behind it;
+// picture offers a background, and a colour chosen there fills behind it; the single PNGs of a picture over 1920 pixels
+// keep its size, and the dialog says that video does not;
 // nothing is sent over the network once the page has loaded (fetching the site's own scripts and wasm modules, such
 // as the MP4 encoder or the GIF/APNG writer, is the one allowed exception); no CSP errors.
 //
@@ -48,6 +49,24 @@ page.on('request', (r) => {
   if (loaded && /^(https?|wss?):/.test(r.url())) requestsAfterLoad.push({ phase, method: r.method(), url: r.url() });
 });
 page.on('websocket', (w) => loaded && requestsAfterLoad.push({ phase, method: 'WS', url: w.url() }));
+
+/** A picture larger than the video's 1920 pixels, as a file for setInputFiles. */
+const largePicture = async () => ({
+  name: 'large.png',
+  mimeType: 'image/png',
+  buffer: Buffer.from(
+    await page.evaluate(async () => {
+      const g = new OffscreenCanvas(2401, 1800).getContext('2d');
+      g.fillStyle = '#e8dcc0';
+      g.fillRect(0, 0, 2401, 1800);
+      g.fillStyle = '#c8372d';
+      g.fillRect(800, 500, 800, 800);
+      return Array.from(new Uint8Array(await (await g.canvas.convertToBlob({ type: 'image/png' })).arrayBuffer()));
+    }),
+  ),
+});
+/** A PNG's width and height, from its header. */
+const pngSize = (bytes) => `${bytes.readUInt32BE(16)} × ${bytes.readUInt32BE(20)}`;
 
 try {
   await page.goto(url, { waitUntil: 'networkidle' });
@@ -281,6 +300,22 @@ try {
     `${JSON.stringify(got)}, link of ${link.length} characters`,
   );
   await tab.close();
+
+  phase = 'large picture';
+  // The open picture is transparent, so the background has a file input of its own, before the page's.
+  await page.locator('input[type=file]').last().setInputFiles(await largePicture());
+  await page.waitForFunction(() => document.querySelector('.frame canvas')?.width === 1920, null, { timeout: 30000 });
+  await page.getByRole('button', { name: 'Export…' }).click();
+  await page.locator('.export-dialog .format', { hasText: 'MP4 video' }).click();
+  const sizes = await page.locator('.export-dialog .size-note').innerText();
+  check('the export says that video is smaller than the picture, and a PNG is not', sizes.includes('1920 × 1438') && sizes.includes('2401 × 1800'), sizes);
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  for (const [format, button] of [['This frame (PNG)', 'Download frame (PNG)'], ['Lines only (PNG)', 'Download lines (PNG)']]) {
+    await page.getByLabel('Frame', { exact: true }).fill('0');
+    const size = pngSize(readFileSync(await (await exportAs(format, button)).path()));
+    check(`${format} keeps the picture's own size`, size === '2401 × 1800', size);
+  }
+
   const origin = new URL(url).origin;
   const ownCode = (r) => r.method === 'GET' && r.url.startsWith(`${origin}/assets/`) && /\.(js|wasm)$/.test(r.url);
   const stray = requestsAfterLoad.filter((r) => !ownCode(r));

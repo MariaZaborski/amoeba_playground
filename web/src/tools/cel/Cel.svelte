@@ -13,7 +13,7 @@
   import LanguageSwitch from '../../core/i18n/LanguageSwitch.svelte';
   import { t } from '../../core/i18n';
   import { LINK_PREFIX, decodeLink, encodeLink, linkTool } from '../../core/link';
-  import { acceptStill, decodeStill, fileFromEvent } from '../../core/still';
+  import { acceptStill, decodeStill, fileFromEvent, fullSize, probeSize } from '../../core/still';
   import { loadWasmCel } from '../../core/timeline/wasm';
   import { takeSharedFile } from '../../pwa/shared';
   import Controls from './Controls.svelte';
@@ -23,7 +23,7 @@
   import PaintDialog from '../tachie/PaintDialog.svelte';
   import { colorAt, lightMask, litShare } from './light';
   import { linkJson, projectFromLink } from './link';
-  import { FPS, MAX_DRAWINGS, celRequest, defaultProject, outputSize, placement, type CelProject } from './project';
+  import { FPS, MAX_DRAWINGS, celRequest, defaultProject, outputSize, placement, stillSize, type CelProject } from './project';
   import { createRenderer, type CelLoop, type CelRenderer } from './renderer';
 
   const reducedMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -45,6 +45,8 @@
   let noCore = $state(false);
   let drawings = $state.raw<Drawing[]>([]);
   let background = $state.raw<ImageBitmap | null>(null);
+  let backgroundFile: File | null = null; // for a still, which takes the background at its own size
+  let maxSide = $state(0); // the graphics card's limit
   let held = $state.raw<{ key: string; loop: CelLoop | null } | null>(null); // the latest answer from celFrames
   let pictureVersion = $state(0); // other pictures, or the GPU came back
 
@@ -78,6 +80,7 @@
 
   const ready = $derived(drawings.length > 0);
   const output = $derived(ready ? outputSize(project.frame, drawings[0].image) : null);
+  const still = $derived(ready ? fullSize(stillSize(project.frame, drawings[0].natural), maxSide) : undefined); // of 'This frame (PNG)'
   const lit = $derived(project.light && output ? drawings.map((d) => litShare(project, d.image, d.light ?? null, output)) : []);
   const requestKey = $derived(ready ? JSON.stringify(celRequest(project, drawings.length, lit)) : '');
   const loop = $derived(held?.key === requestKey ? held.loop : null); // null while there is no answer for this project
@@ -258,8 +261,30 @@
   /** What an export or estimate draws: the project and its loop as they were when it started. */
   type Take = { project: CelProject; loop: CelLoop; format: ExportFormat };
 
-  // Exports draw on the preview canvas itself, which is already at the full output size.
+  // Exports draw on the preview canvas itself, which is already at the size of the video.
   const drawTake = ({ project: p, loop: l, format }: Take, i: number) => renderer?.draw(p, l, i, { grain: hasGrain(format) });
+
+  /** One frame as a PNG, drawn at the size of a still from the pictures at their own size. */
+  async function framePng(take: Take, i: number): Promise<Blob> {
+    const { project: p, loop: l } = take;
+    const size = still!;
+    if (size.width === output!.width && size.height === output!.height) {
+      drawTake(take, i);
+      return canvasToPng(canvas);
+    }
+    const atFullSize = (file: File) => decodeStill(file, probeSize, (width, height) => fullSize({ width, height }, maxSide));
+    const own = drawings[l.frames[i].drawing];
+    const behind = p.backdrop === 'image' ? backgroundFile : null;
+    const pictures: ImageBitmap[] = [];
+    try {
+      pictures.push(await atFullSize(own.file));
+      if (behind) pictures.push(await atFullSize(behind));
+      renderer?.draw(p, l, i, { still: { size, drawing: pictures[0], background: pictures[1] ?? null } });
+      return await canvasToPng(canvas);
+    } finally {
+      pictures.forEach((picture) => picture.close());
+    }
+  }
 
   async function openExport() {
     if (!output || !loop || progress) return;
@@ -294,10 +319,10 @@
       const { codec, quality } = settings.mp4;
       return mp4Bytes({ codec, quality, width: output!.width, height: output!.height, durationUs, soundBytes: 0 });
     }
-    if (settings.format === 'frame' || settings.format === 'zip') {
+    if (settings.format === 'frame') return (await framePng(take, shown)).size;
+    if (settings.format === 'zip') {
       drawTake(take, shown);
-      const { size } = await canvasToPng(canvas);
-      return settings.format === 'frame' ? size : estimateZipBytes(size, frames.length);
+      return estimateZipBytes((await canvasToPng(canvas)).size, frames.length);
     }
     const draw = async (i: number) => drawTake(take, frames[i]);
     if (settings.format === 'gif') {
@@ -326,11 +351,7 @@
     else if (format === 'gif') runExport((signal) => exportAnimated({ ...common, drawAny: draw, format: 'gif', ...settings.gif, signal }), 'anime-cel.gif', frameCount);
     else if (format === 'webp') runExport((signal) => exportWebp({ ...common, ...settings.webp, signal }), 'anime-cel.webp', frameCount);
     else if (format === 'zip') runExport((signal) => exportFrames({ canvas, frameCount, draw, onProgress, signal }), `anime-cel-${FPS}fps.zip`, frameCount);
-    else
-      runExport(async () => {
-        drawTake(take, at);
-        return { ok: true, blob: await canvasToPng(canvas) };
-      }, 'anime-cel.png', 1);
+    else runExport(async () => ({ ok: true, blob: await framePng(take, at) }), 'anime-cel.png', 1);
   }
 
   const onProgress = (done: number, total: number) => (progress = { done, total });
@@ -422,6 +443,7 @@
       const image = await decodeStill(file);
       background?.close();
       background = image;
+      backgroundFile = file;
       renderer?.setBackground(image);
       pictureVersion++;
       message = '';
@@ -468,6 +490,7 @@
     renderer = createRenderer(canvas);
     if (!renderer) noWebgl = true;
     else {
+      maxSide = renderer.maxSide;
       renderer.onLost(() => (gpuLost = true));
       renderer.onRestored(() => {
         gpuLost = false;
@@ -643,6 +666,7 @@
       hasSound={false}
       width={output.width}
       height={output.height}
+      {still}
       frameNumber={shown + 1}
       linesHere={false}
       {estimate}

@@ -7,7 +7,7 @@
 // the print between frames; the controls and Undo are locked while an export draws; the GIF and the frames ZIP
 // come out as those formats; a copied link, opened again on the same picture, prints the same pixels; each tool
 // points the other tool's link there; the print kit saves a file per ink, also for a folded sheet of four pages with an
-// ink for lines only; nothing is sent over the network once the page has loaded (fetching the site's own scripts and
+// ink for lines only; a frame of a picture over 1920 pixels comes out as a PNG of its size; nothing is sent over the network once the page has loaded (fetching the site's own scripts and
 // wasm modules is the one allowed exception); no CSP errors.
 //
 // Needs Chromium for Playwright (`pnpm -C web exec playwright install chromium`). Exit code 0 when every check
@@ -165,6 +165,24 @@ const download = async (format, button) => {
   return readFileSync(path);
 };
 
+/** A picture larger than the video's 1920 pixels, as a file for setInputFiles. */
+const largePicture = async () => ({
+  name: 'large.png',
+  mimeType: 'image/png',
+  buffer: Buffer.from(
+    await page.evaluate(async () => {
+      const g = new OffscreenCanvas(2401, 1800).getContext('2d');
+      g.fillStyle = '#e8dcc0';
+      g.fillRect(0, 0, 2401, 1800);
+      g.fillStyle = '#c8372d';
+      g.fillRect(800, 500, 800, 800);
+      return Array.from(new Uint8Array(await (await g.canvas.convertToBlob({ type: 'image/png' })).arrayBuffer()));
+    }),
+  ),
+});
+/** A PNG's width and height, from its header. */
+const pngSize = (bytes) => `${bytes.readUInt32BE(16)} × ${bytes.readUInt32BE(20)}`;
+
 try {
   await page.goto(url, { waitUntil: 'networkidle' });
   await page.waitForSelector('text=Choose a file', { timeout: 30000 });
@@ -274,6 +292,20 @@ try {
   const inks = ['1_fluorescent-pink.pdf', '2_blue.pdf', '3_black.pdf'];
   check('four pages make both sides of one folded sheet', pages === [...inks.map((i) => `half_1back_${i}`), ...inks.map((i) => `half_1front_${i}`), 'half_info.txt'].join(' '), pages);
   await shop.close();
+
+  phase = 'large picture';
+  const large = await context.newPage();
+  large.on('pageerror', (e) => consoleErrors.push(String(e)));
+  await large.goto(url, { waitUntil: 'networkidle' });
+  await large.setInputFiles('input[type=file]', await largePicture());
+  await large.waitForFunction(() => document.querySelector('canvas')?.width >= 1920, null, { timeout: 30000 });
+  await large.locator('select').and(large.getByLabel('Behind the page')).selectOption('crop');
+  await large.getByRole('button', { name: 'Export…' }).click();
+  await large.locator('.export-dialog .format', { hasText: 'This frame (PNG)' }).click();
+  const [still] = await Promise.all([large.waitForEvent('download', { timeout: 120000 }), large.getByRole('button', { name: 'Download frame (PNG)' }).click()]);
+  const size = pngSize(readFileSync(await still.path()));
+  check("a frame as a PNG keeps the picture's own size", size === '2401 × 1800', size);
+  await large.close();
 
   // Each tool sends the other tool's link there instead of calling it broken.
   const inImpact = await context.newPage();

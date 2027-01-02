@@ -15,7 +15,7 @@
   import { LINK_PREFIX, decodeLink, encodeLink, linkTool } from '../../core/link';
   import { createRisoClient } from '../../core/riso';
   import { hash32 } from '../../core/hash';
-  import { acceptStill, decodeStill, fileFromEvent, probeSize } from '../../core/still';
+  import { acceptStill, decodeStill, fileFromEvent, fullSize, probeSize } from '../../core/still';
   import { takeSharedFile } from '../../pwa/shared';
   import Controls from './Controls.svelte';
   import { exportFormats, exportTiming } from './export';
@@ -43,6 +43,7 @@
   let client = $state.raw<RisoClient | null>(null);
   let held = $state.raw<HeldFrames | null>(null); // the latest answer from risoFrames
   let page = $state.raw<{ width: number; height: number } | null>(null);
+  let maxSide = $state(0); // the graphics card's limit
   let pictureVersion = $state(0); // a new picture, or the GPU came back
   let separatedFor = ''; // the inks and line plate the coverage texture was made for
 
@@ -82,6 +83,7 @@
   const framesFailed = $derived(held?.key === requestKey && held.failed);
   const busy = $derived(progress !== null); // an export is drawing; the project stays as it was when it started
   const output = $derived(page ? outputSize(page, project.background) : null);
+  const still = $derived(source ? fullSize(outputSize(source.size, project.background), maxSide) : undefined); // of 'This frame (PNG)'
   const zoomLabel = $derived(t('riso.zoom').replace('{level}', zoom ? `${ZOOMS[zoom] * 100}%` : t('riso.zoomFit')));
 
   // ---------- project changes and undo ----------
@@ -226,12 +228,29 @@
   /** What an export or estimate draws: the project and its frames as they were when it started. */
   type Print = { project: RisoProject; frames: RisoFrames };
 
-  // Exports draw on the preview canvas itself, which is already at the full output size.
+  // Exports draw on the preview canvas itself, which is already at the size of the video.
   function drawBoil(print: Print, i: number) {
     renderer?.draw(print.project, print.frames, i, 'print');
   }
 
   const canvasPng = () => new Promise<Blob>((ok, fail) => canvas.toBlob((b) => (b ? ok(b) : fail(new Error('no PNG'))), 'image/png'));
+
+  /** One frame as a PNG, drawn at the size of a still, with its lines from the picture at its own size. */
+  async function framePng(print: Print, i: number): Promise<Blob> {
+    const size = still!;
+    if (size.width === output!.width && size.height === output!.height) {
+      drawBoil(print, i);
+      return canvasPng();
+    }
+    const { file, size: natural } = source!;
+    const picture = await decodeStill(file, async () => natural, () => fullSize(natural, maxSide));
+    try {
+      renderer?.draw(print.project, print.frames, i, 'print', { size, picture });
+      return await canvasPng();
+    } finally {
+      picture.close();
+    }
+  }
 
   async function openExport() {
     if (!output || !frames || progress) return;
@@ -266,10 +285,7 @@
       const { codec, quality } = settings.mp4;
       return mp4Bytes({ codec, quality, width: output!.width, height: output!.height, durationUs: timing.durationUs, soundBytes: 0 });
     }
-    if (settings.format === 'frame') {
-      drawBoil(print, frame);
-      return (await canvasPng()).size;
-    }
+    if (settings.format === 'frame') return (await framePng(print, frame)).size;
     const count = timing.frameTimes.length;
     if (settings.format === 'zip') {
       drawBoil(print, 0);
@@ -295,10 +311,7 @@
       runExport((signal) => exportFrames({ canvas, frameCount, draw, onProgress, signal }), `riso-print-${print.project.fps}fps.zip`, frameCount);
     } else {
       const at = frame;
-      runExport(async () => {
-        drawBoil(print, at);
-        return { ok: true, blob: await canvasPng() };
-      }, 'riso-print.png', 1);
+      runExport(async () => ({ ok: true, blob: await framePng(print, at) }), 'riso-print.png', 1);
     }
   }
 
@@ -395,6 +408,7 @@
     renderer = createRenderer(canvas);
     if (!renderer) noWebgl = true;
     else {
+      maxSide = renderer.maxSide;
       renderer.onLost(() => (gpuLost = true));
       renderer.onRestored(() => {
         gpuLost = false;
@@ -525,6 +539,7 @@
       hasSound={false}
       width={output.width}
       height={output.height}
+      {still}
       frameNumber={frame + 1}
       linesHere={false}
       {estimate}

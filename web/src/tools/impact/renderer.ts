@@ -15,6 +15,8 @@ export interface DrawOptions {
 }
 
 export interface Renderer {
+  /** The longest side the graphics card can draw at. */
+  readonly maxSide: number;
   /** A new picture: sizes the canvas to it. Transparent pixels are shown on white, or on the background. */
   setImage(image: TexImageSource & { width: number; height: number }): void;
   /**
@@ -136,13 +138,17 @@ export function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas): Ren
     gl!.texImage2D(gl!.TEXTURE_2D, 0, gl!.RGBA, gl!.RGBA, gl!.UNSIGNED_BYTE, image);
   }
 
+  const maxSide = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
+
   return {
+    maxSide,
     setImage(image) {
-      const max = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
-      if (image.width > max || image.height > max) throw new Error(`image is larger than this GPU's ${max}px texture limit`);
+      if (image.width > maxSide || image.height > maxSide) throw new Error(`image is larger than this GPU's ${maxSide}px texture limit`);
       picture = image;
       width = canvas.width = image.width;
       height = canvas.height = image.height;
+      // A browser short of memory may give less than it was asked for, which would cut the picture off.
+      if (gl.drawingBufferWidth < width || gl.drawingBufferHeight < height) throw new Error('no room for a picture this large');
       flatten();
       gl.activeTexture(gl.TEXTURE4);
       gl.bindTexture(gl.TEXTURE_2D, cutoutTex);

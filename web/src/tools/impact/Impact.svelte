@@ -14,7 +14,7 @@
   import ProgressBar from '../../core/ProgressBar.svelte';
   import ExportDialog from '../../core/export/ExportDialog.svelte';
   import { PRESETS } from '../../core/presets';
-  import { acceptStill, decodeStill, fileFromEvent } from '../../core/still';
+  import { acceptStill, decodeStill, fileFromEvent, fullSize, probeSize } from '../../core/still';
   import { createTimelineClient, timelineBackend } from '../../core/timeline';
   import { takeSharedFile } from '../../pwa/shared';
   import BackgroundControls from './BackgroundControls.svelte';
@@ -32,7 +32,8 @@
   import { audioGapsFor, centerFromPointer, impactFor, MAX_HOLDS, newImpact, newProject, outputDurationUs, outputIndexAt, requestFor, type Project, type Timing } from './project';
   import { createRenderer, type DrawOptions, type Renderer } from './renderer';
 
-  type Source = { kind: 'still'; image: ImageBitmap } | { kind: 'clip'; clip: Clip };
+  type Size = { width: number; height: number };
+  type Source = { kind: 'still'; image: ImageBitmap; file: File; natural: Size } | { kind: 'clip'; clip: Clip };
 
   const stillTiming = (): Timing => ({ frameTimes: loopFrameTimes(), durationUs: LOOP_DURATION_US, loops: true });
   const reduceMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -53,7 +54,12 @@
   /** The user's background image; like the picture, it is not part of the project or its history. */
   let bgImage = $state.raw<ImageBitmap | null>(null);
   let bgImageName = $state<string | null>(null);
+  let bgFile: File | null = null; // for a single-frame PNG, which takes the background at its own size
   let size = $state({ width: 1, height: 1 });
+  /** The open picture's own size and the graphics card's limit, which the single-frame PNGs go by; clips keep `size`. */
+  let natural = $state.raw<Size | null>(null);
+  let maxSide = $state(0);
+  const still = $derived(natural ? fullSize(natural, maxSide) : undefined);
   let message = $state<string | null>(null);
   let opening = $state(false);
   let trim = $state<{ file: File; lengthUs: number; startUs: number } | null>(null);
@@ -90,7 +96,11 @@
   let playToken = 0;
   let seekToken = 0;
   let playStart = 0;
-  const openImage = createImageOpener(decodeStill, () => !progress);
+  const openImage = createImageOpener(async (file) => {
+    const natural = await probeSize(file);
+    const image = await decodeStill(file, async () => natural);
+    return { image, natural, close: () => image.close() };
+  }, () => !progress);
 
   // Undo history: the project as JSON (with the impact selected at the time), and brush strokes.
   type Saved = { project: string; selected: number };
@@ -111,6 +121,7 @@
   onMount(() => {
     try {
       renderer = createRenderer(canvas);
+      maxSide = renderer.maxSide;
     } catch {
       message = t('impact.noWebgl');
     }
@@ -231,10 +242,9 @@
   }
 
   /** What the renderer draws behind the still, or null for white. */
-  function backgroundPainter(): ((ctx: OffscreenCanvasRenderingContext2D, width: number, height: number) => void) | null {
+  function backgroundPainter(image = bgImage): ((ctx: OffscreenCanvasRenderingContext2D, width: number, height: number) => void) | null {
     if (isClip || !stillHasAlpha || !backgroundActive(project.background, !!bgImage)) return null;
     const settings = $state.snapshot(project.background);
-    const image = bgImage;
     return (ctx, width, height) => paintBackground(ctx, width, height, settings, image);
   }
 
@@ -257,6 +267,7 @@
       bgImage?.close();
       bgImage = image;
       bgImageName = file.name;
+      bgFile = file;
     } catch {
       message = t('impact.decodeFailed');
     }
@@ -289,6 +300,7 @@
     bgImage?.close();
     bgImage = null;
     bgImageName = null;
+    bgFile = null;
     stillHasAlpha = false;
     playToken++;
     if (source?.kind === 'still') source.image.close();
@@ -301,6 +313,7 @@
 
   function startOver(next: Source, width: number, height: number, nextTiming: Timing, nextProject: Project) {
     size = { width, height };
+    natural = next.kind === 'still' ? next.natural : null;
     sourceVideo = next.kind === 'clip' ? next.clip.sourceVideo : null;
     exportSettings = defaultSettings(width, height, sourceVideo);
     soundBytes = undefined;
@@ -332,14 +345,15 @@
       message = t('impact.unsupported');
       return;
     }
-    let image: ImageBitmap | null;
+    let opened: Awaited<ReturnType<typeof openImage>>;
     try {
-      image = await openImage(file);
+      opened = await openImage(file);
     } catch {
       message = t('impact.decodeFailed');
       return;
     }
-    if (!image) return; // overtaken by a newer picture, or an export started meanwhile
+    if (!opened) return; // overtaken by a newer picture, or an export started meanwhile
+    const { image } = opened;
     try {
       renderer.setImage(image);
     } catch {
@@ -350,7 +364,7 @@
     closeSource();
     trim = null;
     stillHasAlpha = pictureHasTransparency(image);
-    startOver({ kind: 'still', image }, image.width, image.height, stillTiming(), newProject());
+    startOver({ kind: 'still', image, file, natural: opened.natural }, image.width, image.height, stillTiming(), newProject());
     playing = !reduceMotion;
     playStart = performance.now();
   }
@@ -740,17 +754,32 @@
     close: () => void;
   }
 
-  async function openSurface(): Promise<ExportSurface> {
+  /** With `single`, for one frame as a PNG: a picture is drawn at its own size, not at the video's. */
+  async function openSurface(single = false): Promise<ExportSurface> {
     const out = frames!;
     const surface = new OffscreenCanvas(size.width, size.height);
     const r = createRenderer(surface);
     r.setPaint(paint!);
     if (source!.kind === 'still') {
-      const image = source!.image;
-      r.setImage(image);
-      r.setBackground(backgroundPainter());
+      const { image, file, natural } = source!; // masks are read from the image on screen, whatever size is drawn
+      const own: ImageBitmap[] = [];
+      const close = () => {
+        r.dispose();
+        own.forEach((picture) => picture.close());
+      };
+      try {
+        if (single && (still!.width !== size.width || still!.height !== size.height)) {
+          own.push(await decodeStill(file, async () => natural, () => still!));
+          if (bgFile && project.background.kind === 'image') own.push(await decodeStill(bgFile, probeSize, (width, height) => fullSize({ width, height }, maxSide)));
+        }
+        r.setImage(own[0] ?? image);
+        r.setBackground(backgroundPainter(own[1]));
+      } catch (e) {
+        close();
+        throw e;
+      }
       const drawAny = async (i: number, linesOnly = false) => drawWith(r, i, image, false, linesOnly);
-      return { surface, draw: (i) => drawAny(i), drawAny, audio: async () => null, close: () => r.dispose() };
+      return { surface, draw: (i) => drawAny(i), drawAny, audio: async () => null, close };
     }
     const clip = source!.clip;
     const first = await clip.frame(0);
@@ -828,12 +857,14 @@
     return mp4Bytes({ codec, quality, ...size, durationUs: outDuration, soundBytes: sound && soundBytes ? soundBytes : 0, source: sourceVideo });
   }
 
+  const isSingle = (format: ExportSettings['format']) => format === 'frame' || format === 'lines';
+
   async function estimateBytes(settings: ExportSettings): Promise<number | null> {
     const count = frames!.length;
     if (settings.format === 'mp4') return mp4Size(settings.mp4.quality);
-    const s = await openSurface();
+    const s = await openSurface(isSingle(settings.format));
     try {
-      if (settings.format === 'frame' || settings.format === 'lines') {
+      if (isSingle(settings.format)) {
         await s.drawAny(index, settings.format === 'lines');
         return (await s.surface.convertToBlob({ type: 'image/png' })).size;
       }
@@ -855,7 +886,7 @@
     }
   }
 
-  async function runExport(run: (s: ExportSurface, signal: AbortSignal) => Promise<ExportResult>, fileName: string, total = frames?.length ?? 0) {
+  async function runExport(run: (s: ExportSurface, signal: AbortSignal) => Promise<ExportResult>, fileName: string, total = frames?.length ?? 0, single = false) {
     if (!frames || !renderer || !source || progress) return;
     setPlaying(false);
     exportOpen = false;
@@ -865,7 +896,7 @@
     let result: ExportResult;
     let s: ExportSurface | null = null;
     try {
-      s = await openSurface();
+      s = await openSurface(single);
       result = await run(s, exportAbort.signal);
     } catch (e) {
       result = { ok: false, reason: 'failed', detail: String(e) };
@@ -915,6 +946,7 @@
         },
         singleFrameName(settings.format, at, frameCount),
         1,
+        true,
       );
     } else if (settings.format === 'zip') {
       runExport((s, signal) => exportFrames({ canvas: s.surface, frameCount, draw: s.draw, onProgress, signal }), framesZipName(isClip ? undefined : LOOP_FPS));
@@ -1226,6 +1258,8 @@
       hasSound={!!soundBytes}
       width={size.width}
       height={size.height}
+      {still}
+      clipSize={sourceVideo}
       frameNumber={index + 1}
       linesHere={linesHere}
       {estimate}

@@ -3,6 +3,7 @@
   // Advanced, which starts closed with the defaults the app has always used.
   import type { Snippet } from 'svelte';
   import { t } from '../i18n';
+  import { larger } from '../still';
   import { scaledSize } from './animated';
   import { formatBytes, SCALES, type ExportFormat, type ExportSettings } from './estimate';
   import { MP4_QUALITIES, type Mp4Quality, type VideoCodecChoice } from './mp4';
@@ -14,6 +15,8 @@
     hasSound,
     width,
     height,
+    still: ownStill,
+    clipSize = null,
     frameNumber,
     linesHere,
     estimate,
@@ -30,6 +33,10 @@
     hasSound: boolean;
     width: number;
     height: number;
+    /** The size of a single-frame PNG, and whether the picture is larger than can be drawn; the other formats' size by default. */
+    still?: { width: number; height: number; reduced: boolean };
+    /** The size the open clip came in, if there is one. */
+    clipSize?: { width: number; height: number } | null;
     /** The frame on screen, 1-based, for the single-frame PNGs; null when the tool does not count frames. */
     frameNumber: number | null;
     /** Whether the frame on screen draws any lines. */
@@ -68,10 +75,18 @@
     return mp4Size ? t('impact.exportQualitySize').replace('{quality}', name).replace('{size}', formatBytes(mp4Size(quality))) : name;
   };
 
-  const sizeLabel = (scale: number) => {
-    const s = scaledSize(width, height, scale);
-    return t(`impact.exportScale.${scale}`).replace('{w}', String(s.width)).replace('{h}', String(s.height));
-  };
+  type Size = { width: number; height: number };
+  const sized = (key: string, { width: w, height: h }: Size) => t(key).replace('{w}', String(w)).replace('{h}', String(h));
+  const sizeLabel = (scale: number) => sized(`impact.exportScale.${scale}`, scaledSize(width, height, scale));
+  const still = $derived(ownStill ?? { width, height, reduced: false });
+  const isStill = $derived(settings.format === 'frame' || settings.format === 'lines');
+  /** Whenever the file is smaller than what was opened, the artist is told. */
+  const sizeNote = $derived.by(() => {
+    const beside = (key: string, s: Size) => sized(key, { width, height }).replace('{sw}', String(s.width)).replace('{sh}', String(s.height));
+    if (clipSize && larger(clipSize, { width, height })) return beside('impact.exportClipReduced', clipSize);
+    if (isStill) return still.reduced ? sized('impact.exportStillReduced', still) : '';
+    return larger(still, { width, height }) ? beside('impact.exportStillLarger', still) : '';
+  });
 </script>
 
 <dialog bind:this={dialog} class="export-dialog" aria-labelledby="export-title" onclose={() => (open = false)}>
@@ -98,6 +113,7 @@
         {t(settings.format === 'mp4' ? 'impact.estimateUpTo' : 'impact.estimate').replace('{size}', formatBytes(estimate.bytes))}{#if estimate.busy}<span class="muted"> {t('impact.estimateUpdating')}</span>{/if}
       {/if}
     </p>
+    {#if sizeNote}<p class="size-note">{sizeNote}</p>{/if}
     {#if notes[settings.format]}<p class="muted">{notes[settings.format]}</p>{/if}
     {#if noLines}
       <p class="warning" aria-live="polite">{t('impact.exportNoLines').replace('{n}', String(frameNumber))}</p>
@@ -133,7 +149,7 @@
           {#if hasSound}
             <label class="inline"><input type="checkbox" bind:checked={settings.mov.sound} /> {t('impact.exportSound')}</label>
           {/if}
-          <p class="muted">{t('impact.exportMovNote')}</p>
+          <p class="muted">{sized('impact.exportMovNote', { width, height })}</p>
         {:else if settings.format === 'gif'}
           <label>
             <span>{t('impact.exportColors')} <span class="value">{settings.gif.colors}</span></span>
@@ -176,11 +192,11 @@
             </select>
           </label>
         {:else if settings.format === 'frame'}
-          <p class="muted">{frameNumber === null ? t('impact.exportStillNote') : t('impact.exportFrameNote').replace('{n}', String(frameNumber))}</p>
+          <p class="muted">{frameNumber === null ? t('impact.exportStillNote') : sized('impact.exportFrameNote', still).replace('{n}', String(frameNumber))}</p>
         {:else if settings.format === 'lines'}
-          <p class="muted">{t('impact.exportLinesNote').replace('{n}', String(frameNumber))}</p>
+          <p class="muted">{sized('impact.exportLinesNote', still).replace('{n}', String(frameNumber))}</p>
         {:else}
-          <p class="muted">{t('impact.exportZipNote')}</p>
+          <p class="muted">{sized('impact.exportZipNote', { width, height })}</p>
         {/if}
       </div>
     </details>
@@ -231,6 +247,7 @@
   .estimate { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
   .muted { color: var(--muted); font-weight: 400; }
   p.muted { margin: 0; font-size: 0.9rem; }
+  .size-note { margin: 0; font-size: 0.9rem; }
   .warning { margin: 0; font-size: 0.9rem; font-weight: 700; border-left: 4px solid var(--ink); padding-left: 0.5rem; }
 
   .advanced { border-top: 2px solid var(--ink); padding-top: 0.6rem; }

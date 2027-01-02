@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { linkTool } from '../../core/link';
 import { framesFor, hasGrain } from './export';
 import { linkJson, projectFromLink } from './link';
-import { MEDIUMS, SKIES, celRequest, defaultProject, mediumOf, outputSize, placement, skyOf, type CelProject } from './project';
+import { MEDIUMS, SKIES, celRequest, defaultProject, mediumOf, outputSize, placement, skyOf, stillSize, type CelProject } from './project';
 
 const base = defaultProject();
 
@@ -27,6 +27,15 @@ describe('picture', () => {
     expect(outputSize('drawing', { width: 300, height: 540 })).toEqual({ width: 600, height: 1080 });
     expect(outputSize('drawing', { width: 4000, height: 2001 })).toEqual({ width: 1920, height: 960 });
     expect(outputSize('4:3', { width: 300, height: 540 })).toEqual({ width: 1440, height: 1080 });
+  });
+  test('a still has every pixel of the drawing, in the shape of the picture', () => {
+    expect(stillSize('drawing', { width: 3001, height: 2400 })).toEqual({ width: 3001, height: 2400 });
+    expect(stillSize('1:1', { width: 2400, height: 3000 })).toEqual({ width: 3000, height: 3000 });
+    expect(stillSize('16:9', { width: 1600, height: 1620 })).toEqual({ width: 2880, height: 1620 });
+  });
+  test('a still of a small drawing is as large as the video', () => {
+    expect(stillSize('drawing', { width: 300, height: 540 })).toEqual({ width: 600, height: 1080 });
+    expect(stillSize('4:3', { width: 300, height: 540 })).toEqual({ width: 1440, height: 1080 });
   });
   test('shows the whole drawing in the middle at size 1, and moves it by fractions of the picture', () => {
     const [drawing, out] = [{ width: 500, height: 1000 }, { width: 1440, height: 1080 }];

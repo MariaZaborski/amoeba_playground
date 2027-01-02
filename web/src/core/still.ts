@@ -16,6 +16,20 @@ export function fitWithin(width: number, height: number, maxLong = MAX_LONG_SIDE
   return { width: even(Math.round(width * scale)), height: even(Math.round(height * scale)) };
 }
 
+const LONGEST_STILL = 4096;
+/** iPhones refuse canvases with more pixels than this. */
+const MOST_PIXELS = 16_000_000;
+
+/** The size a single picture is drawn at: its own, or the largest the page can draw at, with maxSide the graphics card's. */
+export function fullSize({ width, height }: { width: number; height: number }, maxSide: number): { width: number; height: number; reduced: boolean } {
+  const scale = Math.min(1, Math.min(LONGEST_STILL, maxSide) / Math.max(width, height), Math.sqrt(MOST_PIXELS / (width * height)));
+  return { width: Math.max(1, Math.floor(width * scale)), height: Math.max(1, Math.floor(height * scale)), reduced: scale < 1 };
+}
+
+/** Whether a is larger than b by more than the pixel that even sides can cost. */
+export const larger = (a: { width: number; height: number }, b: { width: number; height: number }): boolean =>
+  a.width > b.width + 1 || a.height > b.height + 1;
+
 /** The first file of a drop, a paste or a file input change, if any. */
 export function fileFromEvent(e: DragEvent | ClipboardEvent | Event): File | null {
   if ('dataTransfer' in e && e.dataTransfer) return e.dataTransfer.files[0] ?? null;
@@ -44,12 +58,13 @@ export function probeSize(file: Blob): Promise<{ width: number; height: number }
   });
 }
 
-/** Decodes a still once, straight to its working size, keeping alpha, so a huge photo never exists at full size. */
+/** Decodes a still once, straight to the size `fit` gives (its working size), keeping alpha, so a huge photo never exists at full size. */
 export async function decodeStill(
   file: File,
   probe: (file: File) => Promise<{ width: number; height: number }> = probeSize,
+  fit: (width: number, height: number) => { width: number; height: number } = (width, height) => fitWithin(width, height),
 ): Promise<ImageBitmap> {
   const natural = await probe(file);
-  const size = fitWithin(natural.width, natural.height);
+  const size = fit(natural.width, natural.height);
   return createImageBitmap(file, { resizeWidth: size.width, resizeHeight: size.height, resizeQuality: 'high' });
 }

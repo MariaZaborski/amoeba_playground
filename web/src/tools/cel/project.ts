@@ -151,6 +151,17 @@ export function outputSize(shape: FrameShape, drawing: Size): Size {
   return fitWithin(drawing.width * k, drawing.height * k);
 }
 
+/**
+ * The size of a single picture, before any limit of the device: the picture's shape, large enough for every pixel of
+ * the drawing where it lies whole.
+ */
+export function stillSize(shape: FrameShape, natural: Size): Size {
+  const out = outputSize(shape, natural);
+  const k = Math.max(natural.width / out.width, natural.height / out.height);
+  if (k <= 1) return out;
+  return shape === 'drawing' ? natural : { width: Math.round(out.width * k), height: Math.round(out.height * k) };
+}
+
 /** Where the drawing lies on the picture, in its pixels, y-down: whole at size 1, and in the middle at 0, 0. */
 export function placement(p: Pick<CelProject, 'size' | 'x' | 'y'>, drawing: Size, out: Size): { x: number; y: number; width: number; height: number } {
   const k = Math.min(out.width / drawing.width, out.height / drawing.height) * p.size;

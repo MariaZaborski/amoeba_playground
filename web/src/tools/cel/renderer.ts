@@ -19,12 +19,17 @@ export type CelLoop = Extract<CelResult, { ok: true }>;
 /** 'cel': only the drawing on its backdrop, with nothing done to them. */
 export type View = 'film' | 'cel';
 
+/** One picture at a size of its own, from the drawing and the background at theirs. */
+export interface Still { size: Size; drawing: ImageBitmap; background: ImageBitmap | null }
+
 export interface CelRenderer {
   readonly canvas: HTMLCanvasElement;
+  /** The longest side the graphics card can draw at. */
+  readonly maxSide: number;
   /** The drawings, all of one size, in the order they play, and where light was painted on each. */
   setDrawings(drawings: ImageBitmap[], painted?: (OffscreenCanvas | null)[]): void;
   setBackground(image: ImageBitmap | null): void;
-  draw(p: CelProject, loop: CelLoop, frame: number, options?: { view?: View; grain?: boolean }): void;
+  draw(p: CelProject, loop: CelLoop, frame: number, options?: { view?: View; grain?: boolean; still?: Still }): void;
   onLost(cb: () => void): void;
   onRestored(cb: () => void): void;
 }
@@ -36,6 +41,11 @@ const GLOW_SIGMA = 12; // reference pixels
 const LIGHT_SIGMA = 16;
 const WIDE_SHRINK = 16;
 const WIDE_SIGMA = 70;
+/** blur.frag takes 24 samples to a side: enough for this many pixels of sigma. */
+const MAX_SIGMA = 9;
+
+/** How many times smaller a blur's target is: as asked, or more where sigma (in the picture's pixels) would be too wide. */
+export const blurShrink = (shrink: number, sigma: number): number => Math.max(shrink, sigma / MAX_SIGMA);
 
 const FULL_SCREEN = `void main() {
   vec2 p = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0); // one full-screen triangle
@@ -178,6 +188,7 @@ export function createRenderer(canvas: HTMLCanvasElement): CelRenderer | null {
 
   return {
     canvas,
+    maxSide: gl.getParameter(gl.MAX_TEXTURE_SIZE) as number,
     setDrawings(next, paint = []) {
       drawings = next;
       painted = paint;
@@ -187,25 +198,29 @@ export function createRenderer(canvas: HTMLCanvasElement): CelRenderer | null {
       background = image;
       version++;
     },
-    draw(p, loop, index, { view = 'film', grain = true } = {}) {
+    draw(p, loop, index, { view = 'film', grain = true, still } = {}) {
       if (!gpu || !drawings.length) return;
       const g = gpu;
-      const out = outputSize(p.frame, drawings[0]);
+      const out = still?.size ?? outputSize(p.frame, drawings[0]);
+      const behind = still?.background ?? background;
       const scale = Math.max(out.width, out.height) / REFERENCE_LONG_SIDE;
       if (canvas.width !== out.width) canvas.width = out.width;
       if (canvas.height !== out.height) canvas.height = out.height;
+      // A browser short of memory may give less than it was asked for, which would cut the picture off.
+      if (still && (gl.drawingBufferWidth < out.width || gl.drawingBufferHeight < out.height)) throw new Error('no room for the full size');
       const frame = loop.frames[index % loop.frames.length];
       const on = view === 'film';
       const { targets } = g;
-      /** Blurs both ways into a target `shrink` times smaller than the picture. Sigma is in the picture's pixels. */
-      const blur = (from: Target, between: Target, to: Target, shrink: number, sigma: number, bright = false) => {
+      /** Blurs both ways into a target at least `least` times smaller than the picture. Sigma is in the picture's pixels. */
+      const blur = (from: Target, between: Target, to: Target, least: number, sigma: number, bright = false) => {
+        const shrink = blurShrink(least, sigma);
         const [w, h] = [Math.ceil(out.width / shrink), Math.ceil(out.height / shrink)];
         resize(between, w, h);
         resize(to, w, h);
         const pass = (source: Target, target: Target, step: [number, number], only: boolean) =>
           run(g, 'blur', target, out, [['u_source', source.texture]], (at) => {
             gl.uniform2f(at('u_step'), ...step);
-            gl.uniform1f(at('u_sigma'), Math.min(9, sigma / shrink));
+            gl.uniform1f(at('u_sigma'), sigma / shrink);
             gl.uniform1i(at('u_bright'), only ? 1 : 0);
           });
         pass(from, between, [1 / w, 0], bright);
@@ -219,8 +234,8 @@ export function createRenderer(canvas: HTMLCanvasElement): CelRenderer | null {
       if (backdropKey !== made.backdrop) {
         resize(targets.backdrop, out.width, out.height);
         if (kind === 'image') {
-          const r = coverRect(background!.width, background!.height, out.width, out.height);
-          upload(targets.backdrop.texture, out, (c) => c.drawImage(background!, r.x, r.y, r.width, r.height));
+          const r = coverRect(behind!.width, behind!.height, out.width, out.height);
+          upload(targets.backdrop.texture, out, (c) => c.drawImage(behind!, r.x, r.y, r.width, r.height));
         } else {
           run(g, 'backdrop', targets.backdrop, out, [], (at) => {
             gl.uniform1f(at('u_scale'), scale);
@@ -240,8 +255,9 @@ export function createRenderer(canvas: HTMLCanvasElement): CelRenderer | null {
       const drawing = frame.drawing % drawings.length;
       const sheetKey = JSON.stringify([version, out, drawing, p.size, p.x, p.y]);
       if (sheetKey !== made.sheet) {
-        const r = placement(p, drawings[drawing], out);
-        upload(g.cel, out, (c) => c.drawImage(drawings[drawing], r.x, r.y, r.width, r.height));
+        const image = still?.drawing ?? drawings[drawing];
+        const r = placement(p, image, out);
+        upload(g.cel, out, (c) => c.drawImage(image, r.x, r.y, r.width, r.height));
         made.sheet = sheetKey;
       }
       const cel = on ? loop.cels[drawing] : { offset: [0, 0] as [number, number], rotation: 0, marks: [] };

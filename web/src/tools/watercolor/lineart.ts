@@ -1,6 +1,6 @@
 // The artist's lineart: opened at its own size where the graphics card allows it, and how its line is read.
 import type { BarrierRequest, BarrierResult } from '../../core/contract';
-import { probeSize } from '../../core/still';
+import { fullSize, probeSize } from '../../core/still';
 
 export interface Lineart {
   picture: OffscreenCanvas;
@@ -12,17 +12,12 @@ export interface Lineart {
 }
 
 const SMALLEST = 32;
-const LONGEST = 4096;
-/** iPhones refuse canvases with more pixels than this. */
-const MOST_PIXELS = 16_000_000;
 /** With fewer see-through pixels than this, a picture counts as opaque. */
 const SEE_THROUGH = 0.01;
 
 /** The size a lineart is opened at, or null when it is too small to paint in. */
-export function lineartSize({ width, height }: { width: number; height: number }, maxSide: number): { width: number; height: number; reduced: boolean } | null {
-  if (Math.min(width, height) < SMALLEST) return null;
-  const scale = Math.min(1, Math.min(LONGEST, maxSide) / Math.max(width, height), Math.sqrt(MOST_PIXELS / (width * height)));
-  return { width: Math.max(1, Math.floor(width * scale)), height: Math.max(1, Math.floor(height * scale)), reduced: scale < 1 };
+export function lineartSize(size: { width: number; height: number }, maxSide: number): { width: number; height: number; reduced: boolean } | null {
+  return Math.min(size.width, size.height) < SMALLEST ? null : fullSize(size, maxSide);
 }
 
 /** By alpha for lineart on a transparent background, by darkness for a scan or a JPEG. */

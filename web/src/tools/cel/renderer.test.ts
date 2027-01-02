@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { CelMark } from '../../core/contract';
-import { celPlace, inverse, markData } from './renderer';
+import { blurShrink, celPlace, inverse, markData } from './renderer';
 
 const out = { width: 1440, height: 1080 };
 const apply = ([a, b, c, d, x, y]: number[], p: [number, number]) => [a * p[0] + c * p[1] + x, b * p[0] + d * p[1] + y];
@@ -33,4 +33,10 @@ test('marks go to the shader in pixels, y-up, dark ones with a negative strength
   const scratch = markData([], [{ x: 0.25, light: true, strength: 0.5 }], out);
   expect([...scratch].slice(0, 3)).toEqual([360, 540, expect.closeTo(1188, 2)]);
   expect(scratch[4]).toBe(3);
+});
+
+test('a wide blur is made on a smaller copy, so the shader has enough samples for it', () => {
+  expect(blurShrink(4, 16)).toBe(4);
+  expect(blurShrink(1, 3)).toBe(1);
+  expect(45 / blurShrink(4, 45)).toBe(9);
 });

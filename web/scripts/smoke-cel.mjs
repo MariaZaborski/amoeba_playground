@@ -8,7 +8,7 @@
 // the cel; the cel can be dragged, and Undo puts it back; a color picked from the drawing shines, paint on a drawing
 // takes its place there, and a light that would flash too often stays off; the controls are locked while an export draws; MP4, GIF,
 // WebP and the frames ZIP come out as those formats, with their frames; a copied link brings its settings, and another
-// tool's link is pointed there; nothing is sent over the network once the page has loaded (the site's own code is the
+// tool's link is pointed there; a frame of a drawing over 1920 pixels comes out as a PNG of its size; nothing is sent over the network once the page has loaded (the site's own code is the
 // exception); no CSP errors.
 //
 // Needs Chromium for Playwright (`pnpm -C web exec playwright install chromium`). Exit code 0 when every check
@@ -120,6 +120,24 @@ const framesIn = (bytes, type) =>
     },
     { bytes: [...bytes], type },
   );
+
+/** A picture larger than the video's 1920 pixels, as a file for setInputFiles. */
+const largePicture = async () => ({
+  name: 'large.png',
+  mimeType: 'image/png',
+  buffer: Buffer.from(
+    await page.evaluate(async () => {
+      const g = new OffscreenCanvas(2401, 1800).getContext('2d');
+      g.fillStyle = '#e8dcc0';
+      g.fillRect(0, 0, 2401, 1800);
+      g.fillStyle = '#c8372d';
+      g.fillRect(800, 500, 800, 800);
+      return Array.from(new Uint8Array(await (await g.canvas.convertToBlob({ type: 'image/png' })).arrayBuffer()));
+    }),
+  ),
+});
+/** A PNG's width and height, from its header. */
+const pngSize = (bytes) => `${bytes.readUInt32BE(16)} × ${bytes.readUInt32BE(20)}`;
 
 try {
   await page.goto(url, { waitUntil: 'networkidle' });
@@ -239,6 +257,13 @@ try {
   const pointed = await tab.getByRole('link', { name: 'Open it there' }).getAttribute('href');
   check("another tool points a cel's link here", pointed?.startsWith('/cel/#') ?? false);
   await tab.close();
+
+  // A drawing larger than the video.
+  await page.setInputFiles('.drawings-input', [await largePicture()]);
+  await button('As drawn').click();
+  await page.waitForFunction(() => document.querySelector('.view canvas').width === 1920, null, { timeout: 30000 });
+  const still = await save('This frame (PNG)');
+  check("a frame as a PNG keeps the drawing's own size", pngSize(still.bytes) === '2401 × 1800', pngSize(still.bytes));
 
   const origin = new URL(url).origin;
   const own = (r) => r.method === 'GET' && r.url.startsWith(`${origin}/assets/`) && /\.(js|wasm)$/.test(r.url);
