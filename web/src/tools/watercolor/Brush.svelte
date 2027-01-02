@@ -57,7 +57,7 @@
 
 <style>
   .tools { display: grid; grid-template-columns: repeat(4, 1fr); grid-column: 1 / -1; }
-  .tools button { min-height: 2.75rem; padding: 0.3rem 0.2rem; font-size: 0.9rem; touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  .tools button { min-height: 2.75rem; padding: 0.3rem 0.2rem; font-size: 0.9rem; word-break: keep-all; touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
   .tools button + button { border-left: 0; }
   .sliders { display: grid; align-content: space-between; gap: 0.45rem; min-width: 0; }
   label { display: grid; gap: 0.15rem; min-width: 0; }
